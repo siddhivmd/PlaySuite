@@ -1,0 +1,154 @@
+{% extends "admin/base.html" %}
+{% block title %}Transactions | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'accountant'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Transactions <span class="fm-page-sub">· one ledger for play, parties, café &amp; retail</span></div>
+    <div class="adm-topbar-actions">
+      <button class="adm-btn adm-btn-secondary" id="txCsv" type="button"><i class="bi bi-download"></i> CSV</button>
+    </div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-tabs" id="txTabs">
+      <button class="active" data-tab="ledger" type="button">Ledger</button>
+      <button data-tab="recon" type="button">Daily cash reconciliation</button>
+    </div>
+
+    <section id="tabLedger">
+      <div class="fm-toolbar">
+        <div><label class="adm-form-label" for="txFrom">From</label><input type="date" class="adm-form-control" id="txFrom"></div>
+        <div><label class="adm-form-label" for="txTo">To</label><input type="date" class="adm-form-control" id="txTo"></div>
+        <div><label class="adm-form-label" for="txModule">Module</label>
+          <select class="adm-form-select" id="txModule"><option value="">All</option><option value="play">Play tickets</option><option value="party">Parties</option><option value="cafe">Café</option><option value="retail">Retail</option><option value="package">Hour packages</option><option value="event">Events</option></select></div>
+        <div><label class="adm-form-label" for="txMethod">Method</label>
+          <select class="adm-form-select" id="txMethod"><option value="">All</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="online">Online</option></select></div>
+        <div><label class="adm-form-label" for="txKind">Type</label>
+          <select class="adm-form-select" id="txKind"><option value="">All</option><option value="payment">Payments</option><option value="refund">Refunds</option></select></div>
+        <div class="fm-grow"><label class="adm-form-label" for="txQ">Search</label><input type="search" class="adm-form-control" id="txQ" placeholder="Reference, name or mobile"></div>
+      </div>
+      <div class="fm-kpis">
+        <div class="fm-kpi fm-kpi-accent"><div class="fm-kpi-label">Net</div><div class="fm-kpi-value" id="tNet">—</div><div class="fm-kpi-note" id="tCount"></div></div>
+        <div class="fm-kpi fm-kpi-green"><div class="fm-kpi-label">Taken</div><div class="fm-kpi-value" id="tGross">—</div></div>
+        <div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Refunded</div><div class="fm-kpi-value" id="tRefunds">—</div></div>
+        <div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label">By method</div><div class="fm-kpi-note" id="tMethods" style="font-size:.9rem;line-height:1.6"></div></div>
+      </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table adm-table-simple">
+          <thead><tr><th>Date</th><th>Module</th><th>Reference</th><th>Customer</th><th>Method</th><th class="fm-num">Amount</th></tr></thead>
+          <tbody id="txBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tabRecon" hidden>
+      <div class="fm-grid fm-grid-2">
+        <div class="fm-panel">
+          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-cash-coin"></i> Count the drawer</h2>
+            <input type="date" class="adm-form-control" id="rcDate" style="width:auto"></div>
+          <table class="adm-table adm-table-simple">
+            <thead><tr><th>Method</th><th class="fm-num">Expected</th><th>Counted</th><th class="fm-num">Variance</th></tr></thead>
+            <tbody id="rcBody"></tbody>
+          </table>
+          <div style="margin-top:12px"><label class="adm-form-label" for="rcNote">Note <span class="fm-page-sub">(optional)</span></label>
+            <input class="adm-form-control" id="rcNote" maxlength="300" placeholder="e.g. ₹20 short — change given wrongly"></div>
+          <div class="fm-error" id="rcError"></div>
+          <button class="adm-btn adm-btn-primary" id="rcSave" type="button" style="margin-top:8px"><i class="bi bi-check2"></i> Save count</button>
+        </div>
+        <div class="fm-panel">
+          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-clock-history"></i> Counts saved for this day</h2></div>
+          <div id="rcHistory"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const el = (id) => document.getElementById(id);
+let rows = [];
+const today = fmTodayIso();
+el('txFrom').value = today; el('txTo').value = today; el('rcDate').value = today;
+[el('txFrom'), el('txTo'), el('rcDate')].forEach((i) => { i.max = today; });
+
+async function loadLedger() {
+  const p = new URLSearchParams({ from: el('txFrom').value, to: el('txTo').value });
+  ['txModule', 'txMethod', 'txKind', 'txQ'].forEach((id) => { const v = el(id).value.trim(); if (v) p.set({ txModule: 'module', txMethod: 'method', txKind: 'kind', txQ: 'q' }[id], v); });
+  try {
+    const d = await fmGet(`/api/fm/transactions?${p}`);
+    rows = d.rows;
+    el('tNet').textContent = fmMoney(d.totals.net);
+    el('tCount').textContent = `${d.totals.count} line${d.totals.count === 1 ? '' : 's'}`;
+    el('tGross').textContent = fmMoney(d.totals.gross);
+    el('tRefunds').textContent = fmMoney(d.totals.refunds);
+    el('tMethods').innerHTML = Object.entries(d.totals.byMethod).map(([m, v]) => `${fmMethod(m)} <strong class="fm-num">${fmMoney(v)}</strong>`).join('<br>');
+    el('txBody').innerHTML = rows.length ? rows.map((r) => `<tr>
+      <td class="adm-nowrap">${fmDateTime(r.at)}</td>
+      <td>${escapeHtml(r.moduleLabel)}${r.kind === 'refund' ? ' <span class="fm-tag fm-tag-red">refund</span>' : ''}</td>
+      <td><div class="adm-fw-600">${escapeHtml(r.reference || '—')}</div><div class="fm-page-sub">${escapeHtml(r.description)}</div></td>
+      <td>${r.customerId ? `<a href="/admin/families/${r.customerId}">${escapeHtml(formatParentName(r.customerName, r.phone, r.phone))}</a>` : '<span class="fm-page-sub">Walk-in</span>'}</td>
+      <td>${escapeHtml(fmMethod(r.method))}</td>
+      <td class="fm-num adm-fw-600 ${r.amount < 0 ? 'fm-neg' : ''}">${fmMoney(r.amount)}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="adm-table-empty">No transactions match.</td></tr>';
+  } catch (e) { showToast(e.message); }
+}
+
+let qTimer = null;
+['txFrom', 'txTo', 'txModule', 'txMethod', 'txKind'].forEach((id) => el(id).addEventListener('change', loadLedger));
+el('txQ').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(loadLedger, 300); });
+el('txCsv').addEventListener('click', () => downloadCsv(`transactions-${el('txFrom').value}-to-${el('txTo').value}.csv`,
+  ['Date', 'Module', 'Type', 'Reference', 'Description', 'Customer', 'Mobile', 'Method', 'Cash', 'UPI', 'Card', 'Online', 'Amount'],
+  rows.map((r) => [fmDateTime(r.at), r.moduleLabel, r.kind, r.reference, r.description, r.customerName, formatPhoneCsv(r.phone), fmMethod(r.method),
+    r.byMethod.cash, r.byMethod.upi, r.byMethod.card, r.byMethod.online, r.amount])));
+
+// ── Cash reconciliation ─────────────────────────────────────────────────
+let expected = {};
+function renderRecon() {
+  el('rcBody').innerHTML = ['cash', 'upi', 'card', 'online'].map((m) => `<tr>
+    <td class="adm-fw-600">${fmMethod(m)}</td><td class="fm-num">${fmMoney(expected[m] || 0)}</td>
+    <td><input type="number" min="0" step="1" inputmode="decimal" class="adm-form-control rc-count" data-method="${m}" style="max-width:140px" aria-label="Counted ${fmMethod(m)}"></td>
+    <td class="fm-num" data-var="${m}">—</td></tr>`).join('');
+  document.querySelectorAll('.rc-count').forEach((input) => input.addEventListener('input', () => {
+    const m = input.dataset.method;
+    const cell = document.querySelector(`[data-var="${m}"]`);
+    if (input.value === '') { cell.textContent = '—'; cell.className = 'fm-num'; return; }
+    const v = Number(input.value) - (expected[m] || 0);
+    cell.textContent = (v > 0 ? '+' : '') + fmMoney(v);
+    cell.className = 'fm-num adm-fw-600 ' + (Math.abs(v) < 0.01 ? 'fm-pos' : 'fm-neg');
+  }));
+}
+async function loadRecon() {
+  try {
+    const d = await fmGet(`/api/fm/cash-reconciliation?date=${el('rcDate').value}`);
+    expected = d.expected;
+    renderRecon();
+    el('rcHistory').innerHTML = d.counts.length ? `<table class="adm-table adm-table-simple"><thead><tr><th>Saved</th><th>By</th><th>Variance</th></tr></thead><tbody>${d.counts.map((c) => `<tr><td>${fmTime(c.createdAt)}</td><td>${escapeHtml(c.actorName)}</td><td>${Object.entries(c.details.variance || {}).map(([m, v]) => `${fmMethod(m)} <span class="${Math.abs(v) < 0.01 ? 'fm-pos' : 'fm-neg'}">${v > 0 ? '+' : ''}${fmMoney(v)}</span>`).join(' · ')}${c.details.note ? `<div class="fm-page-sub">${escapeHtml(c.details.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="fm-empty"><i class="bi bi-inbox"></i>No count saved yet for this day.</div>';
+  } catch (e) { showToast(e.message); }
+}
+el('rcDate').addEventListener('change', loadRecon);
+el('rcSave').addEventListener('click', async () => {
+  el('rcError').textContent = '';
+  const counted = {};
+  document.querySelectorAll('.rc-count').forEach((i) => { if (i.value !== '') counted[i.dataset.method] = Number(i.value); });
+  try {
+    await fmSend('/api/fm/cash-reconciliation', 'POST', { date: el('rcDate').value, counted, note: el('rcNote').value });
+    showToast('Count saved');
+    el('rcNote').value = '';
+    loadRecon();
+  } catch (e) { el('rcError').textContent = e.message; }
+});
+
+el('txTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  document.querySelectorAll('#txTabs button').forEach((x) => x.classList.toggle('active', x === b));
+  el('tabLedger').hidden = b.dataset.tab !== 'ledger';
+  el('tabRecon').hidden = b.dataset.tab !== 'recon';
+  el('txCsv').hidden = b.dataset.tab !== 'ledger';
+  if (b.dataset.tab === 'recon') loadRecon();
+});
+document.addEventListener('admin-session-ready', loadLedger);
+</script>
+{% endblock %}

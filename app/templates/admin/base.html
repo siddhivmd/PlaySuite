@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Funkey Monkey Console{% endblock %}</title>
+  <meta name="description" content="{% block description %}Funkey Monkey staff and admin console.{% endblock %}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261112a">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-admin.css') }}?v=20261112a">
+  {% block head_extra %}{% endblock %}
+</head>
+<body class="admin-page adm-pending">
+
+  <div class="adm-overlay" id="admOverlay"></div>
+
+  <div class="adm-layout">
+    {% include 'admin/partials/sidebar.html' %}
+
+    {% block adm_main %}{% endblock %}
+  </div>
+
+  {% block adm_after %}{% endblock %}
+  {% include 'admin/partials/change-password-modal.html' %}
+
+  <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+  {% block page_roles %}{% endblock %}
+  <script src="{{ url_for('static', filename='js/admin-auth-guard.js') }}?v=20261102a"></script>
+  <script src="{{ url_for('static', filename='js/admin-role.js') }}?v=20261102a"></script>
+  <script src="{{ url_for('static', filename='js/admin.js') }}?v=20261112a"></script>
+  <script src="{{ url_for('static', filename='js/fm-admin.js') }}?v=20261112a"></script>
+  {% block scripts_extra %}{% endblock %}
+</body>
+</html>

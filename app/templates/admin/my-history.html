@@ -1,0 +1,99 @@
+{% extends "admin/base.html" %}
+{% block title %}My History | Funkey Monkey{% endblock %}
+{% block description %}Kids you have checked in, and their receipts.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">My History</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="myHistoryTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Parent</th>
+            <th>Check-In Time</th>
+            <th>Status</th>
+            <th class="adm-col-action">Receipt</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+function notifyReceiptNotReady() {
+  showToast('Receipt will be available at check-out.');
+}
+
+// Groups rows under a "Today" / "Yesterday" / "12 Jul 2026" header per IST
+// calendar date. Checkins already arrive newest-first from the API, so this
+// only needs to notice when the date changes, not re-sort anything.
+function dateGroupLabel(d) {
+  const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = startOfDay(d);
+  const today = startOfDay(new Date());
+  const yesterday = startOfDay(new Date(today.getTime() - 86400000));
+  if (day.getTime() === today.getTime()) return 'Today';
+  if (day.getTime() === yesterday.getTime()) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+async function renderMyHistory() {
+  const tbody = document.querySelector('#myHistoryTable tbody');
+  if (!tbody) return;
+
+  const checkins = (await apiGet('/api/checkins?mine=true')) || [];
+  tbody.innerHTML = '';
+
+  if (checkins.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">You have not checked in any kids yet.</td></tr>';
+    return;
+  }
+
+  let lastGroupLabel = null;
+  checkins.forEach((item) => {
+    const checkInDate = parseUTCDate(item.checkInTime);
+    const groupLabel = dateGroupLabel(checkInDate);
+    if (groupLabel !== lastGroupLabel) {
+      lastGroupLabel = groupLabel;
+      const groupRow = document.createElement('tr');
+      groupRow.innerHTML = `<td colspan="5" class="adm-table-group-header">${escapeHtml(groupLabel)}</td>`;
+      tbody.appendChild(groupRow);
+    }
+
+    // Three states, not two. A cancelled session used to fall into the "not
+    // playing" branch, so it showed a "Checked Out" pill and a live Receipt
+    // button — which then failed with "available at check-out" pointing at a
+    // Check-Out list the cancelled kid can never appear in. It gets its own
+    // pill and its own document (the refund slip) instead.
+    const statusLabel = checkinStatusPill(item.status);
+    let receiptBtn;
+    if (item.status === 'checked_in') {
+      receiptBtn = `<span class="adm-receipt-disabled" onmouseenter="notifyReceiptNotReady()" onclick="notifyReceiptNotReady()"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" disabled title="Available after check-out"><i class="bi bi-file-earmark-pdf"></i> Receipt</button></span>`;
+    } else if (item.status === 'cancelled') {
+      receiptBtn = `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openRefundSlipPdf(${item.id})" title="Cancelled — no play-time receipt is issued"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>`;
+    } else {
+      receiptBtn = `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-bill="${escapeHtml(item.billNumber)}" onclick="openReceiptPdf(this.dataset.bill)"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>`;
+    }
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(item.childName)}${sessionNoteHtml(item.notes)}</td>
+      <td>${escapeHtml(formatParentName(item.parentName, item.phone))}<div class="adm-text-secondary">${phoneCellHtml(item)}</div></td>
+      <td class="adm-text-date">${checkInDate.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+      <td>${statusLabel}</td>
+      <td>${receiptBtn}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+document.addEventListener('DOMContentLoaded', renderMyHistory);
+</script>
+{% endblock %}

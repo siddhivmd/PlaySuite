@@ -1,0 +1,844 @@
+"""Birthday party booking engine: availability, pricing, holds, payments,
+reschedule / modify / cancel.
+
+Times are the branch's local (IST) wall-clock: ``party_date`` plus the slot's
+"HH:MM". A booking occupies its room-slot through ``slot_lock`` (unique), set
+for pending holds and live bookings and cleared on expiry / cancellation — so
+no two bookings can ever hold the same room, date and slot.
+
+Prices are GST-inclusive and always computed here, never taken from a client.
+"""
+import json
+import math
+from datetime import date, datetime, timedelta
+
+from sqlalchemy.exc import IntegrityError
+
+from ..extensions import db
+from ..fm_models import (
+    PARTY_ACTIVE_STATUSES, BlackoutDate, PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot,
+)
+from ..models import Firm
+from . import fm_common as fm
+from . import payment_gateway
+from .notify import notify
+
+SOURCE = "party_booking"
+BOOKED_STATUSES = ("partially_paid", "confirmed", "completed")
+LIVE_STATUSES = PARTY_ACTIVE_STATUSES  # pending, partially_paid, confirmed, completed
+COUNTER_HOLD_HOURS = 24
+
+
+class PartyError(fm.FmError):
+    pass
+
+
+# ── Time helpers ───────────────────────────────────────────────────────────
+
+def now_ist():
+    return datetime.utcnow() + fm.IST_OFFSET
+
+
+def parse_day(value):
+    try:
+        return datetime.strptime(str(value or "").strip(), "%Y-%m-%d").date()
+    except ValueError:
+        raise PartyError("Choose a valid date")
+
+
+def _hm(value):
+    h, m = str(value).split(":")
+    return int(h) * 60 + int(m)
+
+
+def slot_start(day, slot):
+    return datetime(day.year, day.month, day.day) + timedelta(minutes=_hm(slot.start_time))
+
+
+def lock_key(room_id, day, slot_id):
+    return f"{room_id}:{day.isoformat()}:{slot_id}"
+
+
+def fmt_day(day):
+    return day.strftime("%a, %d %b %Y")
+
+
+def inr(amount):
+    """₹ amount for labels shown in the portal and admin (no "Rs.")."""
+    amount = fm.money(amount)
+    return f"₹{amount:,.0f}" if amount == int(amount) else f"₹{amount:,.2f}"
+
+
+def fmt_time(hhmm):
+    t = datetime.strptime(hhmm, "%H:%M")
+    return t.strftime("%I:%M %p").lstrip("0")
+
+
+# ── Holds ──────────────────────────────────────────────────────────────────
+
+def release_lapsed_holds(firm_id=None, now=None):
+    """Pending holds past their expiry give their slot back. Holds that
+    already took money are never expired — staff resolve those. Commits.
+    Returns how many were released."""
+    now = now or datetime.utcnow()
+    query = PartyBooking.query.filter(
+        PartyBooking.status == "pending",
+        PartyBooking.hold_expires_at.isnot(None),
+        PartyBooking.hold_expires_at < now,
+        PartyBooking.amount_paid <= 0,
+    )
+    if firm_id is not None:
+        query = query.filter(PartyBooking.firm_id == firm_id)
+    rows = query.all()
+    for row in rows:
+        row.status = "expired"
+        row.slot_lock = None
+    if rows:
+        db.session.commit()
+    return len(rows)
+
+
+def run_scheduled():
+    """Scheduler job (services.scheduler)."""
+    return release_lapsed_holds()
+
+
+# ── Catalogue ──────────────────────────────────────────────────────────────
+
+def _active(model, firm_id, include_inactive=False):
+    query = model.query.filter_by(firm_id=firm_id)
+    if not include_inactive:
+        query = query.filter_by(active=True)
+    order = [model.sort_order] if hasattr(model, "sort_order") else []
+    return query.order_by(*order, model.id).all()
+
+
+def slots_for(firm_id, include_inactive=False):
+    query = PartySlot.query.filter_by(firm_id=firm_id)
+    if not include_inactive:
+        query = query.filter_by(active=True)
+    return sorted(query.all(), key=lambda s: (s.start_time, s.id))
+
+
+def catalog(firm_id, include_inactive=False):
+    settings = fm.get_settings(firm_id)
+    addons = _active(PartyAddon, firm_id, include_inactive)
+    return {
+        "packages": [p.to_dict() for p in _active(PartyPackage, firm_id, include_inactive)],
+        "themes": [a.to_dict() for a in addons if a.kind == "theme"],
+        "services": [a.to_dict() for a in addons if a.kind == "service"],
+        "rooms": [r.to_dict() for r in _active(PartyRoom, firm_id, include_inactive)],
+        "slots": [s.to_dict() for s in slots_for(firm_id, include_inactive)],
+        "rules": rules(settings),
+    }
+
+
+def rules(settings):
+    return {
+        "depositPercent": settings.party_deposit_percent,
+        "holdMinutes": settings.party_hold_minutes,
+        "minDaysAhead": settings.party_min_days_ahead,
+        "maxDaysAhead": settings.party_max_days_ahead,
+        "freeCancelDays": settings.party_free_cancel_days,
+        "openTime": settings.party_open_time,
+        "closeTime": settings.party_close_time,
+        "cancellationPolicy": cancellation_text(settings),
+    }
+
+
+def cancellation_text(settings):
+    days = settings.party_free_cancel_days
+    return (f"Free cancellation up to {days} day{'s' if days != 1 else ''} before the party — "
+            f"you get everything you paid back. After that the deposit is kept and anything paid "
+            f"above it is refunded. Date changes are free, subject to availability.")
+
+
+# ── Availability ───────────────────────────────────────────────────────────
+
+def _blackouts(firm_id, start, end):
+    rows = BlackoutDate.query.filter(BlackoutDate.firm_id == firm_id, BlackoutDate.date >= start,
+                                     BlackoutDate.date <= end).all()
+    by_day = {}
+    for row in rows:
+        by_day.setdefault(row.date, []).append(row)
+    return by_day
+
+
+def _live_bookings(firm_id, start, end):
+    rows = PartyBooking.query.filter(
+        PartyBooking.firm_id == firm_id, PartyBooking.party_date >= start, PartyBooking.party_date <= end,
+        PartyBooking.slot_lock.isnot(None),
+    ).all()
+    return {(b.room_id, b.party_date, b.slot_id): b for b in rows}
+
+
+def window_problem(day, settings, now=None, override=False):
+    """Why ``day`` can't be booked online, or None."""
+    today = (now or now_ist()).date()
+    if day < today:
+        return "past"
+    if override:
+        return None
+    ahead = (day - today).days
+    if ahead < settings.party_min_days_ahead:
+        return "too_soon"
+    if ahead > settings.party_max_days_ahead:
+        return "too_far"
+    return None
+
+
+def _cell_status(day, slot, room, settings, blackouts, bookings, now, override):
+    if str(day.weekday()) not in (slot.weekdays or ""):
+        return "closed", None
+    if _hm(slot.start_time) < _hm(settings.party_open_time) or _hm(slot.end_time) > _hm(settings.party_close_time):
+        return "closed", None
+    for b in blackouts.get(day, []):
+        if b.room_id is None or b.room_id == room.id:
+            return "blackout", None
+    booking = bookings.get((room.id, day, slot.id))
+    if booking is not None:
+        return ("held" if booking.status == "pending" else "booked"), booking
+    if slot_start(day, slot) <= now:
+        return "past", None
+    problem = window_problem(day, settings, now, override)
+    if problem:
+        return problem, None
+    return "available", None
+
+
+def day_availability(firm_id, day, *, override=False, with_bookings=False):
+    """Every room × slot for ``day``. Releases lapsed holds first."""
+    release_lapsed_holds(firm_id)
+    settings = fm.get_settings(firm_id)
+    now = now_ist()
+    rooms = _active(PartyRoom, firm_id)
+    slots = slots_for(firm_id)
+    blackouts = _blackouts(firm_id, day, day)
+    bookings = _live_bookings(firm_id, day, day)
+    out_slots = []
+    for slot in slots:
+        cells = []
+        for room in rooms:
+            status, booking = _cell_status(day, slot, room, settings, blackouts, bookings, now, override)
+            cell = {"roomId": room.id, "roomName": room.name, "status": status}
+            if with_bookings and booking is not None:
+                cell["booking"] = _board_chip(booking)
+            cells.append(cell)
+        if str(day.weekday()) not in (slot.weekdays or ""):
+            continue  # not offered that weekday at all: don't list it
+        out_slots.append({**slot.to_dict(), "label": slot.label,
+                          "display": f"{fmt_time(slot.start_time)} – {fmt_time(slot.end_time)}",
+                          "rooms": cells,
+                          "available": sum(1 for c in cells if c["status"] == "available")})
+    blackout_reason = next((b.reason for b in blackouts.get(day, []) if b.room_id is None), None)
+    return {
+        "date": day.isoformat(), "weekend": day.weekday() >= 5,
+        "blackout": blackout_reason is not None, "blackoutReason": blackout_reason,
+        "window": window_problem(day, settings, now, override),
+        "rooms": [r.to_dict() for r in rooms],
+        "slots": out_slots,
+        "available": sum(s["available"] for s in out_slots),
+    }
+
+
+def _board_chip(b):
+    return {"id": b.id, "bookingNumber": b.booking_number, "status": b.status,
+            "birthdayChild": b.birthday_child, "parentName": b.parent_name, "kidsCount": b.kids_count,
+            "packageName": b.package_name, "themeName": b.theme_name, "balanceDue": b.balance_due,
+            "attention": b.attention}
+
+
+def month_calendar(firm_id, year, month, override=False):
+    release_lapsed_holds(firm_id)
+    settings = fm.get_settings(firm_id)
+    now = now_ist()
+    first = date(year, month, 1)
+    last = (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1))
+    rooms = _active(PartyRoom, firm_id)
+    slots = slots_for(firm_id)
+    blackouts = _blackouts(firm_id, first, last)
+    bookings = _live_bookings(firm_id, first, last)
+    days = []
+    day = first
+    while day <= last:
+        counts = {}
+        total = 0
+        for slot in slots:
+            if str(day.weekday()) not in (slot.weekdays or ""):
+                continue
+            for room in rooms:
+                status, _ = _cell_status(day, slot, room, settings, blackouts, bookings, now, override)
+                counts[status] = counts.get(status, 0) + 1
+                total += 1
+        free = counts.get("available", 0)
+        if day < now.date():
+            state = "past"
+        elif any(b.room_id is None for b in blackouts.get(day, [])):
+            state = "blackout"
+        elif free:
+            state = "available" if free > 2 else "few"
+        elif counts.get("too_soon") or counts.get("too_far"):
+            state = "out_of_window"
+        elif counts.get("booked") or counts.get("held"):
+            state = "sold_out"
+        else:
+            state = "closed"
+        days.append({"date": day.isoformat(), "state": state, "free": free, "total": total})
+        day += timedelta(days=1)
+    return {"month": f"{year:04d}-{month:02d}", "days": days, "rules": rules(settings),
+            "today": now.date().isoformat()}
+
+
+# ── Pricing ────────────────────────────────────────────────────────────────
+
+def _int(value, label, lo=None, hi=None):
+    if isinstance(value, bool):
+        raise PartyError(f"{label} must be a number")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise PartyError(f"{label} must be a number")
+    if lo is not None and number < lo:
+        raise PartyError(f"{label} must be at least {lo}")
+    if hi is not None and number > hi:
+        raise PartyError(f"{label} can be at most {hi}")
+    return number
+
+
+def _get(model, firm_id, row_id, label, active_only=True):
+    if row_id in (None, ""):
+        raise PartyError(f"Choose a {label}")
+    try:
+        row = db.session.get(model, int(row_id))
+    except (TypeError, ValueError):
+        row = None
+    if row is None or row.firm_id != firm_id or (active_only and not row.active):
+        raise PartyError(f"That {label} is not available")
+    return row
+
+
+def price(firm_id, *, day, package, kids, adults, theme=None, services=(), room=None):
+    """Priced lines and totals for a selection. Validates guest numbers."""
+    settings = fm.get_settings(firm_id)
+    kids = _int(kids, "Number of kids", 1, package.max_kids)
+    adults = _int(adults or 0, "Number of adults", 0, 500)
+    if room is not None:
+        if kids > room.max_kids:
+            raise PartyError(f"The {room.name} fits up to {room.max_kids} kids")
+        if kids + adults > room.max_guests:
+            raise PartyError(f"The {room.name} fits up to {room.max_guests} guests in total")
+    weekend = day.weekday() >= 5
+    base = package.weekend_price if weekend and package.weekend_price is not None else package.price
+    pkg_rate = float(package.gst_rate)
+    lines = [{"kind": "package", "label": f"{package.name} package · {'weekend' if weekend else 'weekday'}",
+              "amount": fm.money(base), "gstRate": pkg_rate}]
+    extra = max(0, kids - package.included_kids)
+    if extra:
+        lines.append({"kind": "extra_kids",
+                      "label": f"Extra kids · {extra} × {inr(package.extra_kid_price)}",
+                      "amount": fm.money(extra * fm.money(package.extra_kid_price)), "gstRate": pkg_rate})
+    snapshot = []
+    if theme is not None:
+        lines.append({"kind": "theme", "label": f"{theme.emoji} {theme.name} theme",
+                      "amount": fm.money(theme.price), "gstRate": float(theme.gst_rate)})
+    for svc in services:
+        qty = kids if svc.unit == "per_kid" else 1
+        amount = fm.money(qty * fm.money(svc.price))
+        label = f"{svc.emoji} {svc.name}" + (f" · {qty} × {inr(svc.price)}" if svc.unit == "per_kid" else "")
+        lines.append({"kind": "service", "label": label, "amount": amount, "gstRate": float(svc.gst_rate)})
+        snapshot.append({"id": svc.id, "name": svc.name, "emoji": svc.emoji, "unit": svc.unit, "quantity": qty,
+                         "unitPrice": fm.money(svc.price), "amount": amount, "gstRate": float(svc.gst_rate)})
+    total = fm.money(sum(line["amount"] for line in lines))
+    gst = fm.gst_breakdown([(line["amount"], line["gstRate"]) for line in lines])
+    package_amount = fm.money(sum(l["amount"] for l in lines if l["kind"] in ("package", "extra_kids")))
+    deposit = float(math.ceil(total * settings.party_deposit_percent / 100)) if total else 0.0
+    return {
+        "weekend": weekend, "kids": kids, "adults": adults, "lines": lines, "gst": gst,
+        "packageAmount": package_amount, "addonsAmount": fm.money(total - package_amount),
+        "taxAmount": gst["tax"], "total": total, "depositDue": min(deposit, total),
+        "depositPercent": settings.party_deposit_percent, "servicesSnapshot": snapshot,
+    }
+
+
+def resolve_selection(firm_id, data, *, need_slot=True):
+    """Looks up and validates everything a quote/hold names."""
+    day = parse_day(data.get("date"))
+    package = _get(PartyPackage, firm_id, data.get("packageId"), "package")
+    room = _get(PartyRoom, firm_id, data.get("roomId"), "room") if (need_slot or data.get("roomId")) else None
+    slot = _get(PartySlot, firm_id, data.get("slotId"), "time slot") if (need_slot or data.get("slotId")) else None
+    theme = None
+    if data.get("themeId") not in (None, ""):
+        theme = _get(PartyAddon, firm_id, data.get("themeId"), "theme")
+        if theme.kind != "theme":
+            raise PartyError("That theme is not available")
+    services = []
+    seen = set()
+    for raw in data.get("serviceIds") or []:
+        svc = _get(PartyAddon, firm_id, raw, "extra service")
+        if svc.kind != "service":
+            raise PartyError("That extra service is not available")
+        if svc.id not in seen:
+            seen.add(svc.id)
+            services.append(svc)
+    return day, package, room, slot, theme, services
+
+
+def quote(firm_id, data):
+    day, package, room, slot, theme, services = resolve_selection(firm_id, data, need_slot=False)
+    result = price(firm_id, day=day, package=package, kids=data.get("kids") or package.included_kids,
+                   adults=data.get("adults") or 0, theme=theme, services=services, room=room)
+    result.pop("servicesSnapshot", None)
+    return result
+
+
+# ── Creating a booking ─────────────────────────────────────────────────────
+
+def _apply_pricing(booking, priced, package, theme):
+    booking.package_id = package.id
+    booking.package_name = package.name
+    booking.theme_id = theme.id if theme else None
+    booking.theme_name = theme.name if theme else ""
+    booking.addons_json = json.dumps(priced["servicesSnapshot"])
+    booking.kids_count = priced["kids"]
+    booking.adults_count = priced["adults"]
+    booking.package_amount = priced["packageAmount"]
+    booking.addons_amount = priced["addonsAmount"]
+    booking.tax_amount = priced["taxAmount"]
+    booking.total = priced["total"]
+    booking.deposit_due = priced["depositDue"]
+
+
+def _clean(data, key, label, limit, required=False):
+    value = str(data.get(key) or "").strip()
+    if required and not value:
+        raise PartyError(f"Please enter {label}")
+    if len(value) > limit:
+        raise PartyError(f"{label[0].upper() + label[1:]} must be {limit} characters or fewer")
+    from .validation import has_markup_chars
+    if has_markup_chars(value):
+        raise PartyError(f"{label[0].upper() + label[1:]} can't contain < or > characters")
+    return value
+
+
+def create_booking(firm, data, *, source="online", override=False):
+    """Validates everything again and takes the slot. Online bookings are a
+    pending hold until paid; counter bookings may be paid on the spot.
+    Commits. Raises PartyError(409) if the slot was taken meanwhile."""
+    release_lapsed_holds(firm.id)
+    settings = fm.get_settings(firm.id)
+    day, package, room, slot, theme, services = resolve_selection(firm.id, data)
+    availability = day_availability(firm.id, day, override=override)
+    cell = None
+    for s in availability["slots"]:
+        if s["id"] == slot.id:
+            cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
+    if cell is None:
+        raise PartyError("That time slot is not offered on this day", 409)
+    if cell["status"] != "available":
+        # The same parent retrying their own unpaid hold gets it back.
+        mine = PartyBooking.query.filter_by(slot_lock=lock_key(room.id, day, slot.id), status="pending").first()
+        phone = str(data.get("phone") or "").strip()
+        if mine is not None and fm.money(mine.amount_paid) <= 0 and phone and mine.phone == phone:
+            mine.status, mine.slot_lock = "expired", None
+            db.session.commit()
+        else:
+            messages = {
+                "held": "Someone is completing a booking for this slot right now. Please pick another slot.",
+                "booked": "Sorry — this slot was just booked. Please pick another slot.",
+                "blackout": "We're closed for parties on this date.",
+                "past": "This slot has already started.",
+                "too_soon": f"Online bookings need at least {settings.party_min_days_ahead} day(s) notice.",
+                "too_far": f"Bookings open {settings.party_max_days_ahead} days ahead.",
+                "closed": "That slot isn't offered on this day.",
+            }
+            raise PartyError(messages.get(cell["status"], "That slot is not available"), 409)
+
+    priced = price(firm.id, day=day, package=package, kids=data.get("kids"), adults=data.get("adults"),
+                   theme=theme, services=services, room=room)
+    parent_name = _clean(data, "parentName", "the parent's name", 200, required=True)
+    child = _clean(data, "childName", "the birthday child's name", 120, required=True)
+    notes = _clean(data, "notes", "notes", 1000)
+    age = data.get("childAge")
+    age = _int(age, "Age", 1, 17) if age not in (None, "") else None
+    customer = fm.find_or_create_customer(data.get("phone"), parent_name, data.get("email"))
+
+    booking = PartyBooking(
+        firm_id=firm.id,
+        booking_number=fm.next_number(PartyBooking, PartyBooking.booking_number, "PTY", firm),
+        public_token=fm.new_token(), status="pending", source=source,
+        slot_lock=lock_key(room.id, day, slot.id),
+        room_id=room.id, room_name=room.name, party_date=day, slot_id=slot.id,
+        start_time=slot.start_time, end_time=slot.end_time,
+        birthday_child=child, child_age=age, customer_id=customer.id,
+        parent_name=parent_name, phone=customer.phone, email=(data.get("email") or "").strip(),
+        notes=notes, created_by_name=fm.actor_name(),
+        hold_expires_at=datetime.utcnow() + (timedelta(hours=COUNTER_HOLD_HOURS) if source == "counter"
+                                             else timedelta(minutes=settings.party_hold_minutes)),
+    )
+    _apply_pricing(booking, priced, package, theme)
+    db.session.add(booking)
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        raise PartyError("Sorry — this slot was just booked by someone else. Please pick another slot.", 409)
+    fm.audit("party.create", "party_booking", booking.id, firm_id=firm.id, number=booking.booking_number,
+             source=source, total=fm.money(booking.total))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise PartyError("Sorry — this slot was just booked by someone else. Please pick another slot.", 409)
+    return booking
+
+
+# ── Payments ───────────────────────────────────────────────────────────────
+
+def net_paid(booking):
+    return fm.money(fm.money(booking.amount_paid) - fm.money(booking.amount_refunded))
+
+
+def _retake_lock(booking):
+    """A pending booking whose hold lapsed: take the slot back if still free."""
+    key = lock_key(booking.room_id, booking.party_date, booking.slot_id)
+    holder = PartyBooking.query.filter(PartyBooking.slot_lock == key, PartyBooking.id != booking.id).first()
+    if holder is not None:
+        return False
+    booking.slot_lock = key
+    if booking.status == "expired":
+        booking.status = "pending"
+    return True
+
+
+def _after_payment(booking, amount, first_payment):
+    booking.amount_paid = fm.money(fm.money(booking.amount_paid) + amount)
+    if booking.status in ("pending", "expired", "partially_paid", "confirmed"):
+        if booking.slot_lock is None and not _retake_lock(booking):
+            booking.status = "pending"
+            booking.attention = (f"Payment of {fm.rupees(amount)} received after the slot was taken by another "
+                                 f"booking — reschedule or refund the customer.")
+            return
+        booking.status = "confirmed" if net_paid(booking) >= fm.money(booking.total) else "partially_paid"
+        booking.hold_expires_at = None
+        if booking.confirmed_at is None:
+            booking.confirmed_at = datetime.utcnow()
+    elif booking.status in ("cancelled", "refunded"):
+        booking.attention = (f"Payment of {fm.rupees(amount)} received for a cancelled booking — refund it.")
+    _notify_paid(booking, amount, first_payment)
+
+
+def _notify_paid(booking, amount, first_payment):
+    params = dict(name=booking.parent_name, child=booking.birthday_child, date=fmt_day(booking.party_date),
+                  time=fmt_time(booking.start_time), room=booking.room_name, number=booking.booking_number,
+                  paid=fm.rupees(net_paid(booking)), balance=fm.rupees(max(booking.balance_due, 0)),
+                  amount=fm.rupees(amount))
+    event = "party_confirmed" if first_payment else "party_payment_receipt"
+    notify(event, firm_id=booking.firm_id, phone=booking.phone, email=booking.email or None,
+           related_type=SOURCE, related_id=booking.id, **params)
+
+
+def capture_online(order, payment_id):
+    """payment_gateway capture handler. Must not commit."""
+    booking = db.session.get(PartyBooking, order.source_id)
+    if booking is None:
+        raise PartyError("Booking not found for this payment", 404)
+    firm = db.session.get(Firm, booking.firm_id)
+    first = fm.money(booking.amount_paid) <= 0
+    amount = fm.money(order.amount)
+    fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
+                      method="online", amount=amount, gateway="simulated", gateway_order_id=order.order_ref,
+                      gateway_payment_id=payment_id, reference=booking.booking_number,
+                      note=f"Online {order.purpose} payment")
+    _after_payment(booking, amount, first)
+
+
+payment_gateway.register_capture_handler(SOURCE, capture_online)
+
+
+def start_online_payment(booking, option):
+    """Creates a gateway order for the deposit, the full amount or the
+    remaining balance. Commits. Returns the checkout payload."""
+    if booking.status in ("cancelled", "refunded", "completed"):
+        raise PartyError("This booking can no longer be paid online", 409)
+    if booking.status in ("pending", "expired"):
+        if booking.hold_expires_at and booking.hold_expires_at < datetime.utcnow() and booking.status == "pending" \
+                and fm.money(booking.amount_paid) <= 0:
+            booking.status, booking.slot_lock = "expired", None
+        if booking.slot_lock is None:
+            if not _retake_lock(booking):
+                db.session.commit()
+                raise PartyError("Sorry — your hold expired and the slot has been booked. Please start a new booking.", 409)
+            settings = fm.get_settings(booking.firm_id)
+            booking.hold_expires_at = datetime.utcnow() + timedelta(minutes=settings.party_hold_minutes)
+    balance = booking.balance_due
+    if balance <= 0:
+        raise PartyError("Nothing left to pay on this booking", 409)
+    if fm.money(booking.amount_paid) <= 0:
+        if option == "deposit" and fm.money(booking.deposit_due) > 0:
+            amount, purpose = fm.money(booking.deposit_due), "deposit"
+        else:
+            amount, purpose = balance, "full"
+    else:
+        amount, purpose = balance, "balance"
+    firm = db.session.get(Firm, booking.firm_id)
+    order = payment_gateway.create_order(
+        firm, source_type=SOURCE, source_id=booking.id, amount=amount, purpose=purpose,
+        return_url=f"/party/booking/{booking.public_token}",
+        description=f"Birthday party {booking.booking_number} · {purpose}",
+        customer_name=booking.parent_name, customer_phone=booking.phone,
+    )
+    db.session.commit()
+    return payment_gateway.checkout_payload(order)
+
+
+def record_counter_payment(booking, method, amount, reference=""):
+    if method not in ("cash", "upi", "card"):
+        raise PartyError("Payment method must be cash, UPI or card")
+    try:
+        amount = fm.money(amount)
+    except (TypeError, ValueError):
+        raise PartyError("Enter the amount received")
+    if amount <= 0:
+        raise PartyError("Enter the amount received")
+    if booking.status in ("cancelled", "refunded"):
+        raise PartyError("This booking is cancelled", 409)
+    if amount > booking.balance_due + 0.001:
+        raise PartyError(f"The balance due is only {fm.rupees(booking.balance_due)}")
+    firm = db.session.get(Firm, booking.firm_id)
+    first = fm.money(booking.amount_paid) <= 0
+    fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
+                      method=method, amount=amount, reference=reference or booking.booking_number,
+                      note="Paid at counter")
+    if booking.status == "completed":
+        booking.amount_paid = fm.money(fm.money(booking.amount_paid) + amount)
+        _notify_paid(booking, amount, False)
+    else:
+        _after_payment(booking, amount, first)
+    fm.audit("party.payment", "party_booking", booking.id, firm_id=booking.firm_id, method=method, amount=amount)
+    db.session.commit()
+
+
+# ── Changes ────────────────────────────────────────────────────────────────
+
+def _editable(booking):
+    if booking.status not in ("pending", "partially_paid", "confirmed"):
+        raise PartyError("Only upcoming bookings can be changed", 409)
+
+
+def reschedule(booking, data, override=True):
+    _editable(booking)
+    firm_id = booking.firm_id
+    day = parse_day(data.get("date"))
+    room = _get(PartyRoom, firm_id, data.get("roomId"), "room")
+    slot = _get(PartySlot, firm_id, data.get("slotId"), "time slot")
+    key = lock_key(room.id, day, slot.id)
+    if key == booking.slot_lock:
+        raise PartyError("That is the booking's current slot")
+    availability = day_availability(firm_id, day, override=override)
+    cell = None
+    for s in availability["slots"]:
+        if s["id"] == slot.id:
+            cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
+    if cell is None or cell["status"] != "available":
+        raise PartyError("That slot is not free", 409)
+    package = db.session.get(PartyPackage, booking.package_id) if booking.package_id else None
+    if package is None:
+        raise PartyError("This booking's package no longer exists; modify the booking first")
+    theme = db.session.get(PartyAddon, booking.theme_id) if booking.theme_id else None
+    services = [s for s in (db.session.get(PartyAddon, a["id"]) for a in booking.addons) if s is not None]
+    priced = price(firm_id, day=day, package=package, kids=booking.kids_count, adults=booking.adults_count,
+                   theme=theme, services=services, room=room)
+    before = {"date": booking.party_date.isoformat(), "room": booking.room_name, "slot": booking.start_time,
+              "total": fm.money(booking.total)}
+    booking.slot_lock = key
+    booking.room_id, booking.room_name = room.id, room.name
+    booking.party_date, booking.slot_id = day, slot.id
+    booking.start_time, booking.end_time = slot.start_time, slot.end_time
+    _apply_pricing(booking, priced, package, theme)
+    _restatus(booking)
+    fm.audit("party.reschedule", "party_booking", booking.id, firm_id=firm_id, before=before,
+             after={"date": day.isoformat(), "room": room.name, "slot": slot.start_time,
+                    "total": fm.money(booking.total)})
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise PartyError("That slot was just taken. Please choose another.", 409)
+    return booking
+
+
+def modify(booking, data):
+    _editable(booking)
+    firm_id = booking.firm_id
+    package = _get(PartyPackage, firm_id, data.get("packageId", booking.package_id), "package", active_only=False)
+    theme = None
+    theme_id = data.get("themeId", booking.theme_id)
+    if theme_id not in (None, ""):
+        theme = _get(PartyAddon, firm_id, theme_id, "theme", active_only=False)
+    raw_services = data.get("serviceIds")
+    if raw_services is None:
+        raw_services = [a["id"] for a in booking.addons]
+    services = []
+    for raw in raw_services:
+        svc = _get(PartyAddon, firm_id, raw, "extra service", active_only=False)
+        if svc.kind == "service" and svc not in services:
+            services.append(svc)
+    room = db.session.get(PartyRoom, booking.room_id)
+    priced = price(firm_id, day=booking.party_date, package=package, kids=data.get("kids", booking.kids_count),
+                   adults=data.get("adults", booking.adults_count), theme=theme, services=services, room=room)
+    before = {"kids": booking.kids_count, "adults": booking.adults_count, "package": booking.package_name,
+              "theme": booking.theme_name, "addons": [a["name"] for a in booking.addons],
+              "total": fm.money(booking.total)}
+    _apply_pricing(booking, priced, package, theme)
+    for key, attr, label, limit in (("parentName", "parent_name", "the parent's name", 200),
+                                    ("childName", "birthday_child", "the child's name", 120),
+                                    ("notes", "notes", "notes", 1000), ("email", "email", "email", 255)):
+        if key in data:
+            setattr(booking, attr, _clean(data, key, label, limit, required=key in ("parentName", "childName")))
+    _restatus(booking)
+    fm.audit("party.modify", "party_booking", booking.id, firm_id=firm_id, before=before,
+             after={"kids": booking.kids_count, "adults": booking.adults_count, "package": booking.package_name,
+                    "theme": booking.theme_name, "addons": [a["name"] for a in booking.addons],
+                    "total": fm.money(booking.total)})
+    db.session.commit()
+    return booking
+
+
+def _restatus(booking):
+    if booking.status in ("partially_paid", "confirmed"):
+        booking.status = "confirmed" if net_paid(booking) >= fm.money(booking.total) else "partially_paid"
+
+
+def cancel_policy(booking):
+    settings = fm.get_settings(booking.firm_id)
+    days_until = (booking.party_date - now_ist().date()).days
+    paid = net_paid(booking)
+    free = days_until >= settings.party_free_cancel_days
+    suggested = paid if free else max(0.0, fm.money(paid - fm.money(booking.deposit_due)))
+    return {"daysUntil": days_until, "freeCancelDays": settings.party_free_cancel_days, "freeCancel": free,
+            "netPaid": paid, "suggestedRefund": fm.money(suggested),
+            "text": cancellation_text(settings)}
+
+
+def cancel(booking, reason, refund_amount=0, refund_method=None):
+    if booking.status in ("cancelled", "refunded", "expired"):
+        raise PartyError("This booking is already cancelled", 409)
+    reason = str(reason or "").strip()
+    if not reason:
+        raise PartyError("Give a reason for the cancellation")
+    try:
+        refund = fm.money(refund_amount or 0)
+    except (TypeError, ValueError):
+        raise PartyError("Refund amount must be a number")
+    paid = net_paid(booking)
+    if refund < 0 or refund > paid + 0.001:
+        raise PartyError(f"Refund can be at most {fm.rupees(paid)} (what was paid)")
+    firm = db.session.get(Firm, booking.firm_id)
+    if refund > 0:
+        method = refund_method or "online"
+        fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
+                          method=method, amount=refund, kind="refund", reference=booking.booking_number,
+                          note=f"Cancellation refund: {reason[:120]}")
+        booking.amount_refunded = fm.money(fm.money(booking.amount_refunded) + refund)
+    booking.status = "refunded" if refund > 0 and abs(refund - paid) < 0.01 else "cancelled"
+    booking.slot_lock = None
+    booking.hold_expires_at = None
+    booking.cancelled_at = datetime.utcnow()
+    booking.cancel_reason = reason[:200]
+    booking.attention = None
+    fm.audit("party.cancel", "party_booking", booking.id, firm_id=booking.firm_id, reason=reason,
+             refund=refund, method=refund_method)
+    refund_line = (f"A refund of {fm.rupees(refund)} has been processed." if refund > 0
+                   else "No refund is due under the cancellation policy." if paid > 0 else "")
+    notify("party_cancelled", firm_id=booking.firm_id, phone=booking.phone, email=booking.email or None,
+           related_type=SOURCE, related_id=booking.id, name=booking.parent_name, number=booking.booking_number,
+           date=fmt_day(booking.party_date), refund_line=refund_line)
+    if refund > 0:
+        notify("refund_processed", firm_id=booking.firm_id, phone=booking.phone, email=booking.email or None,
+               related_type=SOURCE, related_id=booking.id, name=booking.parent_name,
+               number=booking.booking_number, amount=fm.rupees(refund), method=fm_method_label(refund_method))
+    db.session.commit()
+    return booking
+
+
+def fm_method_label(method):
+    return {"cash": "cash", "upi": "UPI", "card": "card", "online": "original payment method"}.get(method or "online",
+                                                                                                 "account")
+
+
+def complete(booking):
+    if booking.status not in ("partially_paid", "confirmed"):
+        raise PartyError("Only a confirmed booking can be marked completed", 409)
+    booking.status = "completed"
+    fm.audit("party.complete", "party_booking", booking.id, firm_id=booking.firm_id)
+    db.session.commit()
+    return booking
+
+
+def resend_confirmation(booking):
+    if booking.status not in ("partially_paid", "confirmed", "completed"):
+        raise PartyError("Only a paid booking has a confirmation to send", 409)
+    _notify_paid(booking, 0, True)
+    db.session.commit()
+
+
+def send_reminders(days_ahead=2):
+    """Reminder messages for parties ``days_ahead`` days away (scheduler-safe)."""
+    target = now_ist().date() + timedelta(days=days_ahead)
+    rows = PartyBooking.query.filter(PartyBooking.party_date == target,
+                                     PartyBooking.status.in_(("partially_paid", "confirmed"))).all()
+    for b in rows:
+        notify("party_reminder", firm_id=b.firm_id, phone=b.phone, email=b.email or None, related_type=SOURCE,
+               related_id=b.id, name=b.parent_name, child=b.birthday_child, date=fmt_day(b.party_date),
+               time=fmt_time(b.start_time))
+    db.session.commit()
+    return len(rows)
+
+
+# ── Calendar file ──────────────────────────────────────────────────────────
+
+def ics(booking, firm):
+    def stamp(day, hhmm):
+        local = datetime(day.year, day.month, day.day) + timedelta(minutes=_hm(hhmm))
+        return (local - fm.IST_OFFSET).strftime("%Y%m%dT%H%M%SZ")
+
+    def esc(text):
+        return str(text or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
+
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Funkey Monkey//Party Booking//EN", "BEGIN:VEVENT",
+        f"UID:{booking.public_token}@funkeymonkey",
+        f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}",
+        f"DTSTART:{stamp(booking.party_date, booking.start_time)}",
+        f"DTEND:{stamp(booking.party_date, booking.end_time)}",
+        f"SUMMARY:{esc(booking.birthday_child)}'s birthday party at Funkey Monkey",
+        f"LOCATION:{esc((firm.name if firm else 'Funkey Monkey') + ' — ' + booking.room_name)}",
+        f"DESCRIPTION:{esc('Booking ' + booking.booking_number + ' · ' + booking.package_name + ' package')}",
+        "END:VEVENT", "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def public_view(booking):
+    data = booking.to_dict()
+    for key in ("customerId", "createdByName", "attention", "publicToken"):
+        data.pop(key, None)
+    data["holdSecondsLeft"] = (max(0, int((booking.hold_expires_at - datetime.utcnow()).total_seconds()))
+                               if booking.status == "pending" and booking.hold_expires_at else None)
+    data["slotHeld"] = booking.slot_lock is not None
+    data["display"] = {"date": fmt_day(booking.party_date),
+                       "time": f"{fmt_time(booking.start_time)} – {fmt_time(booking.end_time)}"}
+    data["policy"] = cancellation_text(fm.get_settings(booking.firm_id))
+    data["gst"] = fm.gst_breakdown(_gst_lines(booking))
+    return data
+
+
+def _gst_lines(booking):
+    package = db.session.get(PartyPackage, booking.package_id) if booking.package_id else None
+    theme = db.session.get(PartyAddon, booking.theme_id) if booking.theme_id else None
+    lines = [(fm.money(booking.package_amount), float(package.gst_rate) if package else 18.0)]
+    if theme is not None:
+        lines.append((fm.money(theme.price), float(theme.gst_rate)))
+    for a in booking.addons:
+        lines.append((a.get("amount", 0), a.get("gstRate", 18)))
+    return lines

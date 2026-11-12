@@ -1,0 +1,15 @@
+{% extends "public/base.html" %}
+{% block title %}Page not found | Funkey Monkey{% endblock %}
+{% block content %}
+<section class="fm-section">
+  <div class="fm-container fm-container-narrow fm-center">
+    <img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt="" style="width:120px;height:120px;margin-bottom:12px">
+    <h1 style="font-size:2.4rem">This monkey swung off the map.</h1>
+    <p class="fm-lead">The page you're looking for doesn't exist or has moved.</p>
+    <div class="fm-hero-actions" style="justify-content:center">
+      <a class="fm-btn fm-btn-primary" href="{{ url_for('pages.index') }}">Go home</a>
+      <a class="fm-btn fm-btn-outline" href="{{ url_for('pages.party_book') }}">Book a party</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

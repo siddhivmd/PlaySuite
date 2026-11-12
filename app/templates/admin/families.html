@@ -1,0 +1,46 @@
+{% extends "admin/base.html" %}
+{% block title %}Families | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'accountant', 'party_manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Families <span class="fm-page-sub">· one account per mobile number</span></div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-toolbar">
+      <div class="fm-grow">
+        <label class="adm-form-label" for="famSearch">Search by name, mobile, kid's name, ticket, wristband or booking number</label>
+        <input type="search" class="adm-form-control" id="famSearch" placeholder="e.g. 98765 43210, Aarav, TKT-FKM-…, FM-K7P3Q" autocomplete="off">
+      </div>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple">
+        <thead><tr><th>Parent</th><th>Mobile</th><th>Kids</th><th class="fm-num">Spent here</th><th class="fm-num">Open tab</th><th></th></tr></thead>
+        <tbody id="famBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const searchEl = document.getElementById('famSearch');
+let timer = null;
+async function loadFamilies() {
+  const q = searchEl.value.trim();
+  try {
+    const rows = await fmGet('/api/fm/families' + (q ? `?q=${encodeURIComponent(q)}` : ''));
+    document.getElementById('famBody').innerHTML = rows.length ? rows.map((f) => `<tr>
+      <td class="adm-fw-600"><a href="/admin/families/${f.id}">${escapeHtml(formatParentName(f.name, f.phone, 'Parent'))}</a></td>
+      <td class="adm-nowrap">${escapeHtml(f.phone)}</td>
+      <td>${f.kids.length ? f.kids.map(escapeHtml).join(', ') : '<span class="fm-page-sub">—</span>'}</td>
+      <td class="fm-num">${fmMoney(f.spent)}</td>
+      <td class="fm-num">${f.openTab ? `<span class="fm-tag fm-tag-yellow">${fmMoney(f.openTab)}</span>` : '—'}</td>
+      <td><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/families/${f.id}">Open</a></td></tr>`).join('')
+      : `<tr><td colspan="6" class="adm-table-empty">${q ? 'No family matches that search.' : 'No families yet.'}</td></tr>`;
+  } catch (e) { showToast(e.message); }
+}
+searchEl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadFamilies, 250); });
+document.addEventListener('admin-session-ready', loadFamilies);
+</script>
+{% endblock %}

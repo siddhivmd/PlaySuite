@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="{% block description %}Funkey Monkey — indoor play arena, birthday parties and café.{% endblock %}">
+  <meta name="theme-color" content="#0e7c66">
+  <title>{% block title %}Funkey Monkey{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-public.css') }}?v=20261112">
+  {% block head_extra %}{% endblock %}
+</head>
+<body class="fm-public {% block body_class %}{% endblock %}">
+  {% block test_banner %}{% endblock %}
+  {% block header %}
+  <header class="fm-header">
+    <div class="fm-container fm-header-inner">
+      <a class="fm-brand" href="{{ url_for('pages.index') }}" aria-label="Funkey Monkey home">
+        <img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt="">
+        <span class="fm-brand-name">Funkey <span>Monkey</span></span>
+      </a>
+      <nav class="fm-nav" aria-label="Main">
+        <a href="{{ url_for('pages.index') }}#play" class="{{ 'is-active' if active_page == 'home' }}">Play</a>
+        <a href="{{ url_for('pages.index') }}#cafe">Café</a>
+        <a href="{{ url_for('pages.waiver') }}" class="{{ 'is-active' if active_page == 'waiver' }}">Safety waiver</a>
+        <a href="{{ url_for('pages.party_book') }}" class="fm-btn fm-btn-banana fm-btn-sm">Book a party</a>
+      </nav>
+    </div>
+  </header>
+  {% endblock %}
+
+  <main id="main">{% block content %}{% endblock %}</main>
+
+  {% block footer %}
+  <footer class="fm-footer">
+    <div class="fm-container fm-footer-inner">
+      <div>
+        <strong style="color:var(--fm-ink)">Funkey Monkey</strong> · Play Arena, Demo Branch · <a href="tel:+919000012345">+91 90000 12345</a>
+      </div>
+      <div class="fm-footer-links">
+        <a href="{{ url_for('pages.party_book') }}">Parties</a>
+        <a href="{{ url_for('pages.waiver') }}">Waiver</a>
+        <a href="{{ url_for('pages.privacy') }}">Privacy</a>
+        <a href="{{ url_for('pages.login') }}">Staff login</a>
+      </div>
+    </div>
+  </footer>
+  {% endblock %}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

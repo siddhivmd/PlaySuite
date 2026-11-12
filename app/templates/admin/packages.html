@@ -1,0 +1,907 @@
+{% extends "admin/base.html" %}
+{% block title %}Packages | Funkey Monkey{% endblock %}
+{% block description %}Hour-based package plans, sales and purchase history for the active branch.{% endblock %}
+{% block page_roles %}<script>
+// Staff sell packages and see the purchase history; the plans and the
+// revenue figures are the Admin's and Manager's.
+window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];
+// Only exists where the zone has the new features (see applyFeatureUI in
+// admin-role.js) — anywhere else this page shows a "not enabled" notice.
+window.__PAGE_FEATURE = {};
+document.documentElement.classList.add('adm-feature-page');
+</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Packages</div>
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-secondary adm-role-gate" data-roles="super_admin manager" data-bs-toggle="modal" data-bs-target="#addPlanModal"><i class="bi bi-plus-lg"></i> Add Package</button>
+      <button type="button" class="adm-btn adm-btn-primary" data-bs-toggle="modal" data-bs-target="#sellPackageModal"><i class="bi bi-ticket-perforated"></i> Sell Package</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-summary-grid adm-role-gate" data-roles="super_admin manager">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Package Revenue</div><div class="adm-summary-tile-value" id="statTotalRevenue">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Packages Sold</div><div class="adm-summary-tile-value" id="statTotalPurchases">0</div></div>
+    </div>
+
+    <div class="adm-card-title adm-mt">Package Plans</div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="plansTable">
+        <thead>
+          <tr>
+            <th>Package</th>
+            <th>Hours</th>
+            <th>Price</th>
+            <th>Validity</th>
+            <th>Status</th>
+            <th class="adm-col-actions-wide adm-role-gate" data-roles="super_admin manager">Action</th>
+          </tr>
+        </thead>
+        <tbody id="plansTableBody"></tbody>
+      </table>
+    </div>
+
+    <div class="adm-card-title adm-mt">Purchase History</div>
+    <div class="adm-filter-row">
+      <input type="text" class="adm-form-control adm-filter-grow" id="purchaseSearchPhone" placeholder="Search by mobile, name, kid, package or receipt no." autocomplete="off">
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="purchasesTable">
+        <thead>
+          <tr>
+            <th>Receipt No.</th>
+            <th>Customer</th>
+            <th>Kid</th>
+            <th>Package</th>
+            <th>Hours</th>
+            <th>Status</th>
+            <th>Amount</th>
+            <th>Purchased On</th>
+            <th>Valid Until</th>
+            <th class="adm-col-actions-wide">Receipt</th>
+          </tr>
+        </thead>
+        <tbody id="purchasesTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<!-- Add Package Modal (Admin only) -->
+<div class="modal fade adm-modal" id="addPlanModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Add Package</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="addPlanForm">
+          <div class="adm-form-group">
+            <label class="adm-form-label">Package Name</label>
+            <input type="text" class="adm-form-control" id="planName" maxlength="60" placeholder="e.g. 10 Hours Pass" required>
+          </div>
+          <div class="adm-form-grid-3">
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="planHours">Hours</label>
+              <input type="text" class="adm-form-control" id="planHours" inputmode="numeric" placeholder="e.g. 10" autocomplete="off">
+            </div>
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="planPrice">Price (₹)</label>
+              <input type="text" class="adm-form-control" id="planPrice" inputmode="numeric" placeholder="e.g. 2000" autocomplete="off">
+            </div>
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="planValidity">Valid for (days)</label>
+              <input type="text" class="adm-form-control" id="planValidity" value="30" inputmode="numeric" autocomplete="off">
+            </div>
+          </div>
+          <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Add Package</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Package Modal (Admin only) -->
+<div class="modal fade adm-modal" id="editPlanModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Edit Package</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="editPlanForm">
+          <input type="hidden" id="editPlanId">
+          <div class="adm-form-group">
+            <label class="adm-form-label">Package Name</label>
+            <input type="text" class="adm-form-control" id="editPlanName" maxlength="60">
+          </div>
+          <div class="adm-form-grid-3">
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="editPlanHours">Hours</label>
+              <input type="text" class="adm-form-control" id="editPlanHours" inputmode="numeric" autocomplete="off">
+            </div>
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="editPlanPrice">Price (₹)</label>
+              <input type="text" class="adm-form-control" id="editPlanPrice" inputmode="numeric" autocomplete="off">
+            </div>
+            <div class="adm-form-group">
+              <label class="adm-form-label" for="editPlanValidity">Valid for (days)</label>
+              <input type="text" class="adm-form-control" id="editPlanValidity" inputmode="numeric" autocomplete="off">
+            </div>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label"><input type="checkbox" id="editPlanActive"> Still offered for sale</label>
+          </div>
+          <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Save Changes</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Package Modal (Admin only) -->
+<div class="modal fade adm-modal" id="deletePlanModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Delete Package</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p id="deletePlanMessage">Delete this package? This cannot be undone.</p>
+        <div class="adm-confirm-actions adm-mt">
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="adm-btn adm-btn-solid-danger adm-btn-lg" id="btnConfirmDeletePlan">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Sell Package Modal -->
+<div class="modal fade adm-modal" id="sellPackageModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Sell Package</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div id="sellFormView">
+          <div class="adm-form-group">
+            <label class="adm-form-label">Customer</label>
+            <div id="sellCustomerPicked" class="adm-picked-row" hidden>
+              <span id="sellCustomerPickedLabel"></span>
+              <button type="button" class="adm-link-btn" id="btnChangeSellCustomer">Change</button>
+            </div>
+            <input type="text" class="adm-form-control" id="sellCustomerSearch" placeholder="Search by mobile number" inputmode="numeric" autocomplete="off">
+            <div class="adm-search-suggestions" id="sellCustomerSuggestions" style="display:none;"></div>
+
+            <!-- No family under this number yet: their parent and first kid are
+                 added here, then the sale goes through in the same tap. -->
+            <div class="adm-inline-panel" id="sellNewFamilyPanel" hidden>
+              <div class="adm-inline-panel-note"><i class="bi bi-person-plus"></i> New family — the package will be sold to their first kid.</div>
+              <div class="adm-form-group">
+                <label class="adm-form-label" for="sellNewPhone">Mobile Number</label>
+                <input type="tel" class="adm-form-control" id="sellNewPhone" maxlength="10" inputmode="numeric" autocomplete="off" placeholder="Mobile Number">
+                <div class="adm-field-error" id="sellNewPhoneError"></div>
+              </div>
+              <div class="adm-form-group">
+                <label class="adm-form-label" for="sellParentName">Parent's Name <span class="adm-text-secondary">(optional)</span></label>
+                <input type="text" class="adm-form-control" id="sellParentName" maxlength="60" autocomplete="off" placeholder="Parent's Name">
+              </div>
+            </div>
+          </div>
+
+          <!-- Hours belong to one kid, so the sale has to name them. -->
+          <div class="adm-form-group" id="sellKidGroup" hidden>
+            <label class="adm-form-label">Kid <span class="adm-text-secondary" style="font-weight:400;">(the package is for)</span></label>
+            <div id="sellKidChoices"></div>
+            <div class="adm-inline-panel" id="sellNewKidPanel" hidden>
+              <div class="adm-form-group">
+                <label class="adm-form-label" for="sellKidName">Kid's Name</label>
+                <input type="text" class="adm-form-control" id="sellKidName" maxlength="60" autocomplete="off" placeholder="Kid's Name">
+              </div>
+              <div class="adm-form-group">
+                <label class="adm-form-label" for="sellKidDob">Date of Birth</label>
+                <input type="text" class="adm-form-control" id="sellKidDob" placeholder="DD/MM/YYYY" autocomplete="off">
+                <div class="adm-field-error" id="sellKidDobError"></div>
+              </div>
+              <div class="adm-form-group">
+                <label class="adm-form-label">Gender</label>
+                <div class="adm-choice-group" id="sellKidGender"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="adm-form-group">
+            <label class="adm-form-label">Package</label>
+            <div id="sellPlanChoices"></div>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label">Payment Method</label>
+            <div id="sellPaymentChoices"></div>
+          </div>
+          <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnConfirmSellPackage" style="width:100%;">Sell Package</button>
+        </div>
+
+        <!-- Shown instead of the form once the sale is recorded. The receipt is
+             one tap away rather than opened automatically. -->
+        <div id="sellSuccessView" class="adm-sell-success" hidden>
+          <div class="adm-sell-success-icon"><i class="bi bi-check-circle-fill"></i></div>
+          <div class="adm-sell-success-title">Package sold</div>
+          <div class="adm-sell-success-detail" id="sellSuccessDetail"></div>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSellViewReceipt"><i class="bi bi-receipt"></i> View Receipt</button>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSellWhatsApp"><i class="bi bi-whatsapp"></i> Send on WhatsApp</button>
+          <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnSellDone">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestPlans = [];
+let sellSelectedCustomer = null;
+let sellSelectedPlanId = null;
+let pendingDeletePlan = null;
+
+async function loadPackages() {
+  // Not before the session says this zone has it — the API would only 403.
+  if (!admFeatureEnabled()) return;
+  // Staff don't get the revenue summary (the server refuses it).
+  const isStaff = getAdminRole() === 'staff';
+  const [summaryData, plansData] = await Promise.all([
+    isStaff ? Promise.resolve(null) : apiGet('/api/packages/summary'),
+    apiGet('/api/packages/plans'),
+  ]);
+  if (summaryData) renderSummary(summaryData);
+  if (plansData) {
+    latestPlans = plansData;
+    renderPlansTable();
+    renderSellPlanChoices();
+  }
+  loadPurchases();
+}
+
+// Fetched whole and filtered here, the same way the app does it: the API's
+// ?phone= is an exact match, so a partial number used to find nothing.
+let latestPurchases = [];
+
+async function loadPurchases() {
+  const purchases = await apiGet('/api/packages/purchases');
+  if (!purchases) return;
+  latestPurchases = purchases;
+  renderFilteredPurchases();
+}
+
+function renderFilteredPurchases() {
+  const q = document.getElementById('purchaseSearchPhone').value.trim().toLowerCase();
+  const matches = (v) => String(v || '').toLowerCase().includes(q);
+  const shown = q
+    ? latestPurchases.filter((p) => matches(p.customerPhone) || matches(p.customerName) || matches(p.childName) || matches(p.planName) || matches(p.purchaseNumber))
+    : latestPurchases;
+  renderPurchasesTable(shown, q !== '');
+}
+
+function renderSummary(s) {
+  document.getElementById('statTotalRevenue').textContent = `₹${Math.round(s.totalRevenue).toLocaleString('en-IN')}`;
+  document.getElementById('statTotalPurchases').textContent = s.totalPurchases;
+}
+
+function renderPlansTable() {
+  const tb = document.getElementById('plansTableBody');
+  const role = getAdminRole();
+  const canEdit = role === 'super_admin' || role === 'manager';
+  const canDelete = canEdit;
+  tb.innerHTML = '';
+  if (latestPlans.length === 0) {
+    const hint = canEdit
+      ? 'No packages yet. Use <strong>Add Package</strong> above to create the first one.'
+      : 'No packages yet. The Admin or Manager adds packages; once they do, they appear here.';
+    tb.innerHTML = `<tr><td colspan="6" class="adm-table-empty">${hint}</td></tr>`;
+    return;
+  }
+  latestPlans.forEach((plan) => {
+    const statusBadge = plan.active
+      ? '<span class="adm-status-pill status-green">On Sale</span>'
+      : '<span class="adm-status-pill status-muted">Retired</span>';
+    const editBtn = canEdit
+      ? `<button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-edit-plan="${plan.id}"><i class="bi bi-pencil-square"></i> Edit</button>`
+      : '';
+    const deleteBtn = canDelete
+      ? `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" data-delete-plan="${plan.id}"><i class="bi bi-trash3"></i> Delete</button>`
+      : '';
+    const actionCell = (editBtn || deleteBtn) ? `<td class="adm-action-stack">${editBtn}${deleteBtn}</td>` : '';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(plan.name)}</td>
+      <td>${escapeHtml(plan.hours)}</td>
+      <td>₹${escapeHtml(plan.price.toLocaleString('en-IN'))}</td>
+      <td>${escapeHtml(plan.validityDays)} days</td>
+      <td>${statusBadge}</td>
+      ${actionCell}
+    `;
+    tb.appendChild(tr);
+  });
+
+  tb.querySelectorAll('[data-edit-plan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const plan = latestPlans.find((p) => p.id === parseInt(btn.dataset.editPlan));
+      if (plan) openEditPlan(plan);
+    });
+  });
+  tb.querySelectorAll('[data-delete-plan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const plan = latestPlans.find((p) => p.id === parseInt(btn.dataset.deletePlan));
+      if (!plan) return;
+      pendingDeletePlan = plan;
+      document.getElementById('deletePlanMessage').textContent = `Delete "${plan.name}"? This cannot be undone.`;
+      new bootstrap.Modal(document.getElementById('deletePlanModal')).show();
+    });
+  });
+}
+
+function renderPurchasesTable(purchases, searching = false) {
+  const tb = document.getElementById('purchasesTableBody');
+  tb.innerHTML = '';
+  if (purchases.length === 0) {
+    const empty = searching ? 'No packages match this search.' : 'No packages sold yet.';
+    tb.innerHTML = `<tr><td colspan="10" class="adm-table-empty">${empty}</td></tr>`;
+    return;
+  }
+  purchases.forEach((p) => {
+    const purchasedOn = new Date(p.purchasedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const expiresOn = p.expiresAt
+      ? new Date(p.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+      : '—';
+    const totalMinutes = p.minutesTotal != null ? p.minutesTotal : (p.hours || 0) * 60;
+    // A sale from before packages were kid-named is never spent, so "x of y
+    // left" would claim a balance nobody can use — it just shows what was sold.
+    const hoursCell = p.status === 'unassigned' || p.minutesLeft == null
+      ? formatPackageHours(totalMinutes)
+      : `${packageHoursNumber(p.minutesLeft)} of ${formatPackageHours(totalMinutes)} left`;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(p.purchaseNumber)}</td>
+      <td>${escapeHtml(p.customerName && p.customerName !== '—' ? p.customerName : p.customerPhone)}<br><span class="adm-text-muted">${escapeHtml(p.customerPhone)}</span></td>
+      <td>${p.childName ? escapeHtml(p.childName) : '—'}</td>
+      <td>${escapeHtml(p.planName)}</td>
+      <td class="adm-nowrap">${escapeHtml(hoursCell)}</td>
+      <td>${purchaseStatusPill(p.status)}</td>
+      <td>₹${escapeHtml(p.pricePaid.toLocaleString('en-IN'))}<br><span class="adm-text-muted">${escapeHtml(paymentText(p))}</span></td>
+      <td>${purchasedOn}</td>
+      <td>${expiresOn}</td>
+      <td class="adm-nowrap">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${p.id}"><i class="bi bi-receipt"></i> View</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-whatsapp="${p.id}"${p.customerPhone ? '' : ' disabled title="No mobile number on file"'}><i class="bi bi-whatsapp"></i> ${p.receiptSent ? 'Sent ✓' : 'WhatsApp'}</button>
+      </td>
+    `;
+    tb.appendChild(tr);
+  });
+  tb.querySelectorAll('[data-receipt]').forEach((btn) => {
+    btn.addEventListener('click', () => openPackageReceiptPdf(btn.dataset.receipt));
+  });
+  tb.querySelectorAll('[data-whatsapp]').forEach((btn) => {
+    btn.addEventListener('click', () => sendPackageReceiptOnWhatsApp(btn.dataset.whatsapp, btn));
+  });
+}
+
+// Sends (or re-sends) a purchase's receipt PDF to the parent on WhatsApp.
+// Re-sending is allowed on purpose: the usual reason is that the first one
+// did not arrive.
+async function sendPackageReceiptOnWhatsApp(purchaseId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const { ok, data } = await apiSend(`/api/packages/purchases/${encodeURIComponent(purchaseId)}/send-receipt`, 'POST', {});
+    if (!ok) {
+      alert(data.error || 'Could not send on WhatsApp.');
+      return false;
+    }
+    showToast('Receipt sent on WhatsApp.');
+    loadPackages();
+    return true;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+const PURCHASE_STATUS = {
+  active: { label: 'Active', tone: 'status-green' },
+  used_up: { label: 'Used up', tone: 'status-muted' },
+  expired: { label: 'Expired', tone: 'status-red' },
+  unassigned: { label: 'No kid', tone: 'status-yellow' },
+};
+
+function purchaseStatusPill(status) {
+  const s = PURCHASE_STATUS[status];
+  if (!s) return '—';
+  return `<span class="adm-status-pill ${s.tone}">${s.label}</span>`;
+}
+
+function openPackageReceiptPdf(purchaseId) {
+  const w = window.open('', '_blank');
+  if (!w) { showToast('Please allow popups on this site to view receipts.'); return; }
+  fetchAndOpenReceipt(`/api/packages/purchases/${encodeURIComponent(purchaseId)}/receipt.pdf`, w);
+}
+
+document.getElementById('purchaseSearchPhone').addEventListener('input', renderFilteredPurchases);
+
+// A blank field is sent as null, not 0 or 30, so the server refuses it with its
+// own message instead of saving a free package or a validity nobody chose.
+function intOrNull(id) {
+  const raw = document.getElementById(id).value.trim();
+  return raw === '' ? null : parseInt(raw, 10);
+}
+
+// ── Add / Edit / Delete Package (Admin only) ───────────────────────────
+document.getElementById('addPlanForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const payload = {
+    name: document.getElementById('planName').value.trim(),
+    hours: intOrNull('planHours'),
+    price: intOrNull('planPrice'),
+    validityDays: intOrNull('planValidity'),
+  };
+  const { ok, data } = await apiSend('/api/packages/plans', 'POST', payload);
+  if (!ok) {
+    alert(data.error || 'Could not add this package.');
+    return;
+  }
+  bootstrap.Modal.getInstance(document.getElementById('addPlanModal')).hide();
+  document.getElementById('addPlanForm').reset();
+  document.getElementById('planValidity').value = '30';
+  loadPackages();
+});
+
+function openEditPlan(plan) {
+  document.getElementById('editPlanId').value = plan.id;
+  document.getElementById('editPlanName').value = plan.name;
+  document.getElementById('editPlanHours').value = plan.hours;
+  document.getElementById('editPlanPrice').value = plan.price;
+  document.getElementById('editPlanValidity').value = plan.validityDays;
+  document.getElementById('editPlanActive').checked = plan.active;
+  new bootstrap.Modal(document.getElementById('editPlanModal')).show();
+}
+
+document.getElementById('editPlanForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = document.getElementById('editPlanId').value;
+  const payload = {
+    name: document.getElementById('editPlanName').value.trim(),
+    hours: intOrNull('editPlanHours'),
+    price: intOrNull('editPlanPrice'),
+    validityDays: intOrNull('editPlanValidity'),
+    active: document.getElementById('editPlanActive').checked,
+  };
+  const { ok, data } = await apiSend(`/api/packages/plans/${id}`, 'PATCH', payload);
+  if (!ok) {
+    alert(data.error || 'Could not update this package.');
+    return;
+  }
+  bootstrap.Modal.getInstance(document.getElementById('editPlanModal')).hide();
+  loadPackages();
+});
+
+document.getElementById('btnConfirmDeletePlan').addEventListener('click', async () => {
+  if (!pendingDeletePlan) return;
+  const { ok, data } = await apiSend(`/api/packages/plans/${pendingDeletePlan.id}`, 'DELETE', {});
+  bootstrap.Modal.getInstance(document.getElementById('deletePlanModal')).hide();
+  if (!ok) {
+    alert(data.error || 'Could not delete this package.');
+    return;
+  }
+  pendingDeletePlan = null;
+  loadPackages();
+});
+
+// ── Sell Package ────────────────────────────────────────────────────────
+function renderSellPlanChoices() {
+  const box = document.getElementById('sellPlanChoices');
+  const activePlans = latestPlans.filter((p) => p.active);
+  if (activePlans.length === 0) {
+    box.innerHTML = '<div class="adm-text-muted">No package is on sale right now.</div>';
+    sellSelectedPlanId = null;
+    return;
+  }
+  const options = activePlans.map((p) => ({
+    value: String(p.id),
+    label: `${escapeHtml(p.name)}<br><small>${escapeHtml(p.hours)}h &middot; ₹${escapeHtml(p.price.toLocaleString('en-IN'))} &middot; ${escapeHtml(p.validityDays)}d</small>`,
+  }));
+  const keepSelected = activePlans.some((p) => String(p.id) === sellSelectedPlanId) ? sellSelectedPlanId : options[0].value;
+  renderChoiceButtons(box, options, keepSelected, (value) => { sellSelectedPlanId = value; updateSellPaymentTotal(); });
+  sellSelectedPlanId = keepSelected;
+  updateSellPaymentTotal();
+}
+
+// The Cash + UPI amounts follow the package picked.
+function updateSellPaymentTotal() {
+  const plan = latestPlans.find((p) => String(p.id) === sellSelectedPlanId);
+  if (sellPaymentPicker) sellPaymentPicker.setTotal(plan ? plan.price : 0);
+}
+
+let sellPaymentPicker = null;  // Cash / UPI / Cash + UPI (admin.js mountPaymentPicker)
+const SELL_GENDER_OPTIONS = [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }];
+// The "kid" choice that opens the inline new-kid fields instead of naming one.
+const SELL_NEW_KID = '__new';
+
+let sellNewFamily = false;   // no customer under the typed number: adding one
+let sellKids = [];           // the picked family's kids
+let sellInFlight = false;    // a Sell is on its way to the server
+let sellKidsSeq = 0;         // only the newest kid-list request may draw
+let sellLastPurchaseId = null;
+
+function setSellFieldError(input, errorEl, message) {
+  input.classList.toggle('adm-input-invalid', !!message);
+  errorEl.textContent = message || '';
+  errorEl.classList.toggle('visible', !!message);
+}
+
+function resetSellNewKidFields() {
+  document.getElementById('sellKidName').value = '';
+  document.getElementById('sellKidDob').value = '';
+  setSellFieldError(document.getElementById('sellKidDob'), document.getElementById('sellKidDobError'), null);
+  // No pre-selected gender — the same rule as Register Kid.
+  renderChoiceButtons(document.getElementById('sellKidGender'), SELL_GENDER_OPTIONS, '');
+}
+
+function showSellNewKidPanel(show) {
+  document.getElementById('sellNewKidPanel').hidden = !show;
+}
+
+function sellSelectedKidValue() {
+  return choiceGroupValue(document.getElementById('sellKidChoices'));
+}
+
+// The family's kids as one-tap choices, plus "Add a new kid". A family with no
+// kids yet goes straight to the new-kid fields.
+function renderSellKidChoices(selected) {
+  const box = document.getElementById('sellKidChoices');
+  const options = sellKids.map((k) => ({
+    value: String(k.id),
+    label: `${escapeHtml(k.name)}${k.age != null ? `<br><small>${escapeHtml(k.age)} yrs</small>` : ''}`,
+  }));
+  options.push({ value: SELL_NEW_KID, label: '<i class="bi bi-plus-circle"></i> Add a new kid' });
+  let keep = selected;
+  if (!options.some((o) => o.value === keep)) keep = sellKids.length === 0 ? SELL_NEW_KID : '';
+  renderChoiceButtons(box, options, keep, (value) => showSellNewKidPanel(value === SELL_NEW_KID));
+  showSellNewKidPanel(keep === SELL_NEW_KID);
+  document.getElementById('sellKidGroup').hidden = false;
+}
+
+async function loadSellKids(customerId, selected) {
+  const seq = ++sellKidsSeq;
+  const kids = await apiGet(`/api/children?parentId=${encodeURIComponent(customerId)}`);
+  if (seq !== sellKidsSeq) return;
+  sellKids = kids || [];
+  renderSellKidChoices(selected);
+}
+
+function pickSellCustomer(customer, keepKidFields = false) {
+  sellSelectedCustomer = customer;
+  sellNewFamily = false;
+  document.getElementById('sellNewFamilyPanel').hidden = true;
+  document.getElementById('sellCustomerSuggestions').style.display = 'none';
+  document.getElementById('sellCustomerSuggestions').innerHTML = '';
+  document.getElementById('sellCustomerSearch').value = '';
+  document.getElementById('sellCustomerSearch').style.display = 'none';
+  const name = formatParentName(customer.name, customer.phone, '');
+  document.getElementById('sellCustomerPickedLabel').textContent = name ? `${name} (${customer.phone})` : customer.phone;
+  document.getElementById('sellCustomerPicked').hidden = false;
+  if (!keepKidFields) resetSellNewKidFields();
+  sellKids = [];
+  document.getElementById('sellKidChoices').innerHTML = '<div class="adm-text-muted">Loading kids…</div>';
+  document.getElementById('sellKidGroup').hidden = false;
+  showSellNewKidPanel(false);
+  return loadSellKids(customer.id, keepKidFields ? SELL_NEW_KID : '');
+}
+
+// Nobody under this number: the parent and first kid are typed in here.
+function startSellNewFamily(phone) {
+  sellSelectedCustomer = null;
+  sellNewFamily = true;
+  sellKidsSeq++;
+  sellKids = [];
+  document.getElementById('sellCustomerSuggestions').style.display = 'none';
+  document.getElementById('sellCustomerSuggestions').innerHTML = '';
+  document.getElementById('sellCustomerSearch').style.display = 'none';
+  document.getElementById('sellCustomerPickedLabel').textContent = `New family — ${phone}`;
+  document.getElementById('sellCustomerPicked').hidden = false;
+  document.getElementById('sellNewPhone').value = phone;
+  setSellFieldError(document.getElementById('sellNewPhone'), document.getElementById('sellNewPhoneError'), null);
+  document.getElementById('sellParentName').value = '';
+  document.getElementById('sellNewFamilyPanel').hidden = false;
+  resetSellNewKidFields();
+  // Only the new-kid fields: a family that doesn't exist yet has no kids to pick.
+  document.getElementById('sellKidChoices').innerHTML = '';
+  document.getElementById('sellKidChoices').dataset.value = SELL_NEW_KID;
+  document.getElementById('sellKidGroup').hidden = false;
+  showSellNewKidPanel(true);
+  document.getElementById('sellKidName').focus();
+}
+
+function resetSellCustomerSearch() {
+  sellSelectedCustomer = null;
+  sellNewFamily = false;
+  sellKidsSeq++;
+  sellKids = [];
+  document.getElementById('sellCustomerPicked').hidden = true;
+  document.getElementById('sellNewFamilyPanel').hidden = true;
+  document.getElementById('sellKidGroup').hidden = true;
+  document.getElementById('sellKidChoices').innerHTML = '';
+  document.getElementById('sellKidChoices').dataset.value = '';
+  showSellNewKidPanel(false);
+  resetSellNewKidFields();
+  document.getElementById('sellCustomerSearch').style.display = '';
+  document.getElementById('sellCustomerSearch').value = '';
+  document.getElementById('sellCustomerSearch').focus();
+}
+
+document.getElementById('btnChangeSellCustomer').addEventListener('click', () => {
+  if (sellInFlight) return;
+  resetSellCustomerSearch();
+});
+
+attachTypedDateInput(document.getElementById('sellKidDob'));
+document.getElementById('sellKidDob').addEventListener('blur', () => {
+  const input = document.getElementById('sellKidDob');
+  if (input.value.trim()) setSellFieldError(input, document.getElementById('sellKidDobError'), dobValidationError(input.value));
+});
+document.getElementById('sellKidDob').addEventListener('input', () => {
+  setSellFieldError(document.getElementById('sellKidDob'), document.getElementById('sellKidDobError'), null);
+});
+document.getElementById('sellNewPhone').addEventListener('input', () => {
+  setSellFieldError(document.getElementById('sellNewPhone'), document.getElementById('sellNewPhoneError'), null);
+});
+
+const sellCustomerInput = document.getElementById('sellCustomerSearch');
+const sellCustomerSuggestions = document.getElementById('sellCustomerSuggestions');
+let sellSearchSeq = 0;
+
+sellCustomerInput.addEventListener('input', (e) => {
+  const typed = e.target.value;
+  const digitsOnly = typed.replace(/[^0-9]/g, '').slice(0, 10);
+  if (digitsOnly !== typed) e.target.value = digitsOnly;
+});
+
+const runSellCustomerSearch = debounce(async (query) => {
+  if (query.length < 3) {
+    sellSearchSeq++;
+    sellCustomerSuggestions.style.display = 'none';
+    sellCustomerSuggestions.innerHTML = '';
+    return;
+  }
+  const seq = ++sellSearchSeq;
+  const matches = await apiGet(`/api/customers/search?q=${encodeURIComponent(query)}`);
+  if (!matches || seq !== sellSearchSeq) return;
+  // A complete number nobody has yet can be added as a new family right here,
+  // instead of sending reception off to Register Kid and back.
+  const offerNewFamily = /^[0-9]{10}$/.test(query) && !matches.some((c) => c.phone === query);
+  const rows = matches
+    .map((c, i) => `<button type="button" class="adm-search-suggestion" data-i="${i}"><strong>${escapeHtml(c.phone)}</strong><span>${escapeHtml(c.name)}</span></button>`);
+  if (offerNewFamily) {
+    rows.push(`<button type="button" class="adm-search-suggestion" data-new-family="${escapeHtml(query)}"><strong>+ New family</strong><span>${escapeHtml(query)} — no customer found</span></button>`);
+  } else if (matches.length === 0) {
+    rows.push('<div class="adm-search-suggestion" style="cursor:default;">No customer found — type the full 10-digit number to add a new family.</div>');
+  }
+  sellCustomerSuggestions.innerHTML = rows.join('');
+  sellCustomerSuggestions.querySelectorAll('[data-i]').forEach((btn) => {
+    btn.addEventListener('click', () => pickSellCustomer(matches[Number(btn.dataset.i)]));
+  });
+  sellCustomerSuggestions.querySelectorAll('[data-new-family]').forEach((btn) => {
+    btn.addEventListener('click', () => startSellNewFamily(btn.dataset.newFamily));
+  });
+  positionSuggestionDropdown(sellCustomerInput, sellCustomerSuggestions);
+  sellCustomerSuggestions.style.display = 'block';
+}, 250);
+
+sellCustomerInput.addEventListener('input', (e) => runSellCustomerSearch(e.target.value.trim()));
+
+function showSellView(success) {
+  document.getElementById('sellFormView').hidden = success;
+  document.getElementById('sellSuccessView').hidden = !success;
+}
+
+document.getElementById('sellPackageModal').addEventListener('show.bs.modal', () => {
+  showSellView(false);
+  sellLastPurchaseId = null;
+  resetSellCustomerSearch();
+  sellPaymentPicker = mountPaymentPicker(document.getElementById('sellPaymentChoices'), 0);
+  renderSellPlanChoices();
+});
+
+// The typed new kid, checked before anything is created — a bad DOB must not
+// leave a half-made family behind it. Returns the API payload or null.
+function readSellNewKid() {
+  const name = document.getElementById('sellKidName').value.trim();
+  const dobInput = document.getElementById('sellKidDob');
+  const gender = choiceGroupValue(document.getElementById('sellKidGender'));
+  if (!isFullName(name)) {
+    alert("Please enter the kid's name.");
+    document.getElementById('sellKidName').focus();
+    return null;
+  }
+  const dobError = dobValidationError(dobInput.value);
+  setSellFieldError(dobInput, document.getElementById('sellKidDobError'), dobError);
+  if (dobError) {
+    dobInput.focus();
+    return null;
+  }
+  if (!gender) {
+    alert("Please select the kid's gender.");
+    return null;
+  }
+  return { name, dob: typedDateToIso(dobInput.value), gender };
+}
+
+function setSellBusy(busy) {
+  sellInFlight = busy;
+  const btn = document.getElementById('btnConfirmSellPackage');
+  btn.disabled = busy;
+  btn.innerHTML = busy ? '<i class="bi bi-hourglass-split"></i> Selling…' : 'Sell Package';
+}
+
+async function sellPackage() {
+  if (sellInFlight) return;
+  if (!sellSelectedPlanId) {
+    alert('Select a package to sell.');
+    return;
+  }
+  const plan = latestPlans.find((p) => String(p.id) === sellSelectedPlanId);
+  const splitError = sellPaymentPicker ? sellPaymentPicker.error() : '';
+  if (splitError) {
+    alert(splitError);
+    return;
+  }
+
+  // Everything is validated up front; only then does anything get created.
+  let newFamily = null;
+  let newKid = null;
+  let kid = null;
+  if (sellNewFamily) {
+    const phoneInput = document.getElementById('sellNewPhone');
+    const phone = phoneInput.value.trim();
+    const phoneError = mobileNumberValidationError(phone);
+    setSellFieldError(phoneInput, document.getElementById('sellNewPhoneError'), phoneError);
+    if (phoneError) {
+      phoneInput.focus();
+      return;
+    }
+    const parentName = document.getElementById('sellParentName').value.trim();
+    if (parentName && !isFullName(parentName)) {
+      alert("Please enter a valid parent's name, or leave it blank.");
+      return;
+    }
+    newFamily = { name: parentName, phone };
+    newKid = readSellNewKid();
+    if (!newKid) return;
+  } else {
+    if (!sellSelectedCustomer) {
+      alert('Search for the customer by mobile number and select them first.');
+      return;
+    }
+    const kidValue = sellSelectedKidValue();
+    if (!kidValue) {
+      alert('Select which kid this package is for.');
+      return;
+    }
+    if (kidValue === SELL_NEW_KID) {
+      newKid = readSellNewKid();
+      if (!newKid) return;
+    } else {
+      kid = sellKids.find((k) => String(k.id) === kidValue) || null;
+      if (!kid) {
+        alert('Select which kid this package is for.');
+        return;
+      }
+    }
+  }
+
+  setSellBusy(true);
+  try {
+    let customer = sellSelectedCustomer;
+    if (newFamily) {
+      const res = await apiSend('/api/customers', 'POST', newFamily);
+      if (!res.ok) {
+        // Someone registered this number in the meantime: carry on with that
+        // family, keeping the kid that was typed, rather than a dead end.
+        if (res.status === 409) {
+          const existing = await findCustomerByPhone(newFamily.phone);
+          if (existing) {
+            await pickSellCustomer(existing, true);
+            alert('This mobile number already belongs to a family. Check whether the kid is already listed, then tap Sell Package again.');
+            return;
+          }
+        }
+        alert(res.data.error || 'Could not save this family.');
+        return;
+      }
+      customer = res.data;
+      // From here on this is an existing family: a retry after a failed kid or
+      // sale must not try to create the parent a second time.
+      await pickSellCustomer(customer, true);
+    }
+
+    if (newKid) {
+      const res = await apiSend('/api/children', 'POST', { parentId: customer.id, ...newKid });
+      if (!res.ok) {
+        if (res.status === 409) await loadSellKids(customer.id, SELL_NEW_KID);
+        alert(res.data.error || `Could not save ${newKid.name}.`);
+        return;
+      }
+      kid = res.data;
+      // Likewise: the kid now exists, so a retry picks them instead of re-adding.
+      resetSellNewKidFields();
+      await loadSellKids(customer.id, String(kid.id));
+    }
+
+    const res = await apiSend('/api/packages/purchases', 'POST', {
+      customerId: customer.id,
+      childId: kid.id,
+      planId: parseInt(sellSelectedPlanId, 10),
+      ...(sellPaymentPicker ? sellPaymentPicker.payload() : { paymentMethod: 'cash' }),
+    });
+    let purchase = null;
+    if (res.ok) {
+      purchase = res.data;
+    } else if (res.status === 409 && res.data && res.data.purchase) {
+      // A double-tap the server caught: the first tap's sale is the sale.
+      purchase = res.data.purchase;
+    } else {
+      alert(res.data.error || 'Could not record this sale.');
+      return;
+    }
+    showSellSuccess(purchase, kid, plan);
+    loadPackages();
+  } finally {
+    setSellBusy(false);
+  }
+}
+
+function showSellSuccess(purchase, kid, plan) {
+  sellLastPurchaseId = purchase.id;
+  const planName = purchase.planName || (plan && plan.name) || 'Package';
+  const kidName = purchase.childName || (kid && kid.name) || 'this kid';
+  const minutes = purchase.minutesTotal != null ? purchase.minutesTotal : (purchase.hours || 0) * 60;
+  const validity = purchase.expiresAt ? `, valid until ${formatPackageDate(purchase.expiresAt)}` : '';
+  document.getElementById('sellSuccessDetail').textContent =
+    `${planName} for ${kidName}, ${formatPackageHours(minutes)}${validity}`;
+  // Already sent where the zone sends receipts automatically; a tap re-sends.
+  // Queued: the automatic receipt is on its way (sent in the background), so
+  // it reads as sent rather than offering a second, paid send at once.
+  setSellWhatsAppLabel(purchase.receiptSent || purchase.receiptQueued);
+  showSellView(true);
+}
+
+function setSellWhatsAppLabel(sent) {
+  document.getElementById('btnSellWhatsApp').innerHTML = sent
+    ? '<i class="bi bi-whatsapp"></i> Sent on WhatsApp ✓ (send again)'
+    : '<i class="bi bi-whatsapp"></i> Send on WhatsApp';
+}
+
+document.getElementById('btnSellWhatsApp').addEventListener('click', async (e) => {
+  if (!sellLastPurchaseId) return;
+  if (await sendPackageReceiptOnWhatsApp(sellLastPurchaseId, e.currentTarget)) setSellWhatsAppLabel(true);
+});
+
+document.getElementById('btnConfirmSellPackage').addEventListener('click', sellPackage);
+document.getElementById('btnSellViewReceipt').addEventListener('click', () => {
+  if (sellLastPurchaseId) openPackageReceiptPdf(sellLastPurchaseId);
+});
+document.getElementById('btnSellDone').addEventListener('click', () => {
+  const modal = bootstrap.Modal.getInstance(document.getElementById('sellPackageModal'));
+  if (modal) modal.hide();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  startPolling(loadPackages, 15000);
+});
+document.addEventListener('admin-session-ready', loadPackages);
+</script>
+{% endblock %}

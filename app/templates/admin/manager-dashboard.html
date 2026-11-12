@@ -1,0 +1,488 @@
+{% extends "admin/base.html" %}
+{% block title %}Daily Summary | Funkey Monkey{% endblock %}
+{% block description %}Today's revenue, kids and collection summary.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Daily Summary</div>
+    <!-- Same container the Staff/Managers pages use for their own button.
+         admin-role.js inserts the greeting, clock and fun-zone pills at the
+         front of it, so this button sits at the end, as it does there. -->
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <!-- Which day every figure below covers — Today by default, stepped a
+         day at a time. Next is disabled on today: there is nothing to show
+         for a day that hasn't happened, and the arrow being merely inert
+         there (rather than hidden) is what makes "you're at the latest day"
+         legible at a glance. Tapping the day itself opens the device's own
+         date picker to jump straight to any earlier day (see
+         .adm-date-nav-input in admin.css for why it is laid over the label
+         rather than hidden). -->
+    <div class="adm-date-nav adm-feature-gate" data-feature="new">
+      <button type="button" class="adm-date-nav-btn" id="btnDatePrev" aria-label="Previous day"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+      <label class="adm-date-nav-pick" for="dateNavInput">
+        <i class="bi bi-calendar3" aria-hidden="true"></i>
+        <span class="adm-date-nav-label" id="dateNavLabel">Today</span>
+        <input type="date" class="adm-date-nav-input" id="dateNavInput" aria-label="Choose a day">
+      </label>
+      <button type="button" class="adm-date-nav-btn" id="btnDateNext" aria-label="Next day" disabled><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+    </div>
+
+    <div class="adm-hero-card">
+      <div class="adm-hero-pill" id="heroBillCount">Bill Count: 0</div>
+      <div class="adm-hero-value" id="heroRevenue">₹0</div>
+      <div class="adm-hero-meta">
+        <div class="adm-hero-meta-item">First Bill<strong id="heroFirstBill">—</strong></div>
+        <div class="adm-hero-meta-item">Last Bill<strong id="heroLastBill">—</strong></div>
+      </div>
+    </div>
+
+    <div class="adm-card-title adm-mt" id="summarySectionTitle">Today's Summary</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Kids</div><div class="adm-summary-tile-value" id="statTotalKids">0</div></div>
+      <!-- Replaced by Socks & Gifts with the new features; a zone without
+           them keeps the tile it always had (see applyFeatureUI). -->
+      <div class="adm-summary-tile adm-feature-gate" data-feature="legacy"><div class="adm-summary-tile-label">Active Kids</div><div class="adm-summary-tile-value" id="statActiveKids">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Completed Visits</div><div class="adm-summary-tile-value" id="statCompletedVisits">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Average Bill Value</div><div class="adm-summary-tile-value" id="statAvgBill">₹0</div></div>
+      <div class="adm-summary-tile adm-feature-gate" data-feature="new">
+        <div class="adm-summary-tile-label">Socks &amp; Gifts</div>
+        <div class="adm-summary-tile-value adm-summary-tile-value-split" id="statSocksGifts">
+          <div><i class="bi bi-bag"></i> <span id="statSocksLine">0 pairs</span></div>
+          <div><i class="bi bi-gift"></i> <span id="statGiftsLine">0 given</span></div>
+        </div>
+      </div>
+      <!-- Birthday parties, school picnics and other bookings (Events): part
+           of the revenue and collection figures, shown here on their own too. -->
+      <div class="adm-summary-tile">
+        <div class="adm-summary-tile-label">Event Bookings</div>
+        <div class="adm-summary-tile-value adm-summary-tile-value-split">
+          <div><i class="bi bi-balloon-heart"></i> <span id="statEventsLine">0 booked · ₹0</span></div>
+          <div><i class="bi bi-cash-coin"></i> <span id="statEventsSplitLine">Cash ₹0 · UPI ₹0</span></div>
+        </div>
+      </div>
+      <!-- Package sales are their own money, collected when the package is
+           sold, and are not part of the collection figures below; visits paid
+           from a package show here as hours, not rupees. -->
+      <div class="adm-summary-tile adm-feature-gate" data-feature="new">
+        <div class="adm-summary-tile-label">Packages</div>
+        <div class="adm-summary-tile-value adm-summary-tile-value-split">
+          <div><i class="bi bi-ticket-perforated"></i> <span id="statPackagesSoldLine">0 sold · ₹0</span></div>
+          <div><i class="bi bi-cash-coin"></i> <span id="statPackagesSplitLine">Cash ₹0 · UPI ₹0</span></div>
+          <div><i class="bi bi-hourglass-split"></i> <span id="statPackageVisitsLine">0 visits · 0 h used</span></div>
+        </div>
+      </div>
+      <!-- Visits recorded on the app without internet, and those the server
+           flagged for a Manager when they synced (offline mode). Opens
+           Platform History filtered to them. -->
+      <a class="adm-summary-tile adm-feature-gate" data-feature="new" id="statOfflineTile" href="/admin/history?sync=1" style="text-decoration:none;color:inherit;">
+        <div class="adm-summary-tile-label">Offline Visits</div>
+        <div class="adm-summary-tile-value" id="statOfflineLine">0 · Flagged: 0</div>
+      </a>
+    </div>
+
+    <div class="adm-card-title adm-mt">Daily Income Report</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Cash Collection</div><div class="adm-summary-tile-value" id="statCash">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">UPI Collection</div><div class="adm-summary-tile-value" id="statUpi">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Collection</div><div class="adm-summary-tile-value" id="statTotalCollection">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid via Cash</div><div class="adm-summary-tile-value" id="statKidsCash">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid via UPI</div><div class="adm-summary-tile-value" id="statKidsUpi">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid Cash + UPI</div><div class="adm-summary-tile-value" id="statKidsSplit">0</div></div>
+    </div>
+
+    <div class="adm-card-title adm-mt" id="cancellationsSectionTitle">Cancellations Today</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Cancelled</div><div class="adm-summary-tile-value" id="statCancelled" style="color:var(--adm-red);">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Refunded</div><div class="adm-summary-tile-value" id="statRefunded" style="color:var(--adm-red);">₹0</div></div>
+    </div>
+    <div class="adm-card adm-mt" id="cancellationsList"></div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+function formatBillTime(iso) {
+  return iso ? parseUTCDate(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+}
+
+// Kept so Export CSV writes exactly what is on screen rather than re-fetching
+// (and risking a different answer, or none at all if the network is down) —
+// the same approach as Platform History's export.
+let latestManagerSummary = null;
+let latestManagerCancellations = [];
+
+// The day currently on screen, as a YYYY-MM-DD string — null until the first
+// load tells us what "today" is (the server's clock, not the browser's,
+// settles that; see getServerNow elsewhere for why those can disagree).
+// Every subsequent request carries it explicitly rather than re-asking for
+// "today" each time, so the view doesn't silently snap back to today out
+// from under someone looking at yesterday.
+let viewedDate = null;
+
+function formatDateNavLabel(isoDate, isToday) {
+  if (isToday) return 'Today';
+  // parseUTCDate expects an instant, not a bare date -- noon avoids any
+  // timezone rounding landing this on the wrong calendar day.
+  const d = parseUTCDate(`${isoDate}T12:00:00Z`);
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function shiftIsoDate(isoDate, days) {
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+// Date navigation only exists where the zone has the new features; anywhere
+// else every request asks for plain "today", exactly as before, so the view
+// still rolls over at midnight on its own.
+function dateNavEnabled() {
+  return admFeatureEnabled();
+}
+
+// The server's today, learned from the first response that says isToday —
+// the furthest the date picker may go.
+let serverTodayIso = null;
+
+// Day changes can now come quickly (arrow taps, or a date picker that reports
+// every spin of its wheel), so an older response landing after a newer one
+// must not repaint the page with the day that was left. Only the latest
+// request of each kind is applied.
+let summaryRequestSeq = 0;
+let cancellationsRequestSeq = 0;
+
+function updateDateNav(s) {
+  const label = formatDateNavLabel(s.date, s.isToday);
+  const labelEl = document.getElementById('dateNavLabel');
+  labelEl.textContent = label;
+  labelEl.title = label;
+  const next = document.getElementById('btnDateNext');
+  next.disabled = s.isToday;
+  next.setAttribute('aria-disabled', s.isToday ? 'true' : 'false');
+  if (s.isToday) serverTodayIso = s.date;
+
+  const input = document.getElementById('dateNavInput');
+  if (serverTodayIso) input.max = serverTodayIso;
+  // Not while it is open: replacing the value under an open iOS picker makes
+  // the wheel jump back mid-spin on the 15-second refresh.
+  if (document.activeElement !== input) input.value = s.date;
+}
+
+async function loadManagerSummary() {
+  const url = (viewedDate && dateNavEnabled())
+    ? `/api/dashboard/manager-summary?date=${viewedDate}`
+    : '/api/dashboard/manager-summary';
+  const seq = ++summaryRequestSeq;
+  const s = await apiGet(url);
+  if (!s || seq !== summaryRequestSeq) return;
+  latestManagerSummary = s;
+  viewedDate = s.date;
+  updateDateNav(s);
+
+  const dayLabel = s.isToday ? "Today's" : formatDateNavLabel(s.date, false);
+  document.getElementById('summarySectionTitle').textContent = s.isToday ? "Today's Summary" : `${dayLabel} Summary`;
+  document.getElementById('cancellationsSectionTitle').textContent = s.isToday ? 'Cancellations Today' : `Cancellations — ${dayLabel}`;
+
+  document.getElementById('heroBillCount').textContent = `Bill Count: ${s.totalBills}`;
+  document.getElementById('heroRevenue').textContent = `₹${s.totalRevenue.toLocaleString()}`;
+  document.getElementById('heroFirstBill').textContent = formatBillTime(s.firstBillTime);
+  document.getElementById('heroLastBill').textContent = formatBillTime(s.lastBillTime);
+  document.getElementById('statTotalKids').textContent = s.totalKids;
+  document.getElementById('statActiveKids').textContent = s.activeKids != null ? s.activeKids : 0;
+  document.getElementById('statCompletedVisits').textContent = s.completedVisits;
+  document.getElementById('statAvgBill').textContent = `₹${s.averageBillValue}`;
+  document.getElementById('statCash').textContent = `₹${s.cashCollection.toLocaleString()}`;
+  document.getElementById('statUpi').textContent = `₹${s.upiCollection.toLocaleString()}`;
+  document.getElementById('statTotalCollection').textContent = `₹${s.totalCollection.toLocaleString()}`;
+  document.getElementById('statKidsCash').textContent = s.kidsPaidCash;
+  document.getElementById('statKidsUpi').textContent = s.kidsPaidUpi;
+  document.getElementById('statKidsSplit').textContent = s.kidsPaidSplit || 0;
+  document.getElementById('statCancelled').textContent = s.cancelledToday || 0;
+  document.getElementById('statRefunded').textContent = `₹${(s.refundToday || 0).toLocaleString()}`;
+
+  const pairs = s.socksQuantity === 1 ? 'pair' : 'pairs';
+  document.getElementById('statSocksLine').textContent = `${s.socksQuantity} ${pairs} · ₹${(s.socksAmount || 0).toLocaleString()}`;
+  const giftDetail = (s.giftBreakdown || []).map((g) => `${g.name} ×${g.count}`).join(', ');
+  document.getElementById('statGiftsLine').textContent = giftDetail
+    ? `${s.giftsGiven} given (${giftDetail})`
+    : `${s.giftsGiven} given`;
+
+  const booked = s.eventBookings || 0;
+  document.getElementById('statEventsLine').textContent = `${booked} booked · ₹${(s.eventAmount || 0).toLocaleString()}`;
+  document.getElementById('statEventsSplitLine').textContent =
+    `Cash ₹${(s.eventCash || 0).toLocaleString()} · UPI ₹${(s.eventUpi || 0).toLocaleString()}`;
+
+  // Missing on a server from before packages were spent: reads as zero.
+  const sold = s.packagesSold || 0;
+  document.getElementById('statPackagesSoldLine').textContent =
+    `${sold} sold · ₹${(s.packageSalesAmount || 0).toLocaleString()}`;
+  document.getElementById('statPackagesSplitLine').textContent =
+    `Cash ₹${(s.packageSalesCash || 0).toLocaleString()} · UPI ₹${(s.packageSalesUpi || 0).toLocaleString()}`;
+  const visits = s.packageVisits || 0;
+  document.getElementById('statPackageVisitsLine').textContent =
+    `${visits} ${visits === 1 ? 'visit' : 'visits'} · ${packageHoursNumber((s.packageHoursUsed || 0) * 60)} h used`;
+
+  // Missing on a server from before offline mode: reads as zero.
+  const flagged = s.flaggedVisits || 0;
+  const offlineLine = document.getElementById('statOfflineLine');
+  offlineLine.textContent = `${s.offlineVisits || 0} · Flagged: ${flagged}`;
+  offlineLine.style.color = flagged ? 'var(--adm-red)' : '';
+  if (s.date) {
+    document.getElementById('statOfflineTile').href =
+      `/admin/history?sync=1&from=${encodeURIComponent(s.date)}&to=${encodeURIComponent(s.date)}`;
+  }
+}
+
+document.getElementById('btnDatePrev').addEventListener('click', () => {
+  if (!dateNavEnabled()) return;
+  viewedDate = shiftIsoDate(viewedDate || latestManagerSummary?.date, -1);
+  loadManagerSummary();
+  loadCancellationDetails();
+});
+document.getElementById('btnDateNext').addEventListener('click', () => {
+  if (!dateNavEnabled() || document.getElementById('btnDateNext').disabled) return;
+  viewedDate = shiftIsoDate(viewedDate || latestManagerSummary?.date, 1);
+  loadManagerSummary();
+  loadCancellationDetails();
+});
+
+// The date picker. iOS Safari does not enforce `max` in its picker, and its
+// clear/"Reset" button empties the field, so both are handled here: a future
+// day becomes today, an empty value puts the shown day back. Debounced because
+// some iOS versions fire `change` on every spin of the wheel.
+let dateInputTimer = null;
+function applyPickedDate() {
+  const input = document.getElementById('dateNavInput');
+  const picked = input.value;
+  if (!dateNavEnabled() || !/^\d{4}-\d{2}-\d{2}$/.test(picked)) {
+    if (viewedDate) input.value = viewedDate;
+    return;
+  }
+  let target = picked;
+  if (serverTodayIso && target > serverTodayIso) {
+    target = serverTodayIso;
+    input.value = target;
+  }
+  if (target === viewedDate) return;
+  viewedDate = target;
+  loadManagerSummary();
+  loadCancellationDetails();
+}
+(function wireDateNavInput() {
+  const input = document.getElementById('dateNavInput');
+  const schedule = () => {
+    clearTimeout(dateInputTimer);
+    dateInputTimer = setTimeout(applyPickedDate, 300);
+  };
+  input.addEventListener('change', schedule);
+  input.addEventListener('blur', () => {
+    clearTimeout(dateInputTimer);
+    applyPickedDate();
+  });
+  // A desktop browser opens the calendar only from its own small icon, which
+  // the transparent field hides — so a mouse click opens it explicitly. Touch
+  // devices (iPhone included) open their picker from the tap itself, and are
+  // left to do exactly that.
+  input.addEventListener('click', () => {
+    if (typeof input.showPicker !== 'function') return;
+    if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return;
+    try { input.showPicker(); } catch (e) { /* already open, or not allowed here */ }
+  });
+})();
+
+let expandedManagerCancelItems = new Set();
+
+// Who cancelled each one and why — the two summary tiles above only show
+// totals, not detail. Every role gets the whole firm's cancellations back
+// from this endpoint, the same list an admin looking at this firm would see.
+async function loadCancellationDetails() {
+  const url = (viewedDate && dateNavEnabled())
+    ? `/api/dashboard/cancellations-today?date=${viewedDate}`
+    : '/api/dashboard/cancellations-today';
+  const seq = ++cancellationsRequestSeq;
+  const rows = (await apiGet(url)) || [];
+  if (seq !== cancellationsRequestSeq) return;
+  latestManagerCancellations = rows;
+  const box = document.getElementById('cancellationsList');
+  if (rows.length === 0) {
+    box.innerHTML = `<div class="adm-text-secondary">${dateNavEnabled() ? 'No cancellations that day.' : 'No cancellations today.'}</div>`;
+    return;
+  }
+  box.innerHTML = rows.map((r) => {
+    const isExpanded = expandedManagerCancelItems.has(r.id);
+    const cancelledAt = r.cancelledAt ? parseUTCDate(r.cancelledAt) : null;
+    const cancelledAtStr = cancelledAt
+      ? `${cancelledAt.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })} at ${cancelledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : '—';
+    const safeChildName = (r.childName || '').replace(/'/g, "\\'");
+
+    return `
+      <div class="adm-cancel-item ${isExpanded ? 'expanded' : ''}" id="mgrCancelItem_${r.id}">
+        <div class="adm-cancel-item-header" onclick="toggleManagerCancelItem(${r.id})">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <i class="bi bi-chevron-down adm-cancel-item-chevron"></i>
+            <div>
+              <div class="adm-list-row-name">${escapeHtml(r.childName)}</div>
+              <div class="adm-list-row-meta">${escapeHtml(r.reason)} — by ${escapeHtml(r.managerName || '—')}</div>
+            </div>
+          </div>
+          <div class="adm-cancel-item-right">
+            <span class="adm-cancel-item-amount">₹${escapeHtml(r.refundAmount)}</span>
+          </div>
+        </div>
+        <div class="adm-cancel-item-body">
+          <div class="adm-cancel-item-grid">
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Customer / Parent</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.customerName || '—')} (${escapeHtml(r.phone || '—')})</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Bill Number</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.billNumber || '—')}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Refund Number</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.refundNumber || '—')}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Cancellation Time</span>
+              <span class="adm-cancel-field-value">${cancelledAtStr}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Parent Notified</span>
+              <span class="adm-cancel-field-value">${r.notified ? '<span class="adm-status-pill status-green">Sent</span>' : '<span class="adm-status-pill status-red">Failed</span>'}</span>
+            </div>
+          </div>
+          <div class="adm-cancel-item-actions">
+            ${r.checkinId ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="event.stopPropagation(); openRefundSlipPdf(${r.checkinId})" title="View Refund Slip"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleManagerCancelItem(id) {
+  if (expandedManagerCancelItems.has(id)) expandedManagerCancelItems.delete(id);
+  else expandedManagerCancelItems.add(id);
+  const el = document.getElementById(`mgrCancelItem_${id}`);
+  if (el) el.classList.toggle('expanded', expandedManagerCancelItems.has(id));
+}
+
+
+// One file for the day, in the order the page reads: the headline figures, then
+// today's income breakdown, then the cancellations behind the two refund tiles.
+// Deliberately a label/value sheet rather than one wide row — this gets printed
+// and filed at close of day, and a column per metric is unreadable on paper.
+//
+// The branch and the date are stamped at the top because with three zones a
+// bare "Daily Summary.csv" on someone's desktop is unattributable.
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const s = latestManagerSummary;
+  if (!s) {
+    showToast("Today's summary hasn't loaded yet — please wait a moment.");
+    return;
+  }
+
+  const firmName = (typeof getActiveFirmName === 'function' && getActiveFirmName()) || '';
+  // The day the on-screen figures actually cover, not necessarily today —
+  // the date nav can be sitting on an earlier day, and the export has to
+  // match what's on screen rather than silently reverting to today.
+  const isoDate = s.date;
+
+  const rows = [];
+  if (firmName) rows.push(['Branch', firmName]);
+  rows.push(['Date', formatDateCsv(isoDate)]);
+  rows.push([]);
+
+  rows.push([s.isToday ? "Today's Summary" : 'Summary', '']);
+  rows.push(['Bill Count', s.totalBills]);
+  rows.push(['Total Revenue', s.totalRevenue]);
+  rows.push(['First Bill', formatTimeCsv(s.firstBillTime)]);
+  rows.push(['Last Bill', formatTimeCsv(s.lastBillTime)]);
+  rows.push(['Total Kids', s.totalKids]);
+  rows.push(['Active Kids', s.activeKids]);
+  rows.push(['Completed Visits', s.completedVisits]);
+  rows.push(['Average Bill Value', s.averageBillValue]);
+  rows.push([]);
+
+  rows.push(['Daily Income Report', '']);
+  rows.push(['Cash Collection', s.cashCollection]);
+  rows.push(['UPI Collection', s.upiCollection]);
+  rows.push(['Total Collection', s.totalCollection]);
+  rows.push(['Kids Paid via Cash', s.kidsPaidCash]);
+  rows.push(['Kids Paid via UPI', s.kidsPaidUpi]);
+  rows.push(['Kids Paid Cash + UPI', s.kidsPaidSplit || 0]);
+  rows.push([]);
+
+  const withNewFeatures = admFeatureEnabled();
+  if (withNewFeatures) {
+    rows.push(['Socks & Gifts', '']);
+    rows.push(['Socks Sold (Pairs)', s.socksQuantity]);
+    rows.push(['Socks Revenue', s.socksAmount]);
+    rows.push(['Gifts Given', s.giftsGiven]);
+    rows.push(['Gift Breakdown', (s.giftBreakdown || []).map((g) => `${g.name} x${g.count}`).join('; ') || '-']);
+    rows.push([]);
+
+    rows.push(['Event Bookings', '']);
+    rows.push(['Bookings', s.eventBookings || 0]);
+    rows.push(['Booking Amount (in Total Revenue)', s.eventAmount || 0]);
+    rows.push(['Booking Amount (Cash)', s.eventCash || 0]);
+    rows.push(['Booking Amount (UPI)', s.eventUpi || 0]);
+    rows.push([]);
+
+    rows.push(['Packages', '']);
+    rows.push(['Packages Sold', s.packagesSold || 0]);
+    rows.push(['Package Sales', s.packageSalesAmount || 0]);
+    rows.push(['Package Sales (Cash)', s.packageSalesCash || 0]);
+    rows.push(['Package Sales (UPI)', s.packageSalesUpi || 0]);
+    rows.push(['Visits Paid from Package', s.packageVisits || 0]);
+    rows.push(['Package Hours Used', s.packageHoursUsed || 0]);
+    rows.push([]);
+  }
+
+  rows.push([withNewFeatures ? 'Cancellations' : 'Cancellations Today', '']);
+  rows.push(['Cancelled', s.cancelledToday || 0]);
+  rows.push(['Refunded', s.refundToday || 0]);
+  rows.push([]);
+
+  if (latestManagerCancellations.length) {
+    rows.push(['Time', 'Bill Number', 'Refund Number', 'Kid Name', 'Parent', 'Mobile Number',
+               'Cancelled By', 'Reason', 'Refund Amount', 'Parent Notified']);
+    latestManagerCancellations.forEach((r) => {
+      rows.push([
+        formatTimeCsv(r.cancelledAt),
+        r.billNumber || '-',
+        r.refundNumber || '-',
+        r.childName,
+        formatParentName(r.customerName, r.phone || '', '-'),
+        formatPhoneCsv(r.phone),
+        r.managerName || '-',
+        r.reason,
+        r.refundAmount,
+        r.notified ? 'Sent' : 'Failed',
+      ]);
+    });
+  } else {
+    rows.push([withNewFeatures ? 'No cancellations that day.' : 'No cancellations today.', '']);
+  }
+
+  downloadCsv(`daily-summary-${isoDate}.csv`, ['Metric', 'Value'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Keeps today's totals and cancellation list from ever reading as stale
+  // when another login (same firm) creates, checks out, or cancels a
+  // session — matches the polling already used on the other live tables.
+  // Both calls go in one tick so the in-flight guard covers the pair.
+  startPolling(() => Promise.all([loadManagerSummary(), loadCancellationDetails()]), 15000);
+});
+document.addEventListener('admin-session-ready', () => { loadManagerSummary(); loadCancellationDetails(); });
+</script>
+{% endblock %}

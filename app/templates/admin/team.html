@@ -1,0 +1,141 @@
+{% extends "admin/base.html" %}
+{% block title %}Team & Roles | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Team &amp; Roles</div>
+    <div class="adm-topbar-actions"><button class="adm-btn adm-btn-primary" id="tmAdd" type="button"><i class="bi bi-person-plus"></i> Add team member</button></div>
+  </header>
+  <div class="adm-content">
+    <div class="adm-table-wrap" style="margin-bottom:20px">
+      <table class="adm-table adm-table-simple">
+        <thead><tr><th>Name</th><th>Email (login)</th><th>Role</th><th>Status</th><th>Since</th><th class="adm-col-action">Actions</th></tr></thead>
+        <tbody id="tmBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+
+    <section class="fm-panel">
+      <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-shield-lock"></i> What each role can do</h2></div>
+      <div class="adm-table-wrap"><table class="adm-table adm-table-simple" id="tmMatrix"></table></div>
+      <p class="fm-page-sub" style="margin-top:8px">Access is enforced on the server for every action; the menu only shows what a role may open.</p>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="tmModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span id="tmModalTitle">Add team member</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('tmModal')" aria-label="Close">×</button></div>
+    <div class="fm-modal-body">
+      <div class="adm-form-stack">
+        <div><label class="adm-form-label" for="tmName">Full name</label><input class="adm-form-control" id="tmName" maxlength="120"></div>
+        <div><label class="adm-form-label" for="tmEmail">Email (used to sign in)</label><input class="adm-form-control" id="tmEmail" type="email" maxlength="255"></div>
+        <div><label class="adm-form-label" for="tmRole">Role</label><select class="adm-form-select" id="tmRole"></select></div>
+        <div><label class="adm-form-label" for="tmPassword" id="tmPasswordLabel">Password</label><input class="adm-form-control" id="tmPassword" type="password" minlength="6" autocomplete="new-password"></div>
+      </div>
+      <div class="fm-error" id="tmError"></div>
+    </div>
+    <div class="fm-modal-foot">
+      <button class="adm-btn adm-btn-secondary" type="button" onclick="fmCloseModal('tmModal')">Cancel</button>
+      <button class="adm-btn adm-btn-primary" id="tmSave" type="button"><i class="bi bi-check2"></i> Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+const ROLE_INFO = {
+  manager: ['Branch Manager', 'Everything in the branch: overview, reports, overrides, refunds, setup, team'],
+  staff: ['Reception', 'Ticket counter, gate, play sessions, POS, families, party bookings (view & take payments)'],
+  gate_operator: ['Gate Operator', 'Gate scanner and play sessions only'],
+  party_manager: ['Party Manager', 'Party bookings and party setup, families'],
+  cafe_staff: ['Café Staff', 'POS (café), stock entries'],
+  retail_staff: ['Retail Staff', 'POS (retail), stock entries'],
+  accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (read-only)'],
+};
+const MANAGER_CAN = ['staff', 'gate_operator', 'party_manager', 'cafe_staff', 'retail_staff', 'accountant'];
+let users = [], editing = null;
+
+function roleLabel(r) { return r === 'super_admin' ? 'Super Admin' : r === 'kiosk' ? 'Kiosk tablet' : (ROLE_INFO[r] || [r])[0]; }
+
+function renderMatrix() {
+  const cols = ['Overview & reports', 'Ticket counter', 'Gate scanner', 'Parties', 'Party setup', 'POS', 'Products & stock', 'Families', 'Refunds & overrides'];
+  const grid = {
+    super_admin: [1, 1, 1, 1, 1, 1, 1, 1, 1], manager: [1, 1, 1, 1, 1, 1, 1, 1, 1], staff: [0, 1, 1, 1, 0, 1, 0, 1, 0],
+    gate_operator: [0, 0, 1, 0, 0, 0, 0, 0, 0], party_manager: [0, 0, 0, 1, 1, 0, 0, 1, 0], cafe_staff: [0, 0, 0, 0, 0, 1, 1, 0, 0],
+    retail_staff: [0, 0, 0, 0, 0, 1, 1, 0, 0], accountant: [1, 0, 0, 1, 0, 0, 0, 1, 0],
+  };
+  $('tmMatrix').innerHTML = `<thead><tr><th>Role</th>${cols.map((c) => `<th style="text-align:center">${c}</th>`).join('')}</tr></thead><tbody>${Object.entries(grid).map(([r, g]) => `<tr><td class="adm-fw-600">${roleLabel(r)}</td>${g.map((v) => `<td style="text-align:center">${v ? '<i class="bi bi-check-circle-fill" style="color:var(--adm-green)"></i>' : '<span style="color:var(--adm-text-muted)">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+
+function render() {
+  const me = getAdminRole();
+  $('tmBody').innerHTML = users.length ? users.map((u) => {
+    const editable = me === 'super_admin' || MANAGER_CAN.includes(u.role);
+    return `<tr>
+      <td class="adm-fw-600">${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${escapeHtml(roleLabel(u.role))}</td>
+      <td>${u.active ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Disabled</span>'}</td>
+      <td>${escapeHtml(u.createdAt || '—')}</td>
+      <td class="adm-nowrap">${editable ? `<button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${u.id}" type="button">Edit</button>
+        <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${u.id}" type="button">${u.active ? 'Disable' : 'Enable'}</button>` : ''}</td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="adm-table-empty">No team members yet.</td></tr>';
+}
+
+async function load() {
+  const rows = await apiGet('/api/auth/users');
+  users = (rows || []).filter((u) => u.role !== 'super_admin');
+  render();
+}
+
+function openModal(user) {
+  editing = user || null;
+  const me = getAdminRole();
+  const roles = me === 'super_admin' ? Object.keys(ROLE_INFO) : MANAGER_CAN;
+  $('tmRole').innerHTML = roles.map((r) => `<option value="${r}">${ROLE_INFO[r][0]} — ${ROLE_INFO[r][1]}</option>`).join('');
+  $('tmModalTitle').textContent = user ? `Edit ${user.name}` : 'Add team member';
+  $('tmName').value = user ? user.name : '';
+  $('tmEmail').value = user ? user.email : '';
+  $('tmEmail').disabled = !!user;
+  $('tmRole').value = user ? user.role : 'staff';
+  $('tmRole').disabled = !!user && me !== 'super_admin';
+  $('tmPassword').value = '';
+  $('tmPasswordLabel').textContent = user ? 'New password (leave blank to keep)' : 'Password';
+  $('tmError').textContent = '';
+  fmOpenModal('tmModal');
+  $('tmName').focus();
+}
+
+$('tmAdd').addEventListener('click', () => openModal(null));
+$('tmBody').addEventListener('click', async (e) => {
+  const edit = e.target.closest('[data-edit]');
+  const toggle = e.target.closest('[data-toggle]');
+  if (edit) openModal(users.find((u) => u.id === Number(edit.dataset.edit)));
+  if (toggle) {
+    const u = users.find((x) => x.id === Number(toggle.dataset.toggle));
+    try { await fmSend(`/api/auth/users/${u.id}`, 'PATCH', { active: !u.active }); showToast(u.active ? 'Disabled' : 'Enabled'); load(); }
+    catch (err) { showToast(err.message); }
+  }
+});
+$('tmSave').addEventListener('click', async () => {
+  $('tmError').textContent = '';
+  const body = { name: $('tmName').value.trim() };
+  if ($('tmPassword').value) body.password = $('tmPassword').value;
+  try {
+    if (editing) {
+      if (getAdminRole() === 'super_admin' && $('tmRole').value !== editing.role) body.role = $('tmRole').value;
+      await fmSend(`/api/auth/users/${editing.id}`, 'PATCH', body);
+    } else {
+      if (!body.password || body.password.length < 6) throw new Error('Choose a password of at least 6 characters');
+      await fmSend('/api/auth/users', 'POST', Object.assign(body, { email: $('tmEmail').value.trim(), role: $('tmRole').value }));
+    }
+    fmCloseModal('tmModal');
+    showToast('Saved');
+    load();
+  } catch (err) { $('tmError').textContent = err.message; }
+});
+renderMatrix();
+document.addEventListener('admin-session-ready', load);
+</script>
+{% endblock %}

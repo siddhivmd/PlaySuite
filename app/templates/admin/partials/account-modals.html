@@ -1,0 +1,85 @@
+<!-- Add Account Modal -->
+<div class="modal fade adm-modal" id="addAccountModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="addAccountModalTitle">Add Account</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="addAccountForm">
+          <div class="adm-form-group">
+            <label class="adm-form-label">Full Name</label>
+            <input type="text" class="adm-form-control" id="acctName" required>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label">Email</label>
+            <input type="email" class="adm-form-control" id="acctEmail" required>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label">Password</label>
+            <div class="adm-password-wrap">
+              <input type="password" class="adm-form-control" id="acctPassword" required minlength="6">
+              <button type="button" class="adm-password-toggle" data-toggle-password="acctPassword"
+                      aria-label="Show password"><i class="bi bi-eye-fill"></i></button>
+            </div>
+          </div>
+          <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Create Account</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Account Modal -->
+<div class="modal fade adm-modal" id="editAccountModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Edit Account</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <form id="editAccountForm">
+          <input type="hidden" id="editAcctId">
+          <div class="adm-form-group">
+            <label class="adm-form-label">Full Name</label>
+            <input type="text" class="adm-form-control" id="editAcctName" required>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label">New Password <span class="adm-text-secondary">(optional)</span></label>
+            <div class="adm-password-wrap">
+              <input type="password" class="adm-form-control" id="editAcctPassword" minlength="6"
+                     placeholder="Leave blank to keep current password">
+              <button type="button" class="adm-password-toggle" data-toggle-password="editAcctPassword"
+                      aria-label="Show password"><i class="bi bi-eye-fill"></i></button>
+            </div>
+          </div>
+          <div class="adm-form-group">
+            <label class="adm-form-label"><input type="checkbox" id="editAcctActive"> Account active</label>
+          </div>
+          <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Save Changes</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Account Modal -->
+<div class="modal fade adm-modal" id="deleteAccountModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Delete Account</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p id="deleteAcctMessage">Delete this account? This cannot be undone.</p>
+        <div class="adm-confirm-actions adm-mt">
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="adm-btn adm-btn-solid-danger adm-btn-lg" id="btnConfirmDeleteAccount">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,1312 @@
+{% extends "admin/base.html" %}
+{% block title %}Register Kid | Funkey Monkey{% endblock %}
+{% block description %}Search a parent by mobile number, pick or add kids, and check in.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Register Kid</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-content-narrow adm-center">
+
+    <!-- Held Entries: registrations put to one side for up to 30 minutes
+         (blueprints.held_entries). Shown only on the first step, and only
+         when there is one. -->
+    <div class="adm-card" id="heldCard" hidden>
+      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-yellow"><i class="bi bi-pause-circle-fill"></i></span> <span>Held Entries</span> <span class="adm-nav-badge adm-held-count" id="heldCount">0</span> <span class="adm-text-secondary" style="font-weight:400;">kept 30 minutes · shared by everyone at this zone</span></div>
+      <!-- Only once the list is long enough to need it. -->
+      <input type="text" class="adm-form-control adm-mt" id="heldSearch" placeholder="Find by mobile number, parent or kid" autocomplete="off" hidden>
+      <div class="adm-held-list adm-mt" id="heldList"></div>
+    </div>
+
+    <!-- Step 1: Search Parent -->
+    <div class="adm-card" id="stepSearch">
+      <div class="adm-card-title"><span class="adm-step-icon"><i class="bi bi-telephone-fill"></i></span> <span>Parent Mobile Number</span></div>
+      <div class="adm-search-row" data-enter-own>
+        <input type="tel" class="adm-form-control adm-form-control-lg" id="searchPhone" placeholder="Main or alternate mobile number" maxlength="10" inputmode="numeric" autocomplete="off" data-phone-lookup>
+        <div class="adm-search-suggestions" id="searchSuggestions" style="display:none;"></div>
+      </div>
+      <div class="adm-field-error" id="searchPhoneError"></div>
+    </div>
+
+    <!-- Step 2a: Existing parent -->
+    <div class="adm-card" id="stepExisting" style="display:none;">
+      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-green"><i class="bi bi-person-check-fill"></i></span> <span>Parent Found</span></div>
+      <div class="adm-info-line"><strong id="exParentName">—</strong> &nbsp; <span class="adm-text-secondary" id="exParentPhone">—</span></div>
+      <!-- The family's second number: shown, and added or changed here. -->
+      <div class="adm-form-stack adm-mt" id="exAltBlock">
+        <div>
+          <label class="adm-form-label" for="exAltPhone">Alternate Mobile Number <span class="adm-text-secondary">(optional)</span></label>
+          <div class="adm-search-row">
+            <input type="tel" class="adm-form-control" id="exAltPhone" maxlength="10" inputmode="numeric" placeholder="Alternate Mobile Number" autocomplete="off">
+            <button type="button" class="adm-btn adm-btn-secondary" id="btnSaveAlt">Save</button>
+          </div>
+          <div class="adm-field-error" id="exAltPhoneError"></div>
+        </div>
+      </div>
+
+      <div class="adm-card-title adm-mt">Select Kids <span class="adm-text-secondary" style="font-weight:400;">(tap one or more)</span></div>
+      <div class="adm-kid-grid" id="kidCardsRow"></div>
+
+      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnShowAddKid"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+
+      <form id="newKidForm" class="adm-form-stack adm-mt" style="display:none;">
+        <div>
+          <label class="adm-form-label">Kid's Name</label>
+          <input type="text" class="adm-form-control" id="nkName" required placeholder="Kid's Name">
+        </div>
+        <div>
+          <label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional)</span></label>
+          <input type="text" class="adm-form-control" id="nkDob" placeholder="DD/MM/YYYY" autocomplete="off">
+          <div class="adm-field-error" id="nkDobError"></div>
+        </div>
+        <div>
+          <label class="adm-form-label">Gender <span class="adm-text-secondary">(optional)</span></label>
+          <div class="adm-choice-group" id="nkGender"></div>
+        </div>
+        <button type="button" class="adm-btn adm-btn-primary" id="btnSaveKid">Save &amp; Select</button>
+      </form>
+
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnContinueExisting" style="width:100%;" disabled>Continue with Selected Kids</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain" style="width:100%;"><i class="bi bi-arrow-left"></i> Search a Different Number</button>
+    </div>
+
+    <!-- Step 2b: New parent. Every field one below another, in the order the
+         client asked for: the numbers, the parent's name, then each kid. Only
+         the mobile number and each kid's name are required; Enter moves on to
+         the next field. -->
+    <div class="adm-card" id="stepNew" style="display:none;">
+      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-yellow"><i class="bi bi-person-plus-fill"></i></span> <span>New Registration</span></div>
+      <div class="adm-form-stack">
+        <div>
+          <label class="adm-form-label" for="npPhone">Mobile Number</label>
+          <input type="tel" class="adm-form-control" id="npPhone" required maxlength="10" placeholder="Mobile Number" inputmode="numeric" autocomplete="off">
+          <div class="adm-field-error" id="npPhoneError"></div>
+        </div>
+        <div>
+          <label class="adm-form-label" for="npAltPhone">Alternate Mobile Number <span class="adm-text-secondary">(optional)</span></label>
+          <input type="tel" class="adm-form-control" id="npAltPhone" maxlength="10" placeholder="Alternate Mobile Number" inputmode="numeric" autocomplete="off">
+          <div class="adm-field-error" id="npAltPhoneError"></div>
+        </div>
+        <div>
+          <label class="adm-form-label" for="npName">Parent's Name <span class="adm-text-secondary">(optional)</span></label>
+          <input type="text" class="adm-form-control" id="npName" placeholder="Parent's Name">
+        </div>
+      </div>
+      <div id="npKidEntries"></div>
+      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKidEntry"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnSaveNewParentKid" style="width:100%;">Save &amp; Continue</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt btn-hold" style="width:100%;"><i class="bi bi-pause-circle"></i> Hold for 30 Minutes</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain2" style="width:100%;"><i class="bi bi-arrow-left"></i> Search a Different Number</button>
+    </div>
+
+    <!-- Step 3: Play time + payment -->
+    <div class="adm-card" id="stepPay" style="display:none;">
+      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-green"><i class="bi bi-cash-coin"></i></span> <span>Checking In</span></div>
+      <div class="adm-kid-chip-row" id="payKidChips"></div>
+
+      <div class="adm-form-stack adm-mt">
+        <div>
+          <label class="adm-form-label">Play Time</label>
+          <div class="adm-choice-group" id="payDuration"></div>
+          <!-- Two or more kids: each can have their own plan, still one bill. -->
+          <div id="payKidPlans" class="adm-mt" hidden></div>
+        </div>
+        <div>
+          <label class="adm-form-label">Payment Method</label>
+          <div class="adm-choice-group" id="payMethod"></div>
+        </div>
+      </div>
+
+      <!-- Package hours (new features only). Drawn only when at least one of
+           these kids has a usable package, so every other check-in looks
+           exactly as it did before packages could be spent. -->
+      <div class="adm-package-box" id="payPackageBox" hidden>
+        <label class="adm-check-label" for="payUsePackage"><input type="checkbox" id="payUsePackage"> <i class="bi bi-ticket-perforated"></i> Use package hours</label>
+        <div class="adm-package-box-lines" id="payPackageLines"></div>
+      </div>
+
+      <!-- The amount is fixed by the plan, the number of kids and any socks —
+           there is no editable "Paid Amount" field, so a bill can't be typed
+           down at the payment step. -->
+      <div class="adm-price-row">
+        <div>
+          Total Amount
+          <!-- Only rendered once socks are added, so an ordinary booking looks
+               exactly as it did before. -->
+          <div class="adm-price-breakdown" id="payBreakdown" hidden></div>
+        </div>
+        <div class="adm-price-value" id="payTotal">₹0</div>
+      </div>
+
+      <!-- Socks. Starts at zero: a default of one would quietly add the socks
+           price to every single booking. The unit price comes from this fun
+           zone's own price list (Settings), so each zone can charge its own. -->
+      <div class="adm-addon-row">
+        <div class="adm-addon-info">
+          <div class="adm-addon-name"><i class="bi bi-bag"></i> Socks</div>
+          <div class="adm-addon-meta"><span id="socksUnitPrice">₹30</span> per pair</div>
+          <!-- How many are on the shelf (zones with Inventory only). -->
+          <div class="adm-addon-meta" id="socksStockNote" hidden></div>
+        </div>
+        <div class="adm-qty">
+          <button type="button" class="adm-qty-btn" id="socksMinus" aria-label="One pair fewer">&minus;</button>
+          <input type="text" class="adm-qty-input" id="socksQty" value="0"
+                 inputmode="numeric" autocomplete="off" aria-label="Pairs of socks">
+          <button type="button" class="adm-qty-btn" id="socksPlus" aria-label="One pair more">+</button>
+        </div>
+        <div class="adm-addon-amount" id="socksAmount">₹0</div>
+      </div>
+      <!-- A size per pair, optional. -->
+      <div class="adm-socks-sizes" id="socksSizes" hidden></div>
+
+      <div class="adm-form-stack">
+        <div>
+          <label class="adm-form-label">Notes <span class="adm-text-secondary">(optional)</span></label>
+          <input type="text" class="adm-form-control" id="payNotes" placeholder="Notes">
+        </div>
+      </div>
+
+      <div class="adm-info-line adm-mt" style="gap:8px;color:var(--adm-text-secondary);">
+        <i class="bi bi-info-circle"></i>
+        <span>A 30-minute plan can be extended once (+30 min for ₹50) from the Currently Playing screen. The final receipt will be available at check-out.</span>
+      </div>
+
+      <button type="button" class="adm-btn-checkin" id="btnCheckIn">CHECK IN</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt btn-hold" style="width:100%;"><i class="bi bi-pause-circle"></i> Hold for 30 Minutes</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCancelPay" style="width:100%;"><i class="bi bi-arrow-left"></i> Back</button>
+    </div>
+
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+
+<!-- Check-in confirmation (the receipt itself is generated at check-out) -->
+<div class="adm-overlay-modal" id="receiptOverlay" style="display:none;">
+  <div class="adm-receipt-card">
+    <div class="adm-receipt-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-success,#22c55e);"></i> Checked In</div>
+    <div class="adm-receipt-row"><span>Parent</span><strong id="rcParent">—</strong></div>
+    <div class="adm-receipt-row"><span>Check-In Time</span><strong id="rcTime">—</strong></div>
+    <div class="adm-receipt-row"><span>Duration</span><strong id="rcDuration">—</strong></div>
+    <div id="rcKidsList"></div>
+    <div class="adm-receipt-row" id="rcPackageRow" style="display:none;"><span>Package hours used</span><strong id="rcPackage">—</strong></div>
+    <div class="adm-receipt-row"><span>Paid Now</span><strong id="rcTotal">—</strong></div>
+    <div class="adm-receipt-row"><span>Payment Method</span><strong id="rcMethod">—</strong></div>
+    <div class="adm-info-line adm-mt" style="gap:8px;color:var(--adm-text-secondary);">
+      <i class="bi bi-receipt"></i>
+      <span>The final receipt will be generated and can be downloaded at check-out.</span>
+    </div>
+    <button class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnReceiptDone" style="width:100%;">Done</button>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let activeCustomer = null;
+let selectedChildren = [];  // [{id, name, ...}]
+// Each selected kid's own plan (childId -> 30 / 60); one bill either way.
+let kidPlans = {};
+// The held entry this registration was picked up from, released once the
+// check-in lands.
+let heldEntryId = null;
+
+function showStep(id) {
+  ['stepSearch', 'stepExisting', 'stepNew', 'stepPay'].forEach((s) => {
+    document.getElementById(s).style.display = (s === id) ? 'block' : 'none';
+  });
+  // Held entries are offered only where a new registration starts.
+  if (id === 'stepSearch') loadHeldEntries();
+  else document.getElementById('heldCard').hidden = true;
+  const first = admFocusableFields(document.getElementById(id))[0];
+  if (first && id !== 'stepSearch') admFocusField(first);
+}
+
+const GENDER_OPTIONS = [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }];
+// Cash / UPI / Cash + UPI, with the split amounts (admin.js mountPaymentPicker).
+let payPicker = null;
+const DURATION_OPTIONS = [{ value: '30', label: '30 Minutes' }, { value: '60', label: '60 Minutes' }];
+
+function resetFlow() {
+  activeCustomer = null;
+  selectedChildren = [];
+  kidPlans = {};
+  heldEntryId = null;
+  document.getElementById('searchPhone').value = '';
+  clearSearchPhoneError();
+  hideSuggestions();
+  document.getElementById('newKidForm').style.display = 'none';
+  document.getElementById('newKidForm').reset();
+  showStep('stepSearch');
+}
+
+async function selectExistingCustomer(customer) {
+  hideSuggestions();
+  selectedChildren = [];
+  activeCustomer = customer;
+  // The parent's name is optional — formatParentName resolves a blank or mobile number to "—".
+  document.getElementById('exParentName').textContent = formatParentName(customer.name, customer.phone);
+  document.getElementById('exParentPhone').textContent = customer.phone;
+  document.getElementById('exAltPhone').value = customer.altPhone || '';
+  setFieldError('exAltPhone', null);
+  document.getElementById('newKidForm').style.display = 'none';
+  await renderKidCards(customer.id);
+  updateContinueButton();
+  showStep('stepExisting');
+}
+
+function goToNewParent(phone) {
+  hideSuggestions();
+  activeCustomer = null;
+  selectedChildren = [];
+  document.getElementById('npPhone').value = phone || '';
+  document.getElementById('npAltPhone').value = '';
+  document.getElementById('npName').value = '';
+  setFieldError('npPhone', null);
+  setFieldError('npAltPhone', null);
+  document.getElementById('npKidEntries').innerHTML = '';
+  addKidEntry(true);
+  showStep('stepNew');
+}
+
+// The inline red border and message under a field (`id` + "Error").
+function setFieldError(id, message) {
+  const input = document.getElementById(id);
+  const errorEl = document.getElementById(`${id}Error`);
+  input.classList.toggle('adm-input-invalid', !!message);
+  errorEl.textContent = message || '';
+  errorEl.classList.toggle('visible', !!message);
+  return !message;
+}
+
+// '' (fine) for a blank or valid alternate number, else the message.
+function altPhoneError(alt, phone) {
+  if (!alt) return null;
+  const error = mobileNumberValidationError(alt);
+  if (error) return error;
+  return alt === phone ? 'The alternate number must be different from the mobile number.' : null;
+}
+
+function digitsOnlyInput(input, onInput) {
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/[^0-9]/g, '').slice(0, 10);
+    if (onInput) onInput();
+  });
+}
+
+// The suggestion rows and the action each one performs. Kept here rather than
+// read back off the DOM so a mouse click and the Enter key run exactly the
+// same code, and so a row stays actionable even if the box is re-rendered.
+let suggestionActions = [];
+let activeSuggestion = -1;
+// Only the newest search may redraw the box: a slow /customers/search response
+// landing late used to overwrite fresher results — and, if it landed while the
+// user was clicking, it replaced the very row being clicked.
+let searchSeq = 0;
+// The rows currently on screen. Rebuilding the box throws away the button the
+// mouse is pressing, and the click that follows then has no button to land on —
+// that is the click that "did nothing". Typing a number out digit by digit keeps
+// matching the same parent, so most rebuilds change nothing at all; comparing
+// the markup first leaves the row the user is aiming at untouched.
+let lastSuggestionHtml = '';
+
+function hideSuggestions() {
+  const box = document.getElementById('searchSuggestions');
+  box.style.display = 'none';
+  box.innerHTML = '';
+  lastSuggestionHtml = '';
+  suggestionActions = [];
+  activeSuggestion = -1;
+}
+
+function renderSuggestions(matches, query) {
+  const box = document.getElementById('searchSuggestions');
+  suggestionActions = matches.map((c) => ({
+    html: `<strong>${escapeHtml(c.phone)}</strong><span>${escapeHtml(c.name)}${c.altPhone ? ` · Alt ${escapeHtml(c.altPhone)}` : ''}</span>`,
+    run: () => selectExistingCustomer(c),
+  }));
+  // Only offer "+ Add new parent" when the query is itself a complete, unmatched
+  // phone number — a 10+ character name shouldn't trigger it.
+  const isPhoneLike = /^[0-9]{10}$/.test(query);
+  if (isPhoneLike && !matches.some((c) => c.phone === query || c.altPhone === query)) {
+    suggestionActions.push({
+      html: `<strong>+ Add new parent</strong><span>${escapeHtml(query)} — no existing parent found</span>`,
+      run: () => goToNewParent(query),
+    });
+  }
+
+  const html = suggestionActions
+    .map((item, i) => `<button type="button" class="adm-search-suggestion" data-i="${i}">${item.html}</button>`)
+    .join('');
+  if (html !== lastSuggestionHtml) {
+    box.innerHTML = html;
+    lastSuggestionHtml = html;
+  }
+  box.style.display = suggestionActions.length ? 'block' : 'none';
+  // Directly under the mobile number box, as wide as it. Without coordinates
+  // this position:fixed list sat at the top-left of the search row — on top of
+  // the very number being typed. Kept in place on scroll / keyboard by admin.js.
+  if (suggestionActions.length) positionSuggestionDropdown(searchInput, box);
+  // Nothing is pre-highlighted on purpose: with a partial number typed, the
+  // first row can belong to a different parent, so Enter resolves the number
+  // itself (see submitSearchQuery) instead of firing at whatever sits on top.
+  activeSuggestion = -1;
+  highlightSuggestion();
+}
+
+function highlightSuggestion() {
+  document.querySelectorAll('#searchSuggestions .adm-search-suggestion').forEach((btn, i) => {
+    btn.classList.toggle('is-active', i === activeSuggestion);
+  });
+}
+
+function runSuggestion(index) {
+  const item = suggestionActions[index];
+  if (!item) return;
+  hideSuggestions();
+  item.run();
+}
+
+// This field only ever holds digits now (see the input listener below), so
+// in practice this matches by phone-number prefix — the backend search
+// endpoint also checks parent/kid name, but a numbers-only query never
+// matches either.
+const runLiveSearch = debounce(async (query) => {
+  if (query.length < 3) {
+    hideSuggestions();
+    return;
+  }
+  const seq = ++searchSeq;
+  const matches = await searchCustomersByPrefix(query);
+  if (seq !== searchSeq) return;
+  renderSuggestions(matches, query);
+}, 250);
+
+// Enter has to work without the dropdown: the live search is debounced by
+// 250 ms, so a staff member who types a 10-digit number and hits Enter right
+// away has no suggestions on screen yet. Resolve the number here instead of
+// making them wait and then click.
+async function submitSearchQuery(query) {
+  if (!query) return;
+  searchSeq++;  // cancel any in-flight live search so it can't reopen the box
+  hideSuggestions();
+
+  if (/^[0-9]{10}$/.test(query)) {
+    const existing = await findCustomerByPhone(query);
+    if (existing) await selectExistingCustomer(existing);
+    else goToNewParent(query);
+    return;
+  }
+
+  const matches = await searchCustomersByPrefix(query);
+  if (matches.length === 1) {
+    await selectExistingCustomer(matches[0]);
+    return;
+  }
+  renderSuggestions(matches, query);
+  if (matches.length === 0) {
+    showToast('No parent found — type the full 10-digit mobile number to add a new parent.');
+  }
+}
+
+const searchInput = document.getElementById('searchPhone');
+const suggestionBox = document.getElementById('searchSuggestions');
+
+searchInput.addEventListener('input', (e) => {
+  // Digits only, capped at 10 — anything else (letters, symbols) is dropped
+  // as it's typed rather than accepted and then rejected later, so garbage
+  // input can never even appear in the field.
+  const typed = e.target.value;
+  const digitsOnly = typed.replace(/[^0-9]/g, '').slice(0, 10);
+  if (digitsOnly !== typed) {
+    // Keep the caret where it was rather than letting the assignment throw it to the end,
+    // so correcting a digit mid-number doesn't move the cursor out from under the user.
+    const caret = e.target.selectionStart === null ? digitsOnly.length : Math.min(e.target.selectionStart, digitsOnly.length);
+    e.target.value = digitsOnly;
+    try { e.target.setSelectionRange(caret, caret); } catch (_) { /* not selectable */ }
+  }
+  clearSearchPhoneError();
+  runLiveSearch(e.target.value.trim());
+});
+
+function validateSearchPhoneField() {
+  const value = searchInput.value.trim();
+  const errorEl = document.getElementById('searchPhoneError');
+  // Empty is not an error here — this field starts blank, unlike the
+  // required Mobile Number field in the new-parent form.
+  // Lookup, not create — a family saved under a number predating the 6-9 rule stays findable.
+  const error = value ? mobileNumberValidationError(value, true) : null;
+  searchInput.classList.toggle('adm-input-invalid', !!error);
+  errorEl.textContent = error || '';
+  errorEl.classList.toggle('visible', !!error);
+  return !error;
+}
+
+function clearSearchPhoneError() {
+  searchInput.classList.remove('adm-input-invalid');
+  const errorEl = document.getElementById('searchPhoneError');
+  errorEl.textContent = '';
+  errorEl.classList.remove('visible');
+}
+
+// Shared by the "Add Kid" DOB field and every dynamically-added "New Parent"
+// kid entry's own DOB field — an inline red border + message under the
+// field, matching every other field's validation, instead of a blocking
+// alert() naming the kid ("Sana: Date of birth must be...").
+function validateDobField(input, errorEl) {
+  const error = dobValidationError(input.value);
+  input.classList.toggle('adm-input-invalid', !!error);
+  errorEl.textContent = error || '';
+  errorEl.classList.toggle('visible', !!error);
+  return !error;
+}
+
+function clearDobFieldError(input, errorEl) {
+  input.classList.remove('adm-input-invalid');
+  errorEl.textContent = '';
+  errorEl.classList.remove('visible');
+}
+
+// Picking a suggestion has to survive a slow click. A row is chosen on
+// mousedown, not on click: pressing the mouse down is the moment the user
+// picked the row they can see, and acting there means nothing that happens
+// afterwards — a live-search response landing, the box being redrawn, the input
+// blurring — can swallow the choice. Suppressing the default mousedown keeps
+// focus in the input so the blur handler never hides the box mid-press, and the
+// listener sits on the container (not each button) so it survives a re-render.
+suggestionBox._admHide = hideSuggestions;
+suggestionBox.addEventListener('touchstart', () => { suggestionBox._admPressedAt = Date.now(); }, { passive: true });
+suggestionBox.addEventListener('mousedown', (e) => {
+  suggestionBox._admPressedAt = Date.now();
+  e.preventDefault();
+  if (e.button !== 0) return;
+  const btn = e.target.closest('.adm-search-suggestion');
+  if (btn) runSuggestion(Number(btn.dataset.i));
+});
+// Activating a row from the keyboard arrives as a click with no mousedown. The
+// box is emptied by runSuggestion, so a mouse click can't reach this twice.
+suggestionBox.addEventListener('click', (e) => {
+  const btn = e.target.closest('.adm-search-suggestion');
+  if (btn) runSuggestion(Number(btn.dataset.i));
+});
+
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (suggestionActions.length === 0) return;
+    e.preventDefault();
+    const last = suggestionActions.length - 1;
+    if (activeSuggestion < 0) activeSuggestion = e.key === 'ArrowDown' ? 0 : last;
+    else if (e.key === 'ArrowDown') activeSuggestion = activeSuggestion === last ? 0 : activeSuggestion + 1;
+    else activeSuggestion = activeSuggestion === 0 ? last : activeSuggestion - 1;
+    highlightSuggestion();
+    return;
+  }
+  if (e.key === 'Escape') {
+    hideSuggestions();
+    return;
+  }
+  if (e.key !== 'Enter') return;
+
+  e.preventDefault();
+  if (activeSuggestion >= 0) {
+    runSuggestion(activeSuggestion);
+    return;
+  }
+  if (!validateSearchPhoneField()) return;
+  submitSearchQuery(searchInput.value.trim());
+});
+
+searchInput.addEventListener('blur', () => {
+  // Only fires now when focus really leaves (clicking elsewhere, Tab) — a
+  // click inside the box no longer blurs the input at all.
+  // A tap on a row can blur the field on an iPhone before the row's own
+  // mousedown arrives; that press must still be allowed to pick.
+  setTimeout(() => {
+    if (document.activeElement !== searchInput && !suggestionPressedRecently(suggestionBox)) hideSuggestions();
+  }, 150);
+  validateSearchPhoneField();
+});
+
+document.getElementById('btnSearchAgain').addEventListener('click', resetFlow);
+document.getElementById('btnSearchAgain2').addEventListener('click', resetFlow);
+document.getElementById('btnCancelPay').addEventListener('click', () => {
+  showStep(activeCustomer ? 'stepExisting' : 'stepSearch');
+});
+
+async function renderKidCards(parentId) {
+  const row = document.getElementById('kidCardsRow');
+  const children = await apiGet(`/api/children?parentId=${parentId}`) || [];
+  row.innerHTML = '';
+
+  if (children.length === 0) {
+    row.innerHTML = '<div class="adm-text-secondary">No kids yet for this parent — add one below.</div>';
+    return;
+  }
+
+  for (const child of children) {
+    const alreadyIn = await isChildCurrentlyCheckedIn(child.id);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'adm-kid-card' + (alreadyIn ? ' is-disabled' : '');
+    card.disabled = alreadyIn;
+    card.dataset.childId = child.id;
+    card.innerHTML = `<div class="adm-kid-card-name">${escapeHtml(child.name)}</div><div class="adm-kid-card-meta">${child.age != null ? escapeHtml(child.age) + ' yrs' : ''}${alreadyIn ? ' • Already playing' : ''}</div>`;
+    card.addEventListener('keydown', (e) => {
+      // Enter picks a kid card like a click, then moves on to Continue.
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      card.click();
+      document.getElementById('btnContinueExisting').focus();
+    });
+    card.addEventListener('click', () => {
+      card.classList.toggle('selected');
+      toggleSelectedChild(child, card.classList.contains('selected'));
+    });
+    row.appendChild(card);
+  }
+
+  showPackageLinesOnKidCards(children.map((c) => c.id));
+}
+
+// ── Package hours (new features only) ───────────────────────────────────
+// "Package: 10 Hours Pass — 4.5 h left, valid till 12 Nov 2026"
+function packageBalanceText(balance) {
+  const until = balance.expiresAt ? `, valid till ${formatPackageDate(balance.expiresAt)}` : '';
+  return `Package: ${balance.planName} — ${formatPackageHours(balance.minutesLeft)} left${until}`;
+}
+
+// Each kid's package on their card, so reception sees it before choosing.
+async function showPackageLinesOnKidCards(childIds) {
+  if (!admFeatureEnabled() || childIds.length === 0) return;
+  const balances = await fetchPackageBalances(childIds);
+  if (!balances) return;
+  Object.values(balances).forEach((balance) => {
+    const card = document.querySelector(`.adm-kid-card[data-child-id="${balance.childId}"]`);
+    if (!card || card.querySelector('.adm-package-line')) return;
+    const line = document.createElement('div');
+    line.className = 'adm-package-line';
+    line.textContent = packageBalanceText(balance);
+    card.appendChild(line);
+  });
+}
+
+function toggleSelectedChild(child, isSelected) {
+  selectedChildren = selectedChildren.filter((c) => c.id !== child.id);
+  if (isSelected) selectedChildren.push(child);
+  updateContinueButton();
+}
+
+function updateContinueButton() {
+  const btn = document.getElementById('btnContinueExisting');
+  btn.disabled = selectedChildren.length === 0;
+  btn.textContent = selectedChildren.length > 0
+    ? `Continue with ${selectedChildren.length} Kid${selectedChildren.length === 1 ? '' : 's'}`
+    : 'Continue with Selected Kids';
+}
+
+document.getElementById('btnContinueExisting').addEventListener('click', () => {
+  if (selectedChildren.length === 0) return;
+  goToPayment();
+});
+
+attachTypedDateInput(document.getElementById('nkDob'));
+document.getElementById('nkDob').addEventListener('blur', () => {
+  validateDobField(document.getElementById('nkDob'), document.getElementById('nkDobError'));
+});
+document.getElementById('nkDob').addEventListener('input', () => {
+  clearDobFieldError(document.getElementById('nkDob'), document.getElementById('nkDobError'));
+});
+
+document.getElementById('btnShowAddKid').addEventListener('click', () => {
+  const form = document.getElementById('newKidForm');
+  const showing = form.style.display === 'none';
+  form.style.display = showing ? 'grid' : 'none';
+  // No pre-selected gender — see addKidEntry.
+  if (showing) renderChoiceButtons(document.getElementById('nkGender'), GENDER_OPTIONS, '');
+});
+
+document.getElementById('btnSaveKid').addEventListener('click', async () => {
+  const name = document.getElementById('nkName').value.trim();
+  const dob = document.getElementById('nkDob').value;
+  const gender = choiceGroupValue(document.getElementById('nkGender'));
+  if (!isFullName(name)) {
+    alert("Please enter the kid's name.");
+    return;
+  }
+  if (!validateDobField(document.getElementById('nkDob'), document.getElementById('nkDobError'))) {
+    return;
+  }
+
+  // DOB and gender are optional: a blank one is sent blank.
+  const { ok, data } = await apiSend('/api/children', 'POST', {
+    parentId: activeCustomer.id, name, dob: dob.trim() ? typedDateToIso(dob) : '', gender: gender || '',
+  });
+  if (!ok) {
+    alert(data.error || 'Could not add this kid.');
+    return;
+  }
+
+  document.getElementById('newKidForm').style.display = 'none';
+  document.getElementById('newKidForm').reset();
+  clearDobFieldError(document.getElementById('nkDob'), document.getElementById('nkDobError'));
+  await renderKidCards(activeCustomer.id);
+  const card = document.querySelector(`.adm-kid-card[data-child-id="${data.id}"]`);
+  if (card) {
+    card.classList.add('selected');
+    toggleSelectedChild(data, true);
+  }
+});
+
+// One kid's fields, one below another. The family's numbers and the parent's
+// name sit above every entry now, so no entry carries them; the first entry
+// has no Remove button, since a registration needs at least one kid.
+function addKidEntry(isFirst, kid) {
+  const container = document.getElementById('npKidEntries');
+  const div = document.createElement('div');
+  div.className = 'adm-kid-entry adm-mt';
+  div.innerHTML = `
+    <div class="adm-form-stack">
+      <div>
+        <label class="adm-form-label">Kid's Name</label>
+        <input type="text" class="adm-form-control np-kid-name" required placeholder="Kid's Name">
+      </div>
+      <div>
+        <label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional)</span></label>
+        <input type="text" class="adm-form-control np-kid-dob" placeholder="DD/MM/YYYY" autocomplete="off">
+        <div class="adm-field-error np-kid-dob-error"></div>
+      </div>
+      <div>
+        <label class="adm-form-label">Gender <span class="adm-text-secondary">(optional)</span></label>
+        <div class="adm-choice-group np-kid-gender"></div>
+      </div>
+    </div>
+    ${isFirst ? '' : '<button type="button" class="adm-btn adm-btn-solid-danger adm-mt btn-remove-kid-entry"><i class="bi bi-trash3-fill"></i> Remove This Kid Entry</button>'}
+  `;
+  container.appendChild(div);
+  const dobInput = div.querySelector('.np-kid-dob');
+  const dobErrorEl = div.querySelector('.np-kid-dob-error');
+  attachTypedDateInput(dobInput);
+  dobInput.addEventListener('blur', () => validateDobField(dobInput, dobErrorEl));
+  dobInput.addEventListener('input', () => clearDobFieldError(dobInput, dobErrorEl));
+  renderChoiceButtons(div.querySelector('.np-kid-gender'), GENDER_OPTIONS, (kid && kid.gender) || '');
+  if (kid) {
+    div.querySelector('.np-kid-name').value = kid.name || '';
+    dobInput.value = kid.dob || '';
+  }
+  const removeBtn = div.querySelector('.btn-remove-kid-entry');
+  if (removeBtn) removeBtn.addEventListener('click', () => div.remove());
+  if (!isFirst && !kid) div.querySelector('.np-kid-name').focus();
+}
+
+function validatePhoneField() {
+  return setFieldError('npPhone', mobileNumberValidationError(document.getElementById('npPhone').value));
+}
+
+digitsOnlyInput(document.getElementById('npPhone'), () => setFieldError('npPhone', null));
+document.getElementById('npPhone').addEventListener('blur', validatePhoneField);
+digitsOnlyInput(document.getElementById('npAltPhone'), () => setFieldError('npAltPhone', null));
+document.getElementById('npAltPhone').addEventListener('blur', () => {
+  setFieldError('npAltPhone', altPhoneError(document.getElementById('npAltPhone').value.trim(),
+    document.getElementById('npPhone').value.trim()));
+});
+
+// A returning family's alternate number, added, changed or cleared.
+digitsOnlyInput(document.getElementById('exAltPhone'), () => setFieldError('exAltPhone', null));
+document.getElementById('exAltPhone').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    document.getElementById('btnSaveAlt').click();
+  }
+});
+document.getElementById('btnSaveAlt').addEventListener('click', async () => {
+  const alt = document.getElementById('exAltPhone').value.trim();
+  if (!setFieldError('exAltPhone', altPhoneError(alt, activeCustomer.phone))) return;
+  if ((activeCustomer.altPhone || '') === alt) return;
+  const { ok, data } = await apiSend(`/api/customers/${activeCustomer.id}`, 'PATCH', { altPhone: alt });
+  if (!ok) {
+    setFieldError('exAltPhone', data.error || 'Could not save the alternate number.');
+    return;
+  }
+  activeCustomer = data;
+  showToast(alt ? 'Alternate number saved.' : 'Alternate number removed.');
+});
+
+document.getElementById('btnAddKidEntry').addEventListener('click', () => addKidEntry(false));
+
+document.getElementById('btnSaveNewParentKid').addEventListener('click', async () => {
+  const parentName = document.getElementById('npName').value.trim();
+  const phone = document.getElementById('npPhone').value.trim();
+  const altPhone = document.getElementById('npAltPhone').value.trim();
+
+  if (!validatePhoneField()) {
+    return;
+  }
+  if (!setFieldError('npAltPhone', altPhoneError(altPhone, phone))) {
+    return;
+  }
+  // The parent's name is optional, but a stray entry that can't be a name
+  // would be rejected by the server anyway — catch it here.
+  if (parentName && !isFullName(parentName)) {
+    alert("Please enter a valid parent's name, or leave it blank.");
+    return;
+  }
+
+  const kidEntries = Array.from(document.querySelectorAll('#npKidEntries .adm-kid-entry'));
+  const kidsData = [];
+  for (const entry of kidEntries) {
+    const name = entry.querySelector('.np-kid-name').value.trim();
+    const dobInput = entry.querySelector('.np-kid-dob');
+    const gender = choiceGroupValue(entry.querySelector('.np-kid-gender'));
+    if (!isFullName(name)) {
+      alert("Please enter each kid's name.");
+      return;
+    }
+    if (!validateDobField(dobInput, entry.querySelector('.np-kid-dob-error'))) {
+      return;
+    }
+    // DOB and gender are optional; blank ones go blank.
+    kidsData.push({ name, dob: dobInput.value.trim() ? typedDateToIso(dobInput.value) : '', gender: gender || '' });
+  }
+  if (kidsData.length === 0) {
+    alert('Please add at least one kid.');
+    return;
+  }
+
+  const customerResult = await apiSend('/api/customers', 'POST', { name: parentName, phone, altPhone });
+  if (!customerResult.ok) {
+    // 409 = this phone number already belongs to a customer — pull up that
+    // existing record instead of leaving the user stuck on a duplicate they
+    // can't act on.
+    if (customerResult.status === 409) {
+      const existing = await apiGet(`/api/customers?phone=${phone}`);
+      if (existing) {
+        await selectExistingCustomer(existing);
+        return;
+      }
+    }
+    alert(customerResult.data.error || 'Could not save this parent.');
+    return;
+  }
+  activeCustomer = customerResult.data;
+
+  selectedChildren = [];
+  for (const kid of kidsData) {
+    const childResult = await apiSend('/api/children', 'POST', {
+      parentId: activeCustomer.id, name: kid.name, dob: kid.dob, gender: kid.gender,
+    });
+    if (!childResult.ok) {
+      alert(childResult.data.error || `Could not save ${kid.name}.`);
+      return;
+    }
+    selectedChildren.push(childResult.data);
+  }
+
+  goToPayment();
+});
+
+// `restore` is a held entry's form, picked up: its plans, socks and notes are
+// put back instead of starting fresh.
+function goToPayment(restore) {
+  const chipRow = document.getElementById('payKidChips');
+  chipRow.innerHTML = selectedChildren.map((c) => `<span class="adm-kid-chip">${escapeHtml(c.name)}</span>`).join('');
+  const restoredPlans = {};
+  ((restore && restore.kids) || []).forEach((k) => { if (k.childId) restoredPlans[k.childId] = String(k.plannedDuration || 30); });
+  const firstPlan = restoredPlans[selectedChildren[0] && selectedChildren[0].id] || '30';
+  kidPlans = {};
+  selectedChildren.forEach((c) => { kidPlans[c.id] = restoredPlans[c.id] || firstPlan; });
+  renderChoiceButtons(document.getElementById('payDuration'), DURATION_OPTIONS, firstPlan, (value) => {
+    // The plan above sets every kid; each kid's own row can then differ.
+    selectedChildren.forEach((c) => { kidPlans[c.id] = value; });
+    renderKidPlanRows();
+    updatePayTotal();
+  });
+  renderKidPlanRows();
+  payPicker = mountPaymentPicker(document.getElementById('payMethod'), 0);
+  // Zeroed on every entry to this step. Left as it was, the last family's socks
+  // would ride along on the next booking — money on a bill nobody asked for.
+  document.getElementById('socksQty').value = String((restore && restore.socksQuantity) || 0);
+  document.getElementById('socksSizes').innerHTML = '';
+  renderSocksSizePickers(document.getElementById('socksSizes'), socksQuantity(), (restore && restore.socksSizes) || []);
+  document.getElementById('payNotes').value = (restore && restore.notes) || '';
+  // Cleared first, so a previous family's package can never be quoted here.
+  payBalances = {};
+  document.getElementById('payPackageBox').hidden = true;
+  document.getElementById('payUsePackage').checked = false;
+  updatePayTotal();
+  showStep('stepPay');
+  loadPayBalances(true);
+}
+
+// ── Package hours at the payment step (new features only) ───────────────
+let payBalances = {};     // childId -> usable package, for the selected kids
+let payBalancesSeq = 0;   // only the newest balance request may apply
+
+function usingPackage() {
+  return admFeatureEnabled()
+    && document.getElementById('payUsePackage').checked
+    && selectedChildren.some((c) => payBalances[c.id]);
+}
+
+// One row per kid with their own 30 / 60, when two or more are checked in.
+function renderKidPlanRows() {
+  const box = document.getElementById('payKidPlans');
+  box.hidden = selectedChildren.length < 2;
+  box.innerHTML = '';
+  if (box.hidden) return;
+  selectedChildren.forEach((child) => {
+    const row = document.createElement('div');
+    row.className = 'adm-kid-plan-row';
+    row.innerHTML = `<span class="adm-kid-plan-name">${escapeHtml(child.name)}</span><div class="adm-choice-group"></div>`;
+    renderChoiceButtons(row.querySelector('.adm-choice-group'), DURATION_OPTIONS, kidPlans[child.id], (value) => {
+      kidPlans[child.id] = value;
+      updatePayTotal();
+    });
+    box.appendChild(row);
+  });
+}
+
+function kidDuration(child) {
+  return parseInt(kidPlans[child.id], 10) || 30;
+}
+
+// What the server will charge this kid for play (see packagePlayFee).
+function kidPlayFee(child, duration) {
+  const balance = usingPackage() ? payBalances[child.id] : null;
+  return balance ? packagePlayFee(duration, balance.minutesLeft) : getSessionPrice(duration);
+}
+
+// `resetCheckbox`: on arriving at this step the box starts ticked whenever any
+// kid has a balance; a re-fetch after a 409 leaves reception's choice alone.
+async function loadPayBalances(resetCheckbox) {
+  if (!admFeatureEnabled()) return;
+  const seq = ++payBalancesSeq;
+  const btn = document.getElementById('btnCheckIn');
+  // Not before the answer: checking in now would quote and charge full price
+  // to a kid whose package was about to be offered.
+  btn.disabled = true;
+  try {
+    const balances = await fetchPackageBalances(selectedChildren.map((c) => c.id));
+    if (seq !== payBalancesSeq) return;
+    payBalances = balances || {};
+    const anyBalance = selectedChildren.some((c) => payBalances[c.id]);
+    document.getElementById('payPackageBox').hidden = !anyBalance;
+    if (resetCheckbox || !anyBalance) document.getElementById('payUsePackage').checked = anyBalance;
+    updatePayTotal();
+  } finally {
+    if (seq === payBalancesSeq) btn.disabled = false;
+  }
+}
+
+function renderPayPackageLines() {
+  const box = document.getElementById('payPackageLines');
+  box.innerHTML = '';
+  if (document.getElementById('payPackageBox').hidden) return;
+  const using = usingPackage();
+  selectedChildren.forEach((child) => {
+    const duration = kidDuration(child);
+    const balance = payBalances[child.id];
+    const line = document.createElement('div');
+    if (!balance) {
+      line.className = 'adm-package-box-off';
+      line.textContent = `${child.name}: no package — ₹${getSessionPrice(duration)}`;
+    } else {
+      let text = `${child.name}: ${packageBalanceText(balance)}`;
+      if (using) {
+        const covered = packageMinutesCovered(duration, balance.minutesLeft);
+        const fee = packagePlayFee(duration, balance.minutesLeft);
+        text += covered > 0
+          ? ` · this visit ${formatPackageHours(covered)} from package, ₹${fee}`
+          : ` · less than 0.5 h left, ₹${fee}`;
+      }
+      line.textContent = text;
+    }
+    box.appendChild(line);
+  });
+}
+
+document.getElementById('payUsePackage').addEventListener('change', updatePayTotal);
+
+// ── Socks ────────────────────────────────────────────────────────────────
+// Counted once for the whole booking, not per kid: a family buying two pairs
+// for two kids pays for two pairs, which is also how the server records it
+// (see create_checkin). Clamped to the same ceiling the server enforces, so
+// the button can't quote a figure the server would then refuse.
+const SOCKS_MAX_QTY = 50;
+
+// The most that can be sold: the server's ceiling, and where the zone has
+// Inventory, no more than the pairs on the shelf.
+function socksMaxQty() {
+  const left = socksInStock();
+  return left == null ? SOCKS_MAX_QTY : Math.min(SOCKS_MAX_QTY, left);
+}
+
+function socksQuantity() {
+  const raw = parseInt(document.getElementById('socksQty').value, 10);
+  if (!Number.isFinite(raw) || raw < 0) return 0;
+  return Math.min(raw, socksMaxQty());
+}
+
+function setSocksQuantity(next) {
+  document.getElementById('socksQty').value = String(Math.max(0, Math.min(next, socksMaxQty())));
+  updatePayTotal();
+}
+
+// Every kid's play fee on their own plan: what the server will charge.
+function playTotal() {
+  return selectedChildren.reduce((sum, child) => sum + kidPlayFee(child, kidDuration(child)), 0);
+}
+
+function updatePayTotal() {
+  const play = playTotal();
+  const packageMinutes = usingPackage()
+    ? selectedChildren.reduce((sum, child) => {
+      const balance = payBalances[child.id];
+      return sum + (balance ? packageMinutesCovered(kidDuration(child), balance.minutesLeft) : 0);
+    }, 0)
+    : 0;
+  renderPayPackageLines();
+  const unit = getSocksPrice();
+  const qty = socksQuantity();
+  const socks = unit * qty;
+  renderSocksSizePickers(document.getElementById('socksSizes'), qty);
+
+  document.getElementById('socksUnitPrice').textContent = `₹${unit}`;
+  document.getElementById('socksAmount').textContent = `₹${socks}`;
+  document.getElementById('socksMinus').disabled = qty <= 0;
+  document.getElementById('socksPlus').disabled = qty >= socksMaxQty();
+  const stockNote = document.getElementById('socksStockNote');
+  stockNote.textContent = socksStockNote(socksInStock());
+  stockNote.hidden = !stockNote.textContent;
+
+  // Total Amount is the grand total, so it has to say what it is made of the
+  // moment it stops being just the play fee — otherwise the number appears to
+  // disagree with the Play Time above it.
+  const breakdown = document.getElementById('payBreakdown');
+  if (qty > 0 || packageMinutes > 0) {
+    const pairs = qty === 1 ? 'pair' : 'pairs';
+    const playPart = packageMinutes > 0
+      ? `Play ₹${play} (${formatPackageHours(packageMinutes)} from package)`
+      : `Play ₹${play}`;
+    breakdown.textContent = qty > 0 ? `${playPart} + Socks ₹${socks} (${qty} ${pairs})` : playPart;
+    breakdown.hidden = false;
+  } else {
+    breakdown.textContent = '';
+    breakdown.hidden = true;
+  }
+
+  document.getElementById('payTotal').textContent = `₹${play + socks}`;
+  if (payPicker) payPicker.setTotal(play + socks);
+}
+
+document.getElementById('socksMinus').addEventListener('click', () => setSocksQuantity(socksQuantity() - 1));
+document.getElementById('socksPlus').addEventListener('click', () => setSocksQuantity(socksQuantity() + 1));
+// Typed input is normalised on the way out (blur), not on every keystroke —
+// re-writing the field mid-typing fights the person using it.
+document.getElementById('socksQty').addEventListener('input', updatePayTotal);
+document.getElementById('socksQty').addEventListener('blur', () => setSocksQuantity(socksQuantity()));
+
+document.getElementById('btnCheckIn').addEventListener('click', async () => {
+  const durations = selectedChildren.map(kidDuration);
+  const splitError = payPicker.error();
+  if (splitError) {
+    alert(splitError);
+    return;
+  }
+  const notes = document.getElementById('payNotes').value.trim();
+
+  // No paidAmount is sent — the server prices the session from the plan and
+  // the number of kids, so the figure can't be edited on the way through.
+  const payload = {
+    customerId: activeCustomer.id,
+    childIds: selectedChildren.map((c) => c.id),
+    plannedDuration: durations[0],
+    // Each kid's own plan, in childIds order.
+    plannedDurations: durations,
+    ...payPicker.payload(),
+    notes,
+    // Quantity only. The server prices it from this zone's own price list, so
+    // the amount can no more be edited here than the play fee can.
+    socksQuantity: socksQuantity(),
+    socksSizes: socksSizesFrom(document.getElementById('socksSizes')),
+  };
+  // Only where the zone has packages; anywhere else the request is exactly
+  // what it always was. Explicit either way — the server charges full price
+  // unless it is told true.
+  if (admFeatureEnabled()) {
+    payload.usePackage = usingPackage();
+    // The total on screen. A package balance or price that moved since it was
+    // quoted makes the server refuse (409) instead of billing another figure.
+    payload.expectedAmount = playTotal() + getSocksPrice() * socksQuantity();
+  }
+
+  const btn = document.getElementById('btnCheckIn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let result;
+  try {
+    result = await apiSend('/api/checkins', 'POST', payload);
+  } finally {
+    btn.disabled = false;
+  }
+  const { ok, status, data } = result;
+  if (!ok) {
+    alert(data.error || 'Could not check in these kids.');
+    // The package was spent elsewhere, or a price changed, in the meantime:
+    // show the real balance and the real amount before anyone tries again.
+    // A 400 can be the socks running out meanwhile: re-read the stock too.
+    if ((status === 409 || status === 400) && admFeatureEnabled()) {
+      await syncSystemConfigForPricing();
+      setSocksQuantity(socksQuantity());  // down to what's left, if it ran out
+      loadPayBalances(false);
+    }
+    return;
+  }
+
+  // Picked up from Held Entries: it is checked in now, so it leaves the list.
+  if (heldEntryId) {
+    apiSend(`/api/held-entries/${heldEntryId}`, 'DELETE', {});
+    heldEntryId = null;
+  }
+  showCheckinConfirmation(data);
+});
+
+function showCheckinConfirmation(checkins) {
+  const first = checkins[0];
+  // paidAmount, not baseAmount: this panel is what reception reads to know what
+  // to collect, and baseAmount is the play fee alone. Summing it would have
+  // quoted ₹250 for a ₹310 sale the moment socks were added to a booking.
+  const total = checkins.reduce((sum, c) => sum + c.paidAmount, 0);
+  const socksQty = checkins.reduce((sum, c) => sum + (c.socksQuantity || 0), 0);
+  const socksTotal = checkins.reduce((sum, c) => sum + (c.socksAmount || 0), 0);
+  document.getElementById('rcParent').textContent = first.parentName;
+  document.getElementById('rcTime').textContent = parseUTCDate(first.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // One plan for everyone, or each kid's own when they differ.
+  const plans = Array.from(new Set(checkins.map((c) => c.plannedDuration)));
+  document.getElementById('rcDuration').textContent = plans.length === 1
+    ? formatDuration(plans[0])
+    : checkins.map((c) => `${c.childName}: ${formatDuration(c.plannedDuration)}`).join(', ');
+  // Each kid has their own bill number even when checked in together, so it's
+  // shown per row here rather than once at the top — a single top-level "Bill
+  // No." would only ever show the first kid's, which reads as if it applied
+  // to the whole family the way it used to before bill numbers were per-kid.
+  // Each kid's row shows their own play fee; socks are one purchase for the
+  // booking, so they get a single row of their own rather than being folded
+  // into a kid's line and appearing to be part of the play fee.
+  const kidRows = checkins.map((c) => {
+    const fromPackage = (c.packageMinutes || 0) > 0
+      ? ` <span class="adm-text-secondary" style="font-weight:400;">· Package ${formatPackageHours(c.packageMinutes)}</span>`
+      : '';
+    return `<div class="adm-receipt-row"><span>${escapeHtml(c.childName)} <span class="adm-text-secondary" style="font-weight:400;">(${escapeHtml(c.billNumber)})</span></span><strong>₹${escapeHtml(c.baseAmount)}${fromPackage}</strong></div>`;
+  });
+  // Only on a check-in that actually spent package hours.
+  const packageMinutes = checkins.reduce((sum, c) => sum + (c.packageMinutes || 0), 0);
+  const packageRow = document.getElementById('rcPackageRow');
+  if (packageMinutes > 0) {
+    const names = Array.from(new Set(checkins.filter((c) => c.packageMinutes > 0 && c.packageName).map((c) => c.packageName)));
+    document.getElementById('rcPackage').textContent =
+      `${formatPackageHours(packageMinutes)}${names.length ? ` (${names.join(', ')})` : ''}`;
+    packageRow.style.display = 'flex';
+  } else {
+    packageRow.style.display = 'none';
+  }
+  if (socksQty > 0) {
+    const pairs = socksQty === 1 ? 'pair' : 'pairs';
+    const sizes = checkins.map(socksSizesText).filter(Boolean).join('; ');
+    kidRows.push(
+      `<div class="adm-receipt-row"><span>Socks <span class="adm-text-secondary" style="font-weight:400;">(${socksQty} ${pairs}${sizes ? `, ${escapeHtml(sizes)}` : ''})</span></span><strong>₹${socksTotal}</strong></div>`
+    );
+  }
+  document.getElementById('rcKidsList').innerHTML = kidRows.join('');
+  document.getElementById('rcTotal').textContent = `₹${total}`;
+  // One payment for the whole bill: a Cash + UPI bill's parts are summed over its kids.
+  const sumOf = (key) => checkins.reduce((sum, c) => sum + (Number(c[key]) || 0), 0);
+  document.getElementById('rcMethod').textContent =
+    paymentText({ paymentMethod: first.paymentMethod, cashAmount: sumOf('cashAmount'), upiAmount: sumOf('upiAmount') });
+  document.getElementById('receiptOverlay').style.display = 'flex';
+}
+
+document.getElementById('btnReceiptDone').addEventListener('click', () => {
+  document.getElementById('receiptOverlay').style.display = 'none';
+  resetFlow();
+});
+
+// ── Held Entries ─────────────────────────────────────────────────────────
+// The form as it stands, in the shape both clients hold (blueprints.held_entries).
+function currentHoldForm() {
+  if (document.getElementById('stepNew').style.display === 'block') {
+    return {
+      phone: document.getElementById('npPhone').value.trim(),
+      altPhone: document.getElementById('npAltPhone').value.trim(),
+      parentName: document.getElementById('npName').value.trim(),
+      customerId: null,
+      kids: Array.from(document.querySelectorAll('#npKidEntries .adm-kid-entry')).map((entry) => ({
+        childId: null,
+        name: entry.querySelector('.np-kid-name').value.trim(),
+        dob: entry.querySelector('.np-kid-dob').value.trim(),
+        gender: choiceGroupValue(entry.querySelector('.np-kid-gender')),
+        plannedDuration: 30,
+      })).filter((k) => k.name),
+      socksQuantity: 0,
+      socksSizes: [],
+      notes: '',
+    };
+  }
+  return {
+    phone: activeCustomer ? activeCustomer.phone : '',
+    altPhone: activeCustomer ? (activeCustomer.altPhone || '') : '',
+    parentName: activeCustomer ? (activeCustomer.name || '') : '',
+    customerId: activeCustomer ? activeCustomer.id : null,
+    kids: selectedChildren.map((c) => ({
+      childId: c.id, name: c.name, dob: '', gender: c.gender || '', plannedDuration: kidDuration(c),
+    })),
+    socksQuantity: socksQuantity(),
+    socksSizes: socksSizesFrom(document.getElementById('socksSizes')),
+    notes: document.getElementById('payNotes').value.trim(),
+  };
+}
+
+document.querySelectorAll('.btn-hold').forEach((btn) => btn.addEventListener('click', async () => {
+  const form = currentHoldForm();
+  if (!form.phone && form.kids.length === 0) {
+    alert('Enter the mobile number or a kid\'s name before holding.');
+    return;
+  }
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let result;
+  try {
+    // Holding a picked-up entry again replaces it rather than listing it twice.
+    result = await apiSend('/api/held-entries', 'POST', heldEntryId ? { form, replaceId: heldEntryId } : { form });
+  } finally {
+    btn.disabled = false;
+  }
+  if (!result.ok) {
+    alert(result.data.error || 'Could not hold this registration.');
+    return;
+  }
+  showToast('Held for 30 minutes — pick it up from Held Entries.');
+  resetFlow();
+}));
+
+// Never more than the 30 a hold lasts: a clock a few seconds out showed 31.
+function minutesLeft(iso) {
+  const left = Math.ceil((parseUTCDate(iso).getTime() - getServerNow()) / 60000);
+  return Math.min(30, Math.max(0, left));
+}
+
+// The first few are always on show; the rest behind "Show all".
+const HELD_VISIBLE = 3;
+let heldShowAll = false;
+
+let heldEntries = [];
+
+// Past this many, the list scrolls inside its card and a search box appears,
+// so a busy afternoon's holds never push the mobile number field off screen.
+const HELD_SEARCH_FROM = 5;
+
+async function loadHeldEntries() {
+  const card = document.getElementById('heldCard');
+  heldEntries = (await apiGet('/api/held-entries')) || [];
+  card.hidden = heldEntries.length === 0 || document.getElementById('stepSearch').style.display === 'none';
+  document.getElementById('heldCount').textContent = String(heldEntries.length);
+  document.getElementById('heldSearch').hidden = heldEntries.length < HELD_SEARCH_FROM;
+  renderHeldEntries();
+}
+
+function renderHeldEntries() {
+  const list = document.getElementById('heldList');
+  const query = document.getElementById('heldSearch').value.trim().toLowerCase();
+  const shown = heldEntries
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => !query || [e.phone, e.parentName, e.kidNames].join(' ').toLowerCase().includes(query));
+  if (!shown.length) {
+    list.innerHTML = '<div class="adm-text-secondary">No held entry matches.</div>';
+    return;
+  }
+  const visible = (heldShowAll || query) ? shown : shown.slice(0, HELD_VISIBLE);
+  list.innerHTML = visible.map(({ e, i }) => `
+    <div class="adm-held-item">
+      <div class="adm-held-main">
+        <div title="Held by ${escapeHtml(e.createdByName || '—')}"><strong>${escapeHtml(e.phone || '—')}</strong> · ${escapeHtml(e.kidNames || 'Kid not named')}${e.parentName ? ` · ${escapeHtml(e.parentName)}` : ''}</div>
+      </div>
+      <span class="adm-held-left">${minutesLeft(e.expiresAt)}m left</span>
+      <div class="adm-held-actions">
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-held-pick="${i}"><i class="bi bi-play-circle"></i> Check In</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-held-drop="${i}" aria-label="Discard"><i class="bi bi-x-lg"></i></button>
+      </div>
+    </div>`).join('')
+    + (!query && shown.length > HELD_VISIBLE
+      ? `<button type="button" class="adm-btn adm-btn-link adm-held-more" id="heldMore">${heldShowAll ? 'Show fewer' : `Show all ${shown.length}`}</button>`
+      : '');
+}
+
+document.getElementById('heldSearch').addEventListener('input', renderHeldEntries);
+// Other counters hold and pick up too; keep the list current while it shows.
+startPolling(() => {
+  if (document.getElementById('stepSearch').style.display !== 'none') return loadHeldEntries();
+  return null;
+}, 20000);
+
+document.getElementById('heldList').addEventListener('click', async (e) => {
+  if (e.target.closest('#heldMore')) {
+    heldShowAll = !heldShowAll;
+    renderHeldEntries();
+    return;
+  }
+  const pick = e.target.closest('[data-held-pick]');
+  const drop = e.target.closest('[data-held-drop]');
+  if (drop) {
+    const entry = heldEntries[Number(drop.dataset.heldDrop)];
+    if (!entry || !confirm('Discard this held registration?')) return;
+    await apiSend(`/api/held-entries/${entry.id}`, 'DELETE', {});
+    loadHeldEntries();
+    return;
+  }
+  if (pick) pickUpHeldEntry(heldEntries[Number(pick.dataset.heldPick)]);
+});
+
+// Back where reception left it: a returning family with its kids (and plans,
+// socks, notes) chosen and straight on to payment; a new family's fields
+// filled in, ready for Save & Continue.
+async function pickUpHeldEntry(entry) {
+  if (!entry) return;
+  const form = entry.form || {};
+  heldEntryId = entry.id;
+  if (form.customerId && form.phone) {
+    const customer = await findCustomerByPhone(form.phone);
+    if (customer && customer.id === form.customerId) {
+      await selectExistingCustomer(customer);
+      const ids = (form.kids || []).map((k) => k.childId).filter(Boolean);
+      ids.forEach((id) => {
+        const card = document.querySelector(`.adm-kid-card[data-child-id="${id}"]`);
+        if (card && !card.disabled) card.click();
+      });
+      heldEntryId = entry.id;  // selectExistingCustomer starts a fresh selection, not a fresh entry
+      if (selectedChildren.length) goToPayment(form);
+      return;
+    }
+  }
+  goToNewParent(form.phone || '');
+  heldEntryId = entry.id;
+  document.getElementById('npAltPhone').value = form.altPhone || '';
+  document.getElementById('npName').value = form.parentName || '';
+  const kids = (form.kids || []).filter((k) => k.name);
+  if (kids.length) {
+    document.getElementById('npKidEntries').innerHTML = '';
+    kids.forEach((kid, i) => addKidEntry(i === 0, kid));
+  }
+}
+
+['stepExisting', 'stepNew', 'stepPay'].forEach((id) => enableEnterToNext(document.getElementById(id)));
+
+document.addEventListener('DOMContentLoaded', () => {
+  syncSystemConfigForPricing().then(updatePayTotal);
+  loadHeldEntries();
+});
+</script>
+{% endblock %}

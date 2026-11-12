@@ -1,0 +1,282 @@
+"""Funkey Monkey — core: business-rule settings, and (below) the central
+overview, families, ledger, reports, team, messages and audit endpoints."""
+import json
+from datetime import datetime, timedelta
+
+from flask import Blueprint, g, jsonify, request
+
+from ..extensions import db
+from ..fm_models import AuditLog, NotificationLog
+from ..models import Customer, Firm
+from ..security import firm_required, role_required
+from ..services import fm_analytics, ledger
+from ..services import fm_common as fm
+from ..services.validation import has_markup_chars, is_full_name, is_valid_email
+
+core_bp = Blueprint("core", __name__)
+
+_SETTING_FIELDS = {
+    # camelCase key: (attribute, type, min, max)
+    "waiverRequired": ("waiver_required", bool, None, None),
+    "waiverValidityDays": ("waiver_validity_days", int, 1, 3650),
+    "ticketValidityHours": ("ticket_validity_hours", int, 1, 72),
+    "reentryAllowed": ("reentry_allowed", bool, None, None),
+    "maxReentries": ("max_reentries", int, 0, 20),
+    "playCapacity": ("play_capacity", int, 1, 5000),
+    "staffDiscountLimitPercent": ("staff_discount_limit_percent", int, 0, 100),
+    "partyDepositPercent": ("party_deposit_percent", int, 0, 100),
+    "partyHoldMinutes": ("party_hold_minutes", int, 2, 120),
+    "partyMinDaysAhead": ("party_min_days_ahead", int, 0, 60),
+    "partyMaxDaysAhead": ("party_max_days_ahead", int, 1, 730),
+    "partyFreeCancelDays": ("party_free_cancel_days", int, 0, 365),
+    "partyOpenTime": ("party_open_time", "time", None, None),
+    "partyCloseTime": ("party_close_time", "time", None, None),
+    "posAllowTab": ("pos_allow_tab", bool, None, None),
+    "gstin": ("gstin", str, 0, 20),
+    "invoiceFooter": ("invoice_footer", str, 0, 300),
+}
+
+
+@core_bp.route("/api/fm/settings", methods=["GET"])
+@role_required(*fm.EVERYONE)
+@firm_required
+def get_settings():
+    settings = fm.get_settings(g.firm_id)
+    db.session.commit()
+    return jsonify(settings.to_dict())
+
+
+@core_bp.route("/api/fm/settings", methods=["PATCH"])
+@role_required(*fm.MANAGERS, "party_manager")
+@firm_required
+def update_settings():
+    data = request.get_json(silent=True) or {}
+    # A Party Manager runs the booking rules and nothing else.
+    if g.current_admin.role == "party_manager":
+        others = [k for k in data if k in _SETTING_FIELDS and not k.startswith("party")]
+        if others:
+            return jsonify({"error": "Party managers can only change party booking rules"}), 403
+    settings = fm.get_settings(g.firm_id)
+    changed = {}
+    for key, value in data.items():
+        if key not in _SETTING_FIELDS:
+            continue
+        attr, kind, lo, hi = _SETTING_FIELDS[key]
+        if kind is bool:
+            value = bool(value)
+        elif kind is int:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value:
+                return jsonify({"error": f"{key} must be a whole number"}), 400
+            value = int(value)
+            if not lo <= value <= hi:
+                return jsonify({"error": f"{key} must be between {lo} and {hi}"}), 400
+        elif kind == "time":
+            value = str(value or "").strip()
+            if len(value) != 5 or value[2] != ":" or not (value[:2] + value[3:]).isdigit() \
+                    or int(value[:2]) > 23 or int(value[3:]) > 59:
+                return jsonify({"error": f"{key} must be a time like 10:00"}), 400
+        else:
+            value = str(value or "").strip()
+            if len(value) > hi:
+                return jsonify({"error": f"{key} must be {hi} characters or fewer"}), 400
+        if getattr(settings, attr) != value:
+            changed[key] = {"from": getattr(settings, attr), "to": value}
+            setattr(settings, attr, value)
+    if changed:
+        fm.audit("settings.update", "fm_settings", settings.id, changes=changed)
+    db.session.commit()
+    return jsonify(settings.to_dict())
+
+
+# ───────────────────────── overview, ledger, reports ─────────────────────
+
+def _parse_day(value, default=None):
+    if not value:
+        return default
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _range_args():
+    today = fm.ist_today()
+    day_to = _parse_day(request.args.get("to"), today)
+    day_from = _parse_day(request.args.get("from"), (day_to or today) - timedelta(days=6))
+    if day_from is None or day_to is None:
+        return None, None, (jsonify({"error": "from/to must be YYYY-MM-DD"}), 400)
+    if day_from > day_to:
+        return None, None, (jsonify({"error": "from must be on or before to"}), 400)
+    if (day_to - day_from).days > 366:
+        return None, None, (jsonify({"error": "Choose a range of a year or less"}), 400)
+    return day_from, day_to, None
+
+
+@core_bp.route("/api/fm/overview", methods=["GET"])
+@role_required(*fm.FINANCE)
+@firm_required
+def overview():
+    day = _parse_day(request.args.get("date"), fm.ist_today())
+    if day is None:
+        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    data = fm_analytics.overview(g.firm_id, day)
+    firm = db.session.get(Firm, g.firm_id)
+    data["branch"] = {"name": firm.name, "code": firm.code} if firm else None
+    return jsonify(data)
+
+
+@core_bp.route("/api/fm/reports", methods=["GET"])
+@role_required(*fm.FINANCE)
+@firm_required
+def reports():
+    day_from, day_to, error = _range_args()
+    if error:
+        return error
+    return jsonify(fm_analytics.reports(g.firm_id, day_from, day_to))
+
+
+@core_bp.route("/api/fm/transactions", methods=["GET"])
+@role_required(*fm.FINANCE)
+@firm_required
+def transactions():
+    day_from, day_to, error = _range_args()
+    if error:
+        return error
+    start, end = ledger.ist_bounds(day_from, day_to)
+    rows = ledger.entries(g.firm_id, start, end)
+    module = request.args.get("module")
+    if module:
+        rows = [r for r in rows if r["module"] == module]
+    method = request.args.get("method")
+    if method:
+        rows = [r for r in rows if r["byMethod"].get(method)]
+    kind = request.args.get("kind")
+    if kind in ("payment", "refund"):
+        rows = [r for r in rows if r["kind"] == kind]
+    q = (request.args.get("q") or "").strip().lower()
+    if q:
+        rows = [r for r in rows if q in (r["reference"] or "").lower() or q in (r["customerName"] or "").lower()
+                or q in (r["phone"] or "") or q in (r["description"] or "").lower()]
+    return jsonify({"from": day_from.isoformat(), "to": day_to.isoformat(),
+                    "rows": rows, "totals": ledger.totals(rows)})
+
+
+@core_bp.route("/api/fm/cash-reconciliation", methods=["GET"])
+@role_required(*fm.FINANCE)
+@firm_required
+def cash_reconciliation():
+    """Expected takings per method for one day, and the counts saved for it."""
+    day = _parse_day(request.args.get("date"), fm.ist_today())
+    if day is None:
+        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    start, end = ledger.ist_bounds(day, day)
+    t = ledger.totals(ledger.entries(g.firm_id, start, end))
+    saved = (AuditLog.query.filter_by(firm_id=g.firm_id, action="cash.reconcile", entity_type="day")
+             .order_by(AuditLog.created_at.desc()).all())
+    counts = [r.to_dict() for r in saved if json.loads(r.details_json or "{}").get("date") == day.isoformat()]
+    return jsonify({"date": day.isoformat(), "expected": t["byMethod"], "net": t["net"], "counts": counts})
+
+
+@core_bp.route("/api/fm/cash-reconciliation", methods=["POST"])
+@role_required(*fm.FINANCE)
+@firm_required
+def save_cash_count():
+    data = request.get_json(silent=True) or {}
+    day = _parse_day(data.get("date"), fm.ist_today())
+    if day is None:
+        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    counted = data.get("counted") or {}
+    clean = {}
+    for method in ("cash", "upi", "card", "online"):
+        value = counted.get(method)
+        if value in (None, ""):
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+            return jsonify({"error": f"Counted {method} must be 0 or more"}), 400
+        clean[method] = round(float(value), 2)
+    if not clean:
+        return jsonify({"error": "Enter at least one counted amount"}), 400
+    start, end = ledger.ist_bounds(day, day)
+    expected = ledger.totals(ledger.entries(g.firm_id, start, end))["byMethod"]
+    variance = {m: round(v - expected.get(m, 0.0), 2) for m, v in clean.items()}
+    note = (data.get("note") or "").strip()[:300]
+    fm.audit("cash.reconcile", "day", None, date=day.isoformat(), counted=clean,
+             expected={m: expected.get(m, 0.0) for m in clean}, variance=variance, note=note)
+    db.session.commit()
+    return jsonify({"date": day.isoformat(), "counted": clean, "variance": variance}), 201
+
+
+# ─────────────────────────────── families ────────────────────────────────
+
+@core_bp.route("/api/fm/families", methods=["GET"])
+@role_required(*fm.CUSTOMER_VIEW)
+@firm_required
+def families():
+    return jsonify(fm_analytics.search_families(g.firm_id, request.args.get("q")))
+
+
+@core_bp.route("/api/fm/families/<int:customer_id>", methods=["GET"])
+@role_required(*fm.CUSTOMER_VIEW)
+@firm_required
+def family(customer_id):
+    data = fm_analytics.family_profile(g.firm_id, customer_id)
+    if data is None:
+        return jsonify({"error": "Family not found"}), 404
+    return jsonify(data)
+
+
+@core_bp.route("/api/fm/families/<int:customer_id>", methods=["PATCH"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def update_family(customer_id):
+    customer = db.session.get(Customer, customer_id)
+    if customer is None:
+        return jsonify({"error": "Family not found"}), 404
+    data = request.get_json(silent=True) or {}
+    changes = {}
+    if "name" in data:
+        name = (data.get("name") or "").strip()
+        if name and (not is_full_name(name) or has_markup_chars(name)):
+            return jsonify({"error": "Please enter a valid parent's name"}), 400
+        changes["name"] = name
+    if "email" in data:
+        email = (data.get("email") or "").strip()
+        if email and not is_valid_email(email):
+            return jsonify({"error": "Please enter a valid email address"}), 400
+        changes["email"] = email
+    for key, value in changes.items():
+        setattr(customer, key, value)
+    if changes:
+        fm.audit("family.update", "customer", customer.id, fields=list(changes))
+    db.session.commit()
+    return jsonify(customer.to_dict())
+
+
+# ─────────────────────────── messages, audit, roles ──────────────────────
+
+@core_bp.route("/api/fm/messages", methods=["GET"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def messages():
+    rows = (NotificationLog.query
+            .filter((NotificationLog.firm_id == g.firm_id) | (NotificationLog.firm_id.is_(None)))
+            .order_by(NotificationLog.created_at.desc()).limit(300).all())
+    return jsonify([r.to_dict() for r in rows])
+
+
+@core_bp.route("/api/fm/audit", methods=["GET"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def audit_log():
+    q = AuditLog.query.filter((AuditLog.firm_id == g.firm_id) | (AuditLog.firm_id.is_(None)))
+    action = (request.args.get("action") or "").strip()
+    if action:
+        q = q.filter(AuditLog.action.like(f"{action}%"))
+    rows = q.order_by(AuditLog.created_at.desc()).limit(500).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+@core_bp.route("/api/fm/roles", methods=["GET"])
+@role_required(*fm.EVERYONE, firm_optional=True)
+def roles():
+    return jsonify({"labels": fm.ROLE_LABELS})

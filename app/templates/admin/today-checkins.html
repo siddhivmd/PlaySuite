@@ -1,0 +1,163 @@
+{% extends "admin/base.html" %}
+{% block title %}Today's Check-ins | Funkey Monkey{% endblock %}
+{% block description %}All kids checked into the play zone today.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Today's Check-ins</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <label class="adm-inline-label">Payment
+        <div class="adm-choice-group" id="filterPayment"></div>
+      </label>
+      <label class="adm-inline-label">Staff
+        <select class="adm-form-select" id="filterStaff">
+          <option value="">All Staff</option>
+        </select>
+      </label>
+      <label class="adm-inline-label adm-feature-gate" data-feature="new">Offline
+        <select class="adm-form-select" id="filterSync">
+          <option value="">All visits</option>
+          <option value="1">Offline / Flagged only</option>
+        </select>
+      </label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="todayCheckinsTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Parent</th>
+            <th>Mobile</th>
+            <th>Check&#8209;In Time</th>
+            <th>Play Time</th>
+            <th>Payment Method</th>
+            <th>Status</th>
+            <th>Return Gift</th>
+            <th>Checked In By</th>
+          </tr>
+        </thead>
+        <tbody id="todayCheckinsTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+function isToday(date) {
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+let latestTodayCheckins = [];
+let filteredTodayCheckins = [];
+
+async function renderTodayCheckinsTable() {
+  const tbody = document.getElementById('todayCheckinsTableBody');
+  if (!tbody) return;
+
+  const checkins = (await apiGet('/api/checkins?date=today')) || [];
+  latestTodayCheckins = checkins.filter((c) => isToday(parseUTCDate(c.checkInTime)));
+  populateStaffFilterOptions(document.getElementById('filterStaff'), latestTodayCheckins);
+  const paymentGroup = document.getElementById('filterPayment');
+  if (paymentGroup && !paymentGroup.children.length) {
+    renderChoiceButtons(paymentGroup, [
+      { value: '', label: 'All' },
+      { value: 'cash', label: 'Cash' },
+      { value: 'upi', label: 'UPI' },
+      { value: 'split', label: 'Cash + UPI' },
+    ], '', renderFilteredTodayCheckins);
+  }
+  renderFilteredTodayCheckins();
+}
+
+function renderFilteredTodayCheckins() {
+  const tbody = document.getElementById('todayCheckinsTableBody');
+
+  const paymentValue = choiceGroupValue(document.getElementById('filterPayment'));
+  const staffValue = document.getElementById('filterStaff').value;
+  const searchValue = document.getElementById('filterSearch').value;
+
+  let todays = applyPaymentAndStaffFilters(latestTodayCheckins, paymentValue, staffValue);
+  todays = applySearchFilter(todays, searchValue, ['childName', 'parentName', 'phone', 'billNumber']);
+  todays = applySyncFilter(todays, document.getElementById('filterSync'));
+  filteredTodayCheckins = todays;
+  tbody.innerHTML = '';
+
+  if (todays.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" class="adm-table-empty">No kids match this filter.</td></tr>';
+    return;
+  }
+
+  todays.forEach((item) => {
+    const statusLabel = checkinStatusPill(item.status);
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(item.childName)}${socksLineHtml(item)}${sessionNoteHtml(item.notes)}</td>
+      <td>${escapeHtml(formatParentName(item.parentName, item.phone))}</td>
+      <td>${phoneCellHtml(item)}</td>
+      <td class="adm-nowrap">${parseUTCDate(item.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td>${formatDuration(item.plannedDuration)}</td>
+      <td>${escapeHtml(paymentText(item))}${packageVisitPillHtml(item)}${syncBadgesHtml(item)}${syncNoteHtml(item)}</td>
+      <td>${statusLabel}</td>
+      <td>${escapeHtml(returnGiftLabel(item.returnGift, item.returnGiftName))}${item.extraGiftName ? `<div class="adm-text-secondary">+ ${escapeHtml(extraGiftText(item))}</div>` : ''}${autoCheckoutBadgeHtml(item)}</td>
+      <td>${escapeHtml(item.createdByName || '—')}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('filterSearch').addEventListener('input', renderFilteredTodayCheckins);
+document.getElementById('filterStaff').addEventListener('change', renderFilteredTodayCheckins);
+document.getElementById('filterSync').addEventListener('change', renderFilteredTodayCheckins);
+
+wireSearchSuggestions(
+  document.getElementById('filterSearch'),
+  document.getElementById('filterSearchSuggestions'),
+  (query) => {
+    const q = query.toLowerCase();
+    const names = new Set();
+    latestTodayCheckins.forEach((c) => {
+      if ((c.childName || '').toLowerCase().includes(q)) names.add(c.childName);
+      const pName = formatParentName(c.parentName, c.phone);
+      if (pName !== '—' && pName.toLowerCase().includes(q)) names.add(pName);
+      if ((c.phone || '').toLowerCase().includes(q)) names.add(c.phone);
+      if ((c.billNumber || '').toLowerCase().includes(q)) names.add(c.billNumber);
+    });
+    return Array.from(names);
+  },
+  renderFilteredTodayCheckins
+);
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const rows = filteredTodayCheckins.map((item) => [
+    item.childName,
+    formatParentName(item.parentName, item.phone, '-'),
+    formatPhoneCsv(item.phone),
+    formatTimeCsv(item.checkInTime),
+    formatDuration(item.plannedDuration),
+    item.paymentMethod ? paymentText(item) : '',
+    checkinStatusLabel(item.status),
+    returnGiftLabel(item.returnGift, item.returnGiftName, ''),
+    item.createdByName || '',
+  ]);
+  downloadCsv('today-checkins.csv', ['Kid Name', 'Parent', 'Mobile', 'Check-In Time', 'Play Time', 'Payment Method', 'Status', 'Return Gift', 'Checked In By'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  startPolling(renderTodayCheckinsTable, 15000);
+});
+</script>
+{% endblock %}

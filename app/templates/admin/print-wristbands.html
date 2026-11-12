@@ -1,0 +1,98 @@
+{% extends "admin/base.html" %}
+{% block title %}Wristbands | Funkey Monkey{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">
+<style>
+  /* One 25 × 254 mm direct-thermal band per page. */
+  @page { size: 254mm 25mm; margin: 0; }
+</style>
+{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main pr-page" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Wristbands <div class="fm-page-sub">Print preview · 25 mm × 254 mm thermal band</div></div>
+  </header>
+  <div class="adm-content">
+    <div class="pr-toolbar fm-panel">
+      <span class="adm-form-label" style="margin:0">Template</span><span id="tplChoice"></span>
+      <button type="button" class="adm-btn adm-btn-primary" id="btnPrint"><i class="bi bi-printer"></i> Print</button>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnSend"><i class="bi bi-send"></i> Send to wristband printer</button>
+      <span class="fm-sim-badge"><i class="bi bi-info-circle"></i> Printer link simulated in this demo</span>
+      <div class="fm-grow" style="flex:1 1 260px" id="reasonBox" hidden>
+        <label class="adm-form-label" for="reprintReason">Reprint reason (already printed)</label>
+        <input class="adm-form-control" id="reprintReason" maxlength="200" placeholder="e.g. Band torn, wrong size">
+      </div>
+      <div class="fm-error" id="printError" role="alert" style="flex-basis:100%"></div>
+    </div>
+    <div class="wb-list" id="bands"><div class="fm-empty">Loading…</div></div>
+    <p class="adm-text-secondary fm-no-print adm-mt" style="font-size:.85rem;max-width:80ch">
+      <i class="bi bi-printer"></i> Compatible printers: Zebra ZD510-HC / HC100, Honeywell PC42 with wristband cartridge, or any direct-thermal
+      printer that takes 1″ (25 mm) wristband media. Choose the wristband printer in the print dialog at “actual size”.
+      One-click silent printing (Zebra Browser Print / ZPL) is the next integration step.</p>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let data = null;
+let template = 'standard';
+function isManager() { return ['super_admin', 'manager'].includes(getAdminRole()); }
+
+renderChoiceButtons($('tplChoice'), [{ value: 'standard', label: 'Standard' }, { value: 'compact', label: 'Compact' }], template, (v) => { template = v; render(); });
+
+async function load() {
+  const q = params.get('order') ? `order=${encodeURIComponent(params.get('order'))}` : `ids=${encodeURIComponent(params.get('ids') || '')}`;
+  data = await apiGet(`/api/tickets/print-data?${q}`);
+  if (!data) return;
+  render();
+}
+function render() {
+  if (!data.tickets.length) { $('bands').innerHTML = '<div class="fm-empty">No tickets to print.</div>'; return; }
+  const printed = data.tickets.some((t) => t.wristband && t.wristband.printCount > 0);
+  $('reasonBox').hidden = !printed || isManager();
+  $('bands').innerHTML = data.tickets.map((t) => {
+    const band = t.wristband || {};
+    return `<div class="wb-band ${template === 'compact' ? 'is-compact' : ''}" style="--pass-color:${escapeHtml(t.color)}">
+      <div class="wb-tail">FUNKEY MONKEY · ADJUST &amp; SEAL</div>
+      <img class="wb-qr" src="${t.qrUrl}" alt="QR">
+      <div class="wb-info">
+        <div class="wb-name">${escapeHtml(t.childName)}</div>
+        <div class="wb-meta">${escapeHtml(t.ticketTypeName)} · valid till ${fmTime(t.validUntil)} ${fmDate(t.validUntil, { year: undefined })}</div>
+        <div class="wb-meta">Parent ${escapeHtml(t.maskedPhone)} · ${escapeHtml(data.branch)}</div>
+        <div class="wb-code">${escapeHtml(band.bandCode || '')}</div>
+      </div>
+      <img class="wb-qr" src="${t.qrUrl}" alt="">
+      <div class="wb-pass">${escapeHtml(fmMinutes(t.minutes)).toUpperCase()}<br><span style="font-weight:600;font-size:7pt">${escapeHtml(t.ticketNumber.slice(-5))}</span></div>
+    </div>
+    <div class="adm-text-secondary fm-no-print" style="font-size:.8rem;margin:-8px 0 6px">${escapeHtml(t.childName)} · band ${escapeHtml(band.bandCode || '—')} · printed ${band.printCount || 0}×${band.lastPrintedBy ? ` (last by ${escapeHtml(band.lastPrintedBy)}, ${fmDateTime(band.lastPrintedAt)})` : ''}</div>`;
+  }).join('');
+}
+
+async function recordPrints() {
+  $('printError').textContent = '';
+  const reason = $('reprintReason').value.trim();
+  for (const t of data.tickets) {
+    try {
+      const band = await fmSend(`/api/tickets/${t.id}/wristband/print`, 'POST', { template, reason });
+      t.wristband = band;
+    } catch (err) {
+      $('printError').textContent = err.message;
+      $('reasonBox').hidden = false;
+      $('reprintReason').focus();
+      return false;
+    }
+  }
+  render();
+  return true;
+}
+$('btnPrint').addEventListener('click', async () => { if (await recordPrints()) window.print(); });
+$('btnSend').addEventListener('click', async () => {
+  if (await recordPrints()) showToast(`${data.tickets.length} band${data.tickets.length > 1 ? 's' : ''} sent to the wristband printer (simulated)`);
+});
+
+document.addEventListener('admin-session-ready', load, { once: true });
+</script>
+{% endblock %}

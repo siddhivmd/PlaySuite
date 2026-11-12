@@ -1,0 +1,74 @@
+{% extends "admin/base.html" %}
+{% block title %}Frequently Visited Customers | Funkey Monkey{% endblock %}
+{% block description %}Customers ranked by total visits.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Frequently Visited Customers</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row" style="justify-content:flex-end;">
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="frequentTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Mobile Number</th>
+            <th>Total Visits</th>
+            <th>Last Visit</th>
+            <th>Total Spending</th>
+          </tr>
+        </thead>
+        <tbody id="frequentTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestFrequentRows = [];
+
+async function loadFrequentCustomers() {
+  const tbody = document.getElementById('frequentTableBody');
+  const rows = (await apiGet('/api/dashboard/frequent-customers')) || [];
+  latestFrequentRows = rows;
+  tbody.innerHTML = '';
+
+  if (rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">No visit history yet.</td></tr>';
+    return;
+  }
+
+  rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(r.childName || r.customerName || '—')}</td>
+      <td>${escapeHtml(r.phone)}</td>
+      <td>${escapeHtml(r.totalVisits)}</td>
+      <td>${r.lastVisit ? parseUTCDate(r.lastVisit).toLocaleDateString() : '—'}</td>
+      <td>₹${escapeHtml(r.totalSpending)}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const rows = latestFrequentRows.map((r) => [
+    r.childName || r.customerName || '-',
+    formatPhoneCsv(r.phone),
+    r.totalVisits,
+    r.lastVisit ? formatDateCsv(parseUTCDate(r.lastVisit).toLocaleDateString()) : '-',
+    r.totalSpending,
+  ]);
+  downloadCsv('frequent-customers.csv', ['Kid Name', 'Mobile Number', 'Total Visits', 'Last Visit', 'Total Spending'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', loadFrequentCustomers);
+document.addEventListener('admin-session-ready', loadFrequentCustomers);
+</script>
+{% endblock %}

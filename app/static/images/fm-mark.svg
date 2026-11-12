@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Funkey Monkey">
+  <circle cx="11" cy="30" r="9" fill="#8B5A2B"/>
+  <circle cx="11" cy="30" r="5" fill="#F2C48D"/>
+  <circle cx="53" cy="30" r="9" fill="#8B5A2B"/>
+  <circle cx="53" cy="30" r="5" fill="#F2C48D"/>
+  <circle cx="32" cy="32" r="24" fill="#8B5A2B"/>
+  <path d="M32 22c-9 0-16 4.5-16 13 0 9 7 15 16 15s16-6 16-15c0-8.5-7-13-16-13z" fill="#F2C48D"/>
+  <ellipse cx="24.5" cy="29" rx="3.2" ry="3.8" fill="#1F2937"/>
+  <ellipse cx="39.5" cy="29" rx="3.2" ry="3.8" fill="#1F2937"/>
+  <circle cx="25.6" cy="27.6" r="1.1" fill="#fff"/>
+  <circle cx="40.6" cy="27.6" r="1.1" fill="#fff"/>
+  <path d="M24 39c2.4 3.4 5 5 8 5s5.6-1.6 8-5" fill="none" stroke="#1F2937" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M27 12c2-5 8-7 12-4-3 0-5 2-6 5z" fill="#F5B301"/>
+</svg>

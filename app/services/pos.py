@@ -1,0 +1,760 @@
+"""Café & retail point of sale: catalogue, stock, orders, tabs, refunds.
+
+Money rule (shared with services.fm_common): an order records what is
+*owed*; only ``payments`` rows (source_type="pos_order") are revenue.
+* Pay now   → order status "paid" + one Payment row per method used.
+* Add to tab → order status "tab", no Payment row. The money is owed by the
+  family / play session until the tab is settled, which writes the Payment
+  rows then. A tab can therefore never be counted twice.
+* Refund    → Payment row with kind="refund"; revenue nets it out.
+
+All prices are GST-inclusive. Discounts are spread over the lines they apply
+to so each line's GST is computed on what was actually charged.
+"""
+from datetime import datetime
+
+from flask import g
+
+from ..extensions import db
+from ..fm_models import (
+    GateTicket, Payment, PartyBooking, PosOrder, PosOrderLine, Product, ProductCategory,
+    StockMovement, Wristband,
+)
+from ..models import CheckinSession, Child, Customer
+from . import fm_common as fm
+from .fm_common import FmError, money
+
+QR_PREFIX = "FMK1:"
+POS_METHODS = ("cash", "upi", "card")
+MANAGER_ROLES = ("super_admin", "manager")
+STOCK_REASONS = ("purchase", "adjustment")
+
+
+# ─────────────────────────────── catalogue ───────────────────────────────
+
+def categories(firm_id, include_inactive=True):
+    q = ProductCategory.query.filter_by(firm_id=firm_id)
+    if not include_inactive:
+        q = q.filter_by(active=True)
+    return q.order_by(ProductCategory.sort_order, ProductCategory.name).all()
+
+
+def products(firm_id, include_inactive=True):
+    q = Product.query.filter_by(firm_id=firm_id)
+    if not include_inactive:
+        q = q.filter_by(active=True)
+    return q.order_by(Product.name).all()
+
+
+def get_product(firm_id, product_id, lock=False):
+    q = Product.query.filter_by(firm_id=firm_id, id=product_id)
+    if lock:
+        q = q.with_for_update()
+    product = q.first()
+    if product is None:
+        raise FmError("Product not found", 404)
+    return product
+
+
+def _clean_text(value, label, limit, required=False):
+    value = (value or "").strip() if isinstance(value, str) or value is None else str(value).strip()
+    if required and not value:
+        raise FmError(f"Enter the {label}")
+    if len(value) > limit:
+        raise FmError(f"{label.capitalize()} must be {limit} characters or fewer")
+    if any(ch in value for ch in "<>"):
+        raise FmError(f"{label.capitalize()} cannot contain < or >")
+    return value
+
+
+def _number(value, label, minimum=0.0, maximum=10_000_000, integer=False):
+    if isinstance(value, bool) or value is None or value == "":
+        raise FmError(f"Enter the {label}")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise FmError(f"{label.capitalize()} must be a number")
+    if number != number or not minimum <= number <= maximum:
+        raise FmError(f"{label.capitalize()} must be between {minimum:g} and {maximum:g}")
+    if integer:
+        if int(number) != number:
+            raise FmError(f"{label.capitalize()} must be a whole number")
+        return int(number)
+    return round(number, 2)
+
+
+def save_category(firm_id, data, category=None):
+    category = category or ProductCategory(firm_id=firm_id)
+    if category.id is None or "name" in data:
+        name = _clean_text(data.get("name"), "category name", 60, required=True)
+        clash = ProductCategory.query.filter(
+            ProductCategory.firm_id == firm_id, db.func.lower(ProductCategory.name) == name.lower(),
+            ProductCategory.id != (category.id or 0)).first()
+        if clash:
+            raise FmError("A category with this name already exists", 409)
+        category.name = name
+    if category.id is None or "kind" in data:
+        kind = (data.get("kind") or "cafe").strip().lower()
+        if kind not in ("cafe", "retail"):
+            raise FmError("Kind must be café or retail")
+        category.kind = kind
+    if "emoji" in data:
+        category.emoji = _clean_text(data.get("emoji"), "icon", 8) or "🛒"
+    if "active" in data:
+        category.active = bool(data.get("active"))
+    if "sortOrder" in data:
+        category.sort_order = _number(data.get("sortOrder"), "sort order", 0, 9999, integer=True)
+    if category.id is None:
+        db.session.add(category)
+    db.session.flush()
+    return category
+
+
+def save_product(firm_id, data, product=None):
+    """Creates or edits a product from API data. Audits price changes."""
+    new = product is None
+    product = product or Product(firm_id=firm_id)
+    before = {"price": money(product.price), "gstRate": money(product.gst_rate)} if not new else None
+
+    if new or "name" in data:
+        product.name = _clean_text(data.get("name"), "product name", 80, required=True)
+    if new or "categoryId" in data:
+        cat = ProductCategory.query.filter_by(firm_id=firm_id, id=data.get("categoryId")).first()
+        if cat is None:
+            raise FmError("Choose a category")
+        product.category_id = cat.id
+    if new or "sku" in data:
+        sku = _clean_text(data.get("sku"), "SKU", 40, required=True).upper()
+        if Product.query.filter(Product.firm_id == firm_id, Product.sku == sku,
+                                Product.id != (product.id or 0)).first():
+            raise FmError("Another product already uses this SKU", 409)
+        product.sku = sku
+    if new or "barcode" in data:
+        barcode = _clean_text(data.get("barcode"), "barcode", 40) or None
+        if barcode and Product.query.filter(Product.firm_id == firm_id, Product.barcode == barcode,
+                                            Product.id != (product.id or 0)).first():
+            raise FmError("Another product already uses this barcode", 409)
+        product.barcode = barcode
+    if new or "price" in data:
+        product.price = _number(data.get("price"), "price", 0, 1_000_000)
+    if "costPrice" in data:
+        cost = data.get("costPrice")
+        product.cost_price = None if cost in (None, "") else _number(cost, "cost price", 0, 1_000_000)
+    if new or "gstRate" in data:
+        rate = _number(data.get("gstRate", 5), "GST rate", 0, 28)
+        if rate not in (0, 5, 12, 18, 28):
+            raise FmError("GST rate must be 0, 5, 12, 18 or 28%")
+        product.gst_rate = rate
+    if "emoji" in data:
+        product.emoji = _clean_text(data.get("emoji"), "icon", 8) or "🛒"
+    if "imageUrl" in data:
+        url = _clean_text(data.get("imageUrl"), "image URL", 255)
+        if url and not (url.startswith("/static/") or url.startswith("https://")):
+            raise FmError("Image URL must start with https:// or /static/")
+        product.image_url = url or None
+    if "trackStock" in data:
+        product.track_stock = bool(data.get("trackStock"))
+    if "lowStockLevel" in data:
+        product.low_stock_level = _number(data.get("lowStockLevel"), "low-stock level", 0, 100000, integer=True)
+    if "active" in data:
+        product.active = bool(data.get("active"))
+
+    if new:
+        opening = _number(data.get("stockQty", 0) or 0, "opening stock", 0, 1_000_000, integer=True)
+        product.stock_qty = 0
+        db.session.add(product)
+        db.session.flush()
+        if opening:
+            _move(product, opening, "purchase", note="Opening stock")
+        fm.audit("product.create", "product", product.id, name=product.name, price=money(product.price))
+    else:
+        db.session.flush()
+        after = {"price": money(product.price), "gstRate": money(product.gst_rate)}
+        if after != before:
+            fm.audit("product.price_change", "product", product.id, name=product.name, before=before, after=after)
+        else:
+            fm.audit("product.update", "product", product.id, name=product.name)
+    return product
+
+
+def _move(product, delta, reason, reference="", note="", unit_cost=None):
+    product.stock_qty = (product.stock_qty or 0) + delta
+    row = StockMovement(
+        firm_id=product.firm_id, product_id=product.id, delta=delta, reason=reason,
+        reference=reference[:60], note=(note or "")[:200], stock_after=product.stock_qty,
+        unit_cost=unit_cost, by_name=fm.actor_name(),
+    )
+    db.session.add(row)
+    return row
+
+
+def stock_entry(firm_id, data):
+    """A purchase entry (stock in) or an adjustment (+/-, with a reason)."""
+    product = get_product(firm_id, data.get("productId"), lock=True)
+    if not product.track_stock:
+        raise FmError("Stock is not tracked for this product")
+    kind = (data.get("type") or "purchase").strip().lower()
+    if kind not in STOCK_REASONS:
+        raise FmError("Type must be purchase or adjustment")
+    note = _clean_text(data.get("note"), "note", 200)
+    if kind == "purchase":
+        qty = _number(data.get("quantity"), "quantity", 1, 1_000_000, integer=True)
+        cost = data.get("unitCost")
+        unit_cost = None if cost in (None, "") else _number(cost, "unit cost", 0, 1_000_000)
+        if unit_cost is not None:
+            product.cost_price = unit_cost
+        reference = _clean_text(data.get("reference"), "supplier bill number", 60)
+        row = _move(product, qty, "purchase", reference=reference, note=note, unit_cost=unit_cost)
+    else:
+        qty = _number(data.get("quantity"), "quantity", -1_000_000, 1_000_000, integer=True)
+        if qty == 0:
+            raise FmError("Adjustment cannot be zero")
+        if not note:
+            raise FmError("Enter a reason for the adjustment (e.g. damaged, count correction)")
+        if product.stock_qty + qty < 0:
+            raise FmError(f"Only {product.stock_qty} in stock — cannot remove {-qty}")
+        row = _move(product, qty, "adjustment", note=note)
+    fm.audit(f"stock.{kind}", "product", product.id, name=product.name, quantity=qty,
+             stockAfter=product.stock_qty, note=note)
+    return row
+
+
+def lookup_product(firm_id, code):
+    code = (code or "").strip()
+    if not code:
+        return None
+    return (Product.query.filter_by(firm_id=firm_id, barcode=code).first()
+            or Product.query.filter(Product.firm_id == firm_id, Product.sku == code.upper()).first())
+
+
+def inventory_report(firm_id):
+    rows, totals = [], {"units": 0, "costValue": 0.0, "sellValue": 0.0, "lowStock": 0, "outOfStock": 0}
+    cats = {c.id: c for c in categories(firm_id)}
+    for p in products(firm_id):
+        cat = cats.get(p.category_id)
+        cost_value = round((p.stock_qty or 0) * money(p.cost_price), 2) if p.track_stock else 0.0
+        sell_value = round((p.stock_qty or 0) * money(p.price), 2) if p.track_stock else 0.0
+        rows.append({
+            **p.to_dict(), "categoryName": cat.name if cat else "", "kind": cat.kind if cat else "",
+            "costValue": cost_value, "sellValue": sell_value,
+        })
+        if p.track_stock and p.active:
+            totals["units"] += max(p.stock_qty or 0, 0)
+            totals["costValue"] += cost_value
+            totals["sellValue"] += sell_value
+            if p.stock_qty <= 0:
+                totals["outOfStock"] += 1
+            elif p.stock_qty <= p.low_stock_level:
+                totals["lowStock"] += 1
+    totals["costValue"] = round(totals["costValue"], 2)
+    totals["sellValue"] = round(totals["sellValue"], 2)
+    return {"rows": rows, "totals": totals}
+
+
+# ─────────────────────────────── linking ─────────────────────────────────
+
+def _ticket_by_code(firm_id, code):
+    raw = code.strip()
+    token = raw[len(QR_PREFIX):] if raw.upper().startswith(QR_PREFIX) else raw
+    ticket = GateTicket.query.filter_by(firm_id=firm_id, token=token).first()
+    if ticket:
+        return ticket
+    ticket = GateTicket.query.filter(GateTicket.firm_id == firm_id,
+                                     db.func.upper(GateTicket.ticket_number) == raw.upper()).first()
+    if ticket:
+        return ticket
+    band = Wristband.query.filter(Wristband.firm_id == firm_id,
+                                  db.func.upper(Wristband.band_code) == raw.upper()).first()
+    if band:
+        return GateTicket.query.filter_by(firm_id=firm_id, id=band.ticket_id).first()
+    return None
+
+
+def resolve_code(firm_id, code):
+    """What a scanned/typed code at the POS is: a product, a kid's ticket or
+    wristband, a party booking, or a family's mobile number."""
+    code = (code or "").strip()
+    if not code:
+        raise FmError("Nothing scanned")
+    product = lookup_product(firm_id, code)
+    if product:
+        return {"type": "product", "product": product.to_dict()}
+    ticket = _ticket_by_code(firm_id, code)
+    if ticket:
+        return {"type": "ticket", "ticketId": ticket.id, "customerId": ticket.customer_id,
+                "checkinId": ticket.checkin_id, "context": link_context(firm_id, ticket.customer_id)}
+    booking = PartyBooking.query.filter(PartyBooking.firm_id == firm_id,
+                                        db.func.upper(PartyBooking.booking_number) == code.upper()).first()
+    if booking:
+        return {"type": "party", "partyBookingId": booking.id, "customerId": booking.customer_id,
+                "context": link_context(firm_id, booking.customer_id) if booking.customer_id else None,
+                "booking": booking.to_dict()}
+    digits = "".join(ch for ch in code if ch.isdigit())
+    if len(digits) == 10:
+        customer = Customer.query.filter((Customer.phone == digits) | (Customer.alt_phone == digits)).first()
+        if customer:
+            return {"type": "customer", "customerId": customer.id, "context": link_context(firm_id, customer.id)}
+    raise FmError("No product, ticket, booking or family matches this code", 404)
+
+
+def search_customers(query, limit=8):
+    query = (query or "").strip()
+    if len(query) < 3:
+        return []
+    digits = "".join(ch for ch in query if ch.isdigit())
+    q = Customer.query
+    if digits and len(digits) >= 3 and len(digits) == len(query.replace(" ", "")):
+        q = q.filter((Customer.phone.like(f"%{digits}%")) | (Customer.alt_phone.like(f"%{digits}%")))
+    else:
+        q = q.filter(Customer.name.ilike(f"%{query}%"))
+    return [c.to_dict() for c in q.order_by(Customer.id.desc()).limit(limit).all()]
+
+
+def link_context(firm_id, customer_id):
+    """The family, the kids playing right now, today's/upcoming parties and
+    the open tab — everything the POS shows when a family is linked."""
+    customer = db.session.get(Customer, customer_id) if customer_id else None
+    if customer is None:
+        raise FmError("Family not found", 404)
+    sessions = (CheckinSession.query
+                .filter_by(firm_id=firm_id, customer_id=customer.id, status="checked_in")
+                .order_by(CheckinSession.check_in_time.desc()).all())
+    tickets = {t.checkin_id: t for t in GateTicket.query.filter(
+        GateTicket.firm_id == firm_id,
+        GateTicket.checkin_id.in_([s.id for s in sessions] or [0])).all()}
+    active = []
+    for s in sessions:
+        t = tickets.get(s.id)
+        active.append({
+            "checkinId": s.id, "childName": s.child_name, "billNumber": s.bill_number,
+            "checkInTime": s.check_in_time.isoformat() + "Z" if s.check_in_time else None,
+            "plannedDuration": s.planned_duration,
+            "ticketId": t.id if t else None, "ticketNumber": t.ticket_number if t else None,
+            "ticketStatus": t.status if t else None,
+        })
+    today = fm.ist_today()
+    parties = (PartyBooking.query
+               .filter(PartyBooking.firm_id == firm_id, PartyBooking.customer_id == customer.id,
+                       PartyBooking.party_date >= today,
+                       PartyBooking.status.in_(("partially_paid", "confirmed", "completed", "pending")))
+               .order_by(PartyBooking.party_date).limit(5).all())
+    kids = Child.query.filter_by(parent_id=customer.id).order_by(Child.name).all()
+    return {
+        "customer": customer.to_dict(),
+        "kids": [k.name for k in kids],
+        "activeSessions": active,
+        "parties": [{"id": p.id, "bookingNumber": p.booking_number, "partyDate": p.party_date.isoformat(),
+                     "startTime": p.start_time, "birthdayChild": p.birthday_child, "status": p.status,
+                     "roomName": p.room_name, "isToday": p.party_date == today} for p in parties],
+        "tab": open_tab_summary(customer_id=customer.id, firm_id=firm_id),
+    }
+
+
+def open_tab_summary(customer_id=None, checkin_id=None, gate_ticket_id=None, firm_id=None):
+    """Unpaid ("tab") POS orders for a family, a play session or a ticket.
+    Returns ``{"count", "total", "orders"}``. Any one key is enough; with
+    several, an order matching any of them counts once."""
+    conds = []
+    if customer_id:
+        conds.append(PosOrder.customer_id == customer_id)
+    if checkin_id:
+        conds.append(PosOrder.checkin_id == checkin_id)
+    if gate_ticket_id:
+        conds.append(PosOrder.gate_ticket_id == gate_ticket_id)
+    if not conds:
+        return {"count": 0, "total": 0.0, "orders": []}
+    q = PosOrder.query.filter(PosOrder.status == "tab", db.or_(*conds))
+    if firm_id is not None:
+        q = q.filter(PosOrder.firm_id == firm_id)
+    orders = q.order_by(PosOrder.created_at).all()
+    return {
+        "count": len(orders),
+        "total": round(sum(money(o.total) for o in orders), 2),
+        "orders": [{"id": o.id, "orderNumber": o.order_number, "total": money(o.total),
+                    "createdAt": o.created_at.isoformat() + "Z", "channel": o.channel,
+                    "items": ", ".join(f"{l.quantity}× {l.name}" for l in o.lines)} for o in orders],
+    }
+
+
+# ──────────────────────────────── orders ─────────────────────────────────
+
+def _is_manager():
+    admin = getattr(g, "current_admin", None)
+    return bool(admin and admin.role in MANAGER_ROLES)
+
+
+def _discount_value(raw, base, label):
+    """{type: 'percent'|'amount', value} → rupees off ``base``."""
+    if not raw:
+        return 0.0
+    kind = (raw.get("type") or "amount").lower()
+    value = _number(raw.get("value", 0) or 0, f"{label} discount", 0, 1_000_000)
+    if kind == "percent":
+        if value > 100:
+            raise FmError("A discount cannot be more than 100%")
+        return round(base * value / 100, 2)
+    if value > base:
+        raise FmError(f"The {label} discount is more than the amount")
+    return round(value, 2)
+
+
+def price_cart(firm_id, items, discount=None):
+    """Prices a cart server-side. ``items`` = [{productId, quantity,
+    discount?}], ``discount`` = order discount. Returns a dict with priced
+    lines (product objects attached), totals and the GST breakdown. Never
+    trusts a price the browser sends."""
+    if not isinstance(items, list) or not items:
+        raise FmError("The cart is empty")
+    if len(items) > 100:
+        raise FmError("Too many lines in one bill")
+    lines, gross_total, line_disc_total = [], 0.0, 0.0
+    for item in items:
+        product = get_product(firm_id, (item or {}).get("productId"))
+        if not product.active:
+            raise FmError(f"{product.name} is not on sale")
+        qty = _number((item or {}).get("quantity"), "quantity", 1, 999, integer=True)
+        gross = round(money(product.price) * qty, 2)
+        disc = _discount_value((item or {}).get("discount"), gross, "line")
+        cat = db.session.get(ProductCategory, product.category_id)
+        lines.append({"product": product, "kind": cat.kind if cat else "cafe", "quantity": qty,
+                      "gross": gross, "discount": disc, "net": round(gross - disc, 2)})
+        gross_total += gross
+        line_disc_total += disc
+    net_before_order = round(gross_total - line_disc_total, 2)
+    order_disc = _discount_value(discount, net_before_order, "bill")
+    # Spread the bill discount over the lines in proportion to their value,
+    # the last line taking the rounding remainder.
+    left = order_disc
+    for i, line in enumerate(lines):
+        if i == len(lines) - 1:
+            share = left
+        else:
+            share = round(order_disc * line["net"] / net_before_order, 2) if net_before_order else 0.0
+            left = round(left - share, 2)
+        line["net"] = round(line["net"] - share, 2)
+        line["tax"] = fm.split_gst(line["net"], line["product"].gst_rate)
+    discount_total = round(line_disc_total + order_disc, 2)
+    total = round(gross_total - discount_total, 2)
+    breakdown = fm.gst_breakdown([(l["net"], l["product"].gst_rate) for l in lines])
+    return {
+        "lines": lines, "subtotal": round(gross_total, 2), "discount": discount_total,
+        "discountPercent": round(discount_total * 100 / gross_total, 2) if gross_total else 0.0,
+        "tax": breakdown["tax"], "total": total, "gst": breakdown,
+    }
+
+
+def quote(firm_id, items, discount=None):
+    priced = price_cart(firm_id, items, discount)
+    return {
+        "lines": [{"productId": l["product"].id, "name": l["product"].name, "quantity": l["quantity"],
+                   "gross": l["gross"], "net": l["net"], "tax": l["tax"]} for l in priced["lines"]],
+        "subtotal": priced["subtotal"], "discount": priced["discount"],
+        "discountPercent": priced["discountPercent"], "tax": priced["tax"], "total": priced["total"],
+        "gst": priced["gst"],
+    }
+
+
+def _check_discount_cap(priced, firm_id):
+    if priced["discount"] <= 0 or _is_manager():
+        return
+    limit = fm.get_settings(firm_id).staff_discount_limit_percent
+    if priced["discountPercent"] > limit + 0.001:
+        raise FmError(f"Discounts above {limit}% need a manager", 403)
+
+
+def _read_payments(raw, total):
+    """[{method, amount}] → validated list whose amounts sum to ``total``."""
+    if not isinstance(raw, list) or not raw:
+        raise FmError("Choose how the bill was paid")
+    parts, paid = [], 0.0
+    for part in raw:
+        method = ((part or {}).get("method") or "").strip().lower()
+        if method not in POS_METHODS:
+            raise FmError("Payment method must be cash, UPI or card")
+        amount = _number((part or {}).get("amount"), "payment amount", 0.01, 10_000_000)
+        parts.append((method, amount))
+        paid += amount
+    if abs(round(paid, 2) - round(total, 2)) > 0.009:
+        raise FmError(f"Payments add up to {fm.rupees(paid)} but the bill is {fm.rupees(total)}")
+    return parts
+
+
+def _resolve_links(firm_id, data):
+    """Validated customer / session / ticket / booking links (firm-scoped)."""
+    customer_id = data.get("customerId")
+    checkin_id = data.get("checkinId")
+    ticket_id = data.get("gateTicketId")
+    booking_id = data.get("partyBookingId")
+    checkin = ticket = booking = customer = None
+    if ticket_id:
+        ticket = GateTicket.query.filter_by(firm_id=firm_id, id=ticket_id).first()
+        if ticket is None:
+            raise FmError("Ticket not found", 404)
+        checkin_id = checkin_id or ticket.checkin_id
+        customer_id = customer_id or ticket.customer_id
+    if checkin_id:
+        checkin = CheckinSession.query.filter_by(firm_id=firm_id, id=checkin_id).first()
+        if checkin is None:
+            raise FmError("Play session not found", 404)
+        if customer_id and checkin.customer_id != customer_id:
+            raise FmError("That play session belongs to another family")
+        customer_id = checkin.customer_id
+        if ticket is None:
+            ticket = GateTicket.query.filter_by(firm_id=firm_id, checkin_id=checkin.id).first()
+    if booking_id:
+        booking = PartyBooking.query.filter_by(firm_id=firm_id, id=booking_id).first()
+        if booking is None:
+            raise FmError("Party booking not found", 404)
+        if customer_id and booking.customer_id and booking.customer_id != customer_id:
+            raise FmError("That party booking belongs to another family")
+        customer_id = customer_id or booking.customer_id
+    if customer_id:
+        customer = db.session.get(Customer, customer_id)
+        if customer is None:
+            raise FmError("Family not found", 404)
+    return customer, checkin, ticket, booking
+
+
+def create_order(firm, data):
+    """Rings up a sale. ``data``: items, discount?, discountReason?, mode
+    ("pay"|"tab"), payments [{method, amount}] (pay mode), links
+    (customerId / checkinId / gateTicketId / partyBookingId), notes."""
+    priced = price_cart(firm.id, data.get("items"), data.get("discount"))
+    _check_discount_cap(priced, firm.id)
+    reason = _clean_text(data.get("discountReason"), "discount reason", 120)
+    if priced["discount"] > 0 and not reason:
+        raise FmError("Enter a reason for the discount")
+    notes = _clean_text(data.get("notes"), "note", 300)
+    customer, checkin, ticket, booking = _resolve_links(firm.id, data)
+
+    mode = (data.get("mode") or "pay").strip().lower()
+    if mode not in ("pay", "tab"):
+        raise FmError("Mode must be pay or tab")
+    if mode == "tab":
+        if not fm.get_settings(firm.id).pos_allow_tab:
+            raise FmError("Tabs are switched off for this branch")
+        if customer is None:
+            raise FmError("Link a family or a playing kid before adding to a tab")
+        payments = []
+    else:
+        payments = _read_payments(data.get("payments"), priced["total"])
+
+    # Stock: lock each tracked product, check, deduct.
+    needed = {}
+    for line in priced["lines"]:
+        if line["product"].track_stock:
+            needed[line["product"].id] = needed.get(line["product"].id, 0) + line["quantity"]
+    locked = {pid: get_product(firm.id, pid, lock=True) for pid in sorted(needed)}
+    for pid, qty in needed.items():
+        product = locked[pid]
+        if product.stock_qty < qty:
+            left = max(product.stock_qty, 0)
+            raise FmError(f"Only {left} × {product.name} left in stock", 409)
+
+    kinds = {line["kind"] for line in priced["lines"]}
+    order = PosOrder(
+        firm_id=firm.id,
+        order_number=fm.next_number(PosOrder, PosOrder.order_number, "INV", firm),
+        channel=kinds.pop() if len(kinds) == 1 else "mixed",
+        status="tab" if mode == "tab" else "paid",
+        customer_id=customer.id if customer else None,
+        checkin_id=checkin.id if checkin else None,
+        gate_ticket_id=ticket.id if ticket else None,
+        party_booking_id=booking.id if booking else None,
+        customer_name=(customer.name or "") if customer else "",
+        phone=customer.phone if customer else "",
+        subtotal=priced["subtotal"], discount_amount=priced["discount"], tax_amount=priced["tax"],
+        total=priced["total"], notes=notes, created_by_name=fm.actor_name(),
+        paid_at=datetime.utcnow() if mode == "pay" else None,
+    )
+    for line in priced["lines"]:
+        p = line["product"]
+        order.lines.append(PosOrderLine(
+            product_id=p.id, name=p.name, kind=line["kind"], unit_price=money(p.price),
+            quantity=line["quantity"], gst_rate=money(p.gst_rate), line_total=line["net"], tax_amount=line["tax"],
+        ))
+    db.session.add(order)
+    db.session.flush()
+    for pid, qty in needed.items():
+        _move(locked[pid], -qty, "sale", reference=order.order_number)
+    for method, amount in payments:
+        fm.record_payment(firm, source_type="pos_order", source_id=order.id,
+                          customer_id=order.customer_id, method=method, amount=amount,
+                          reference=order.order_number)
+    if priced["discount"] > 0:
+        fm.audit("pos.discount", "pos_order", order.id, orderNumber=order.order_number,
+                 amount=priced["discount"], percent=priced["discountPercent"], reason=reason)
+    if mode == "tab":
+        fm.audit("pos.tab_open", "pos_order", order.id, orderNumber=order.order_number,
+                 total=money(order.total), customerId=order.customer_id)
+    return order
+
+
+def settle_tab(firm, data):
+    """Pays a set of tab orders together. ``data``: orderIds (or customerId /
+    checkinId to take all of them), payments [{method, amount}] summing to
+    their total. Writes Payment rows per order, so each order's money is
+    traceable."""
+    order_ids = data.get("orderIds")
+    if order_ids:
+        orders = (PosOrder.query.filter(PosOrder.firm_id == firm.id, PosOrder.id.in_(order_ids))
+                  .with_for_update().order_by(PosOrder.created_at).all())
+        if len(orders) != len(set(order_ids)):
+            raise FmError("Some of these orders were not found", 404)
+    else:
+        summary = open_tab_summary(customer_id=data.get("customerId"), checkin_id=data.get("checkinId"),
+                                   firm_id=firm.id)
+        orders = (PosOrder.query.filter(PosOrder.id.in_([o["id"] for o in summary["orders"]] or [0]))
+                  .with_for_update().order_by(PosOrder.created_at).all())
+    if not orders:
+        raise FmError("There is nothing on this tab")
+    for o in orders:
+        if o.status != "tab":
+            raise FmError(f"{o.order_number} is not an open tab (it is {o.status})", 409)
+    total = round(sum(money(o.total) for o in orders), 2)
+    parts = _read_payments(data.get("payments"), total)
+
+    # Allocate the payments across the orders in sequence.
+    queue = [[m, a] for m, a in parts]
+    now = datetime.utcnow()
+    for o in orders:
+        due = money(o.total)
+        while due > 0.0049 and queue:
+            method, available = queue[0]
+            take = round(min(due, available), 2)
+            fm.record_payment(firm, source_type="pos_order", source_id=o.id, customer_id=o.customer_id,
+                              method=method, amount=take, reference=o.order_number, note="Tab settled")
+            due = round(due - take, 2)
+            queue[0][1] = round(available - take, 2)
+            if queue[0][1] <= 0.0049:
+                queue.pop(0)
+        o.status = "paid"
+        o.paid_at = now
+    fm.audit("pos.tab_settle", "pos_order", orders[0].id, orders=[o.order_number for o in orders], total=total)
+    return orders
+
+
+def get_order(firm_id, order_id, lock=False):
+    q = PosOrder.query.filter_by(firm_id=firm_id, id=order_id)
+    if lock:
+        q = q.with_for_update()
+    order = q.first()
+    if order is None:
+        raise FmError("Order not found", 404)
+    return order
+
+
+def void_order(firm, order, reason):
+    if order.status != "tab":
+        raise FmError("Only an unpaid tab order can be voided — refund a paid order instead", 409)
+    reason = _clean_text(reason, "reason", 200, required=True)
+    for line in order.lines:
+        if line.product_id:
+            product = Product.query.filter_by(id=line.product_id).with_for_update().first()
+            if product and product.track_stock:
+                _move(product, line.quantity, "void", reference=order.order_number, note=reason)
+    order.status = "void"
+    fm.audit("pos.void", "pos_order", order.id, orderNumber=order.order_number, total=money(order.total),
+             reason=reason)
+    return order
+
+
+def refund_order(firm, order, data):
+    """Full or partial refund of a paid order. ``data``: lines
+    [{lineId, quantity}] to refund by item (restocks them when restock is
+    true), or amount for a goodwill refund without items; method; reason."""
+    if order.status not in ("paid", "partially_refunded"):
+        raise FmError("Only a paid order can be refunded", 409)
+    reason = _clean_text(data.get("reason"), "reason", 200, required=True)
+    method = (data.get("method") or "").strip().lower()
+    if method not in POS_METHODS:
+        raise FmError("Refund method must be cash, UPI or card")
+    restock = bool(data.get("restock", True))
+    refundable = round(money(order.total) - money(order.amount_refunded), 2)
+    lines_by_id = {line.id: line for line in order.lines}
+    amount, restocks = 0.0, []
+    if data.get("lines"):
+        for item in data["lines"]:
+            line = lines_by_id.get((item or {}).get("lineId"))
+            if line is None:
+                raise FmError("That item is not on this order")
+            qty = _number((item or {}).get("quantity"), "quantity", 1, line.quantity, integer=True)
+            amount += money(line.line_total) * qty / line.quantity
+            restocks.append((line, qty))
+        amount = round(amount, 2)
+    elif data.get("full"):
+        amount = refundable
+        restocks = [(line, line.quantity) for line in order.lines]
+    else:
+        amount = _number(data.get("amount"), "refund amount", 0.01, 10_000_000)
+    amount = min(amount, refundable)
+    if amount <= 0:
+        raise FmError("This order has already been fully refunded", 409)
+    fm.record_payment(firm, source_type="pos_order", source_id=order.id, customer_id=order.customer_id,
+                      method=method, amount=amount, kind="refund", reference=order.order_number, note=reason)
+    if restock:
+        for line, qty in restocks:
+            product = Product.query.filter_by(id=line.product_id).with_for_update().first() if line.product_id else None
+            if product and product.track_stock:
+                _move(product, qty, "refund", reference=order.order_number, note=reason)
+    order.amount_refunded = round(money(order.amount_refunded) + amount, 2)
+    order.status = "refunded" if order.amount_refunded >= money(order.total) - 0.009 else "partially_refunded"
+    fm.audit("pos.refund", "pos_order", order.id, orderNumber=order.order_number, amount=amount,
+             method=method, restock=restock, reason=reason)
+    return amount
+
+
+def order_payments(order):
+    return (Payment.query.filter_by(source_type="pos_order", source_id=order.id)
+            .order_by(Payment.created_at).all())
+
+
+def order_detail(order):
+    data = order.to_dict()
+    data["payments"] = [p.to_dict() for p in order_payments(order)]
+    data["gst"] = fm.gst_breakdown([(l.line_total, l.gst_rate) for l in order.lines])
+    if order.gate_ticket_id:
+        t = db.session.get(GateTicket, order.gate_ticket_id)
+        data["childName"] = t.child_name if t else None
+    elif order.checkin_id:
+        c = db.session.get(CheckinSession, order.checkin_id)
+        data["childName"] = c.child_name if c else None
+    else:
+        data["childName"] = None
+    if order.party_booking_id:
+        b = db.session.get(PartyBooking, order.party_booking_id)
+        data["partyBookingNumber"] = b.booking_number if b else None
+    return data
+
+
+def orders_for_day(firm_id, day=None, status=None, limit=200):
+    start, end = fm.ist_day_bounds(day)
+    q = PosOrder.query.filter(PosOrder.firm_id == firm_id, PosOrder.created_at >= start,
+                              PosOrder.created_at < end)
+    if status:
+        q = q.filter(PosOrder.status == status)
+    return q.order_by(PosOrder.created_at.desc()).limit(limit).all()
+
+
+def day_summary(firm_id, day=None):
+    """Today's POS takings by method (net of refunds) and by channel."""
+    start, end = fm.ist_day_bounds(day)
+    pays = Payment.query.filter(Payment.firm_id == firm_id, Payment.source_type == "pos_order",
+                                Payment.status == "success", Payment.created_at >= start,
+                                Payment.created_at < end).all()
+    by_method = {m: 0.0 for m in POS_METHODS}
+    for p in pays:
+        sign = 1 if p.kind == "payment" else -1
+        by_method[p.method] = round(by_method.get(p.method, 0.0) + sign * money(p.amount), 2)
+    orders = orders_for_day(firm_id, day, limit=10000)
+    sold = [o for o in orders if o.status != "void"]
+    channel = {"cafe": 0.0, "retail": 0.0}
+    for o in sold:
+        for line in o.lines:
+            channel[line.kind] = round(channel.get(line.kind, 0.0) + money(line.line_total), 2)
+    return {
+        "collected": round(sum(by_method.values()), 2), "byMethod": by_method,
+        "orders": len(sold), "cafeSales": channel.get("cafe", 0.0), "retailSales": channel.get("retail", 0.0),
+        "openTabs": sum(1 for o in sold if o.status == "tab"),
+        "openTabTotal": round(sum(money(o.total) for o in sold if o.status == "tab"), 2),
+    }

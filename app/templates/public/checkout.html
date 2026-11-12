@@ -1,0 +1,150 @@
+{% extends "public/base.html" %}
+{% block title %}Secure checkout | Funkey Monkey{% endblock %}
+{% block test_banner %}<div class="fm-test-banner">TEST MODE · SIMULATED PAYMENT GATEWAY · NO REAL MONEY IS CHARGED</div>{% endblock %}
+{% block header %}
+<header class="fm-header">
+  <div class="fm-container fm-header-inner">
+    <span class="fm-brand"><img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt=""><span class="fm-brand-name">Funkey <span>Monkey</span></span></span>
+    <span class="fm-badge fm-badge-brand" style="margin-left:auto">🔒 Secure checkout</span>
+  </div>
+</header>
+{% endblock %}
+{% block head_extra %}
+<style>
+  .co-wrap { max-width: 460px; margin: 24px auto 40px; padding: 0 var(--fm-gutter); }
+  .co-amount { font-size: 2.4rem; font-weight: 800; letter-spacing: -.03em; }
+  .co-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 16px 0; }
+  .co-method { border: 2px solid var(--fm-line); border-radius: 12px; padding: 12px 6px; text-align: center; font-weight: 700; cursor: pointer; background: #fff; font: inherit; }
+  .co-method span { display: block; font-size: 1.4rem; }
+  .co-method.is-selected { border-color: var(--fm-brand); background: var(--fm-brand-soft); }
+  .co-panel { background: var(--fm-sunk); border-radius: 12px; padding: 14px; margin-bottom: 16px; font-size: .95rem; }
+  .co-result { text-align: center; padding: 12px 0; }
+  .co-result .co-icon { font-size: 3rem; }
+  .co-meta { font-size: .82rem; color: var(--fm-muted); word-break: break-all; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="co-wrap">
+  <div class="fm-sheet" id="coSheet">
+    <div class="fm-empty" id="coLoading"><span class="fm-spinner fm-spinner-dark"></span><p>Loading payment…</p></div>
+
+    <div id="coForm" class="fm-hidden">
+      <div class="fm-muted fm-small">Paying Funkey Monkey</div>
+      <div class="co-amount" id="coAmount"></div>
+      <div id="coDesc" style="font-weight:600"></div>
+      <div class="co-meta" id="coRef"></div>
+
+      <div class="co-methods" role="radiogroup" aria-label="Payment method">
+        <button type="button" class="co-method is-selected" data-method="upi" role="radio" aria-checked="true"><span>📱</span>UPI</button>
+        <button type="button" class="co-method" data-method="card" role="radio" aria-checked="false"><span>💳</span>Card</button>
+        <button type="button" class="co-method" data-method="netbanking" role="radio" aria-checked="false"><span>🏦</span>Netbanking</button>
+      </div>
+      <div class="co-panel" id="coPanel"></div>
+
+      <button class="fm-btn fm-btn-primary fm-btn-lg fm-btn-block" id="coPay" type="button">Pay now</button>
+      <button class="fm-btn fm-btn-ghost fm-btn-block" id="coFail" type="button" style="margin-top:8px">Simulate a failed payment</button>
+      <div class="fm-error fm-center" id="coError" role="alert" style="margin-top:8px"></div>
+      <p class="fm-small fm-muted fm-center" style="margin:8px 0 0">This is a simulated gateway for the demo. The flow (server order → payment → signature verification → confirmation) matches the real gateway.</p>
+    </div>
+
+    <div id="coDone" class="fm-hidden co-result"></div>
+  </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const ref = {{ order_ref|tojson }};
+  const $ = (id) => document.getElementById(id);
+  let method = 'upi';
+  let order = null;
+  const panels = {
+    upi: '<strong>UPI ID</strong><div class="fm-muted">success@demo (test)</div>',
+    card: '<strong>Card</strong><div class="fm-muted">4111 1111 1111 1111 · 12/30 · CVV 123 (test)</div>',
+    netbanking: '<strong>Bank</strong><div class="fm-muted">Demo Bank (test)</div>',
+  };
+  const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+  function setMethod(m) {
+    method = m;
+    document.querySelectorAll('.co-method').forEach((b) => {
+      const on = b.dataset.method === m;
+      b.classList.toggle('is-selected', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    $('coPanel').innerHTML = panels[m];
+  }
+  document.querySelectorAll('.co-method').forEach((b) => b.addEventListener('click', () => setMethod(b.dataset.method)));
+
+  function showDone(ok, title, text, returnUrl) {
+    $('coForm').classList.add('fm-hidden');
+    const done = $('coDone');
+    done.classList.remove('fm-hidden');
+    done.innerHTML = `<div class="co-icon">${ok ? '✅' : '⚠️'}</div><h2>${title}</h2><p class="fm-muted">${text}</p>` +
+      (returnUrl ? `<a class="fm-btn fm-btn-primary fm-btn-block" href="${returnUrl}">Continue</a>` : '');
+  }
+
+  async function load() {
+    try {
+      const res = await fetch(`/api/payments/orders/${encodeURIComponent(ref)}`);
+      order = await res.json();
+      if (!res.ok) throw new Error(order.error || 'Payment not found');
+    } catch (e) {
+      $('coLoading').innerHTML = `<p class="fm-error">${e.message}</p>`;
+      return;
+    }
+    $('coLoading').classList.add('fm-hidden');
+    if (order.status === 'paid') {
+      showDone(true, 'Already paid', 'This payment has already been completed.', order.returnUrl);
+      return;
+    }
+    if (order.status === 'expired') {
+      showDone(false, 'Link expired', 'This payment link has expired. Please start again.', order.returnUrl);
+      return;
+    }
+    $('coForm').classList.remove('fm-hidden');
+    $('coAmount').textContent = inr(order.amount);
+    $('coDesc').textContent = order.description || '';
+    $('coRef').textContent = `Order ${order.orderRef}`;
+    $('coPay').textContent = `Pay ${inr(order.amount)}`;
+    if (order.status === 'failed' && order.failureReason) $('coError').textContent = order.failureReason + ' — you can try again.';
+    setMethod('upi');
+  }
+
+  async function pay(outcome) {
+    $('coError').textContent = '';
+    const btn = outcome === 'success' ? $('coPay') : $('coFail');
+    const label = btn.textContent;
+    $('coPay').disabled = $('coFail').disabled = true;
+    btn.innerHTML = '<span class="fm-spinner"></span> Processing…';
+    if (outcome !== 'success') btn.innerHTML = '<span class="fm-spinner fm-spinner-dark"></span> Processing…';
+    try {
+      // 1. The "bank" step (what the gateway popup does).
+      const simRes = await fetch(`/api/payments/simulate/${encodeURIComponent(ref)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome, method }),
+      });
+      const sim = await simRes.json();
+      if (!sim.ok) throw new Error(sim.error || 'Payment failed');
+      // 2. Hand the signed result to our server, which verifies it.
+      const verRes = await fetch('/api/payments/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderRef: sim.orderRef, paymentId: sim.paymentId, signature: sim.signature }),
+      });
+      const ver = await verRes.json();
+      if (!verRes.ok) throw new Error(ver.error || 'Payment could not be verified');
+      showDone(true, 'Payment successful', `Payment ID ${sim.paymentId}. Taking you to your booking…`, ver.returnUrl);
+      setTimeout(() => { window.location.href = ver.returnUrl; }, 1600);
+    } catch (e) {
+      $('coError').textContent = e.message + ' — no money was taken. You can try again.';
+      btn.textContent = label;
+      $('coPay').disabled = $('coFail').disabled = false;
+    }
+  }
+  $('coPay').addEventListener('click', () => pay('success'));
+  $('coFail').addEventListener('click', () => pay('failure'));
+  load();
+})();
+</script>
+{% endblock %}

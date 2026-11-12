@@ -1,0 +1,205 @@
+{% extends "public/base.html" %}
+{% block title %}Safety Waiver | Funkey Monkey{% endblock %}
+{% block description %}Sign the Funkey Monkey play safety waiver and parental consent online before your visit.{% endblock %}
+{% block head_extra %}
+<style>
+  .wv-text { white-space: pre-wrap; max-height: 320px; overflow: auto; background: var(--fm-sunk); border-radius: var(--fm-radius-sm); padding: 16px; font-size: .93rem; color: var(--fm-ink-2); border: 1px solid var(--fm-line); }
+  .wv-kids { display: grid; gap: 8px; }
+  .wv-kid-row { display: flex; gap: 8px; }
+  .wv-kid-row .fm-input { flex: 1; }
+  .wv-remove { width: 48px; flex: none; border: 1.5px solid #d9d3c5; background: #fff; border-radius: var(--fm-radius-sm); font-size: 1.3rem; cursor: pointer; color: var(--fm-muted); }
+  .wv-pad-wrap { position: relative; border: 2px dashed #cfc8b8; border-radius: var(--fm-radius-sm); background: #fff; touch-action: none; }
+  .wv-pad-wrap.is-signed { border-style: solid; border-color: var(--fm-brand); }
+  .wv-pad { display: block; width: 100%; height: 180px; cursor: crosshair; }
+  .wv-pad-hint { position: absolute; inset: 0; display: grid; place-items: center; color: #b3ab9a; pointer-events: none; font-weight: 600; }
+  .wv-pad-line { position: absolute; left: 16px; right: 16px; bottom: 36px; border-bottom: 1.5px solid #e2dccf; pointer-events: none; }
+  .wv-section { margin-top: 22px; }
+  .wv-section h2 { font-size: 1.1rem; margin-bottom: 10px; }
+  .wv-done { text-align: center; padding: 12px 0; }
+  .wv-done-icon { width: 76px; height: 76px; border-radius: 50%; background: var(--fm-brand-soft); color: var(--fm-brand); display: grid; place-items: center; font-size: 2.4rem; margin: 0 auto 14px; font-weight: 900; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="fm-container fm-container-narrow">
+  <div class="fm-page-head">
+    <span class="fm-eyebrow">Before you play</span>
+    <h1 style="font-size:clamp(1.7rem,5vw,2.4rem)">Safety waiver &amp; parental consent</h1>
+    <p class="fm-lead" style="margin:0">Takes about a minute. Sign once and it's valid for every visit <span id="validityNote">this year</span>.</p>
+  </div>
+
+  <div class="fm-sheet" style="margin:18px 0 40px">
+    <form id="waiverForm" novalidate>
+      <div class="fm-alert fm-hidden" id="counterNote" style="margin-bottom:14px">You're signing at the Funkey Monkey counter. Please hand the device back to reception when you're done.</div>
+
+      <section>
+        <h2 style="font-size:1.1rem;margin-bottom:10px">Parent or guardian</h2>
+        <div class="fm-row fm-row-2">
+          <div class="fm-field"><label class="fm-label" for="wName">Full name</label><input class="fm-input" id="wName" autocomplete="name" maxlength="120" required></div>
+          <div class="fm-field"><label class="fm-label" for="wPhone">Mobile number</label><input class="fm-input" id="wPhone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel-national" required></div>
+        </div>
+        <div class="fm-field"><label class="fm-label" for="wEmail">Email <span class="fm-optional">(optional — we'll send a copy)</span></label><input class="fm-input" id="wEmail" type="email" autocomplete="email" maxlength="200"></div>
+      </section>
+
+      <section class="wv-section">
+        <h2>Children</h2>
+        <div class="wv-kids" id="kids"></div>
+        <button type="button" class="fm-btn fm-btn-ghost fm-btn-sm" id="addKid" style="margin-top:8px">+ Add another child</button>
+      </section>
+
+      <section class="wv-section">
+        <h2>Emergency contact <span class="fm-muted fm-small" style="font-weight:600">(someone other than you)</span></h2>
+        <div class="fm-row fm-row-2">
+          <div class="fm-field"><label class="fm-label" for="wEName">Name</label><input class="fm-input" id="wEName" maxlength="120" required></div>
+          <div class="fm-field"><label class="fm-label" for="wEPhone">Mobile number</label><input class="fm-input" id="wEPhone" type="tel" inputmode="numeric" maxlength="10" required></div>
+        </div>
+        <div class="fm-field"><label class="fm-label" for="wMedical">Medical conditions or allergies <span class="fm-optional">(optional — only what our staff should know)</span></label>
+          <textarea class="fm-textarea" id="wMedical" maxlength="500" placeholder="e.g. Asthma — inhaler in parent's bag; nut allergy"></textarea></div>
+      </section>
+
+      <section class="wv-section">
+        <h2 id="wTitle">Waiver</h2>
+        <div class="wv-text" id="wText" tabindex="0" aria-label="Waiver text">Loading…</div>
+        <p class="fm-muted fm-small" style="margin:6px 0 0" id="wVersion"></p>
+        <div style="display:grid;gap:10px;margin-top:14px">
+          <label class="fm-checkline"><input type="checkbox" id="wSafety"> <span>I confirm my child(ren) are fit to play and I will make sure they follow the safety rules and staff instructions.</span></label>
+          <label class="fm-checkline"><input type="checkbox" id="wTerms"> <span>I have read and agree to the waiver and parental consent above, on behalf of myself and the children named.</span></label>
+        </div>
+      </section>
+
+      <section class="wv-section">
+        <h2>Signature</h2>
+        <div class="wv-pad-wrap" id="padWrap">
+          <canvas class="wv-pad" id="pad" aria-label="Signature pad — sign with your finger or mouse"></canvas>
+          <div class="wv-pad-line"></div>
+          <div class="wv-pad-hint" id="padHint">Sign here with your finger</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">
+          <span class="fm-muted fm-small">Signing electronically has the same meaning as signing on paper.</span>
+          <button type="button" class="fm-btn fm-btn-ghost fm-btn-sm" id="clearPad">Clear</button>
+        </div>
+      </section>
+
+      <div class="fm-error" id="wError" role="alert" style="margin-top:14px"></div>
+      <button type="submit" class="fm-btn fm-btn-primary fm-btn-lg fm-btn-block" id="wSubmit" style="margin-top:8px">Sign waiver</button>
+      <p class="fm-muted fm-small fm-center" style="margin:10px 0 0">Your details are used only to manage visits and contact you in an emergency. <a href="/privacy">Privacy</a></p>
+    </form>
+
+    <div class="wv-done fm-hidden" id="done">
+      <div class="wv-done-icon">✓</div>
+      <h2>Thank you, <span id="dName"></span>!</h2>
+      <p class="fm-lead" id="dText"></p>
+      <p class="fm-muted" id="dMeta"></p>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+        <a class="fm-btn fm-btn-banana" href="/party/book">Planning a party? Book online</a>
+        <button type="button" class="fm-btn fm-btn-outline" id="signAnother">Sign for another family</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const channel = params.get('channel') === 'counter' ? 'counter' : 'self';
+  let version = null;
+  if (/^\d{10}$/.test(params.get('phone') || '')) $('wPhone').value = params.get('phone');
+  if (channel === 'counter') $('counterNote').classList.remove('fm-hidden');
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  fetch('/api/public/waiver').then((r) => r.ok ? r.json() : Promise.reject(r)).then((v) => {
+    version = v;
+    $('wTitle').textContent = v.title;
+    $('wText').textContent = v.body;
+    $('wVersion').textContent = `Version ${v.version} · ${v.branch}`;
+    $('validityNote').textContent = `for ${v.validityDays} days`;
+  }).catch(() => { $('wText').textContent = 'The waiver could not be loaded. Please ask at reception.'; $('wSubmit').disabled = true; });
+
+  // Children rows
+  function addKid(value) {
+    const row = document.createElement('div');
+    row.className = 'wv-kid-row';
+    const n = $('kids').children.length + 1;
+    row.innerHTML = `<label class="fm-visually-hidden" for="kid${n}">Child ${n} name</label>
+      <input class="fm-input" id="kid${n}" placeholder="Child's full name" maxlength="80" value="${esc(value || '')}">
+      <button type="button" class="wv-remove" aria-label="Remove child">×</button>`;
+    row.querySelector('button').onclick = () => { if ($('kids').children.length > 1) row.remove(); else row.querySelector('input').value = ''; };
+    $('kids').appendChild(row);
+    return row.querySelector('input');
+  }
+  addKid();
+  $('addKid').onclick = () => addKid().focus();
+
+  // Signature pad
+  const canvas = $('pad'), ctx = canvas.getContext('2d');
+  let drawing = false, signed = false, last = null;
+  function sizePad() {
+    const ratio = window.devicePixelRatio || 1, rect = canvas.getBoundingClientRect();
+    const keep = signed ? canvas.toDataURL() : null;
+    canvas.width = rect.width * ratio; canvas.height = rect.height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1a2230';
+    if (keep) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height); img.src = keep; }
+  }
+  sizePad();
+  window.addEventListener('resize', sizePad);
+  function pos(e) { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  canvas.addEventListener('pointerdown', (e) => { drawing = true; last = pos(e); canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drawing) return;
+    const p = pos(e);
+    ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    last = p;
+    if (!signed) { signed = true; $('padHint').style.display = 'none'; $('padWrap').classList.add('is-signed'); }
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => canvas.addEventListener(t, () => { drawing = false; }));
+  $('clearPad').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); signed = false; $('padHint').style.display = ''; $('padWrap').classList.remove('is-signed'); };
+
+  function fail(msg, el) { $('wError').textContent = msg; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } }
+  document.querySelectorAll('.fm-input').forEach((el) => el.addEventListener('input', () => el.removeAttribute('aria-invalid')));
+
+  $('waiverForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('wError').textContent = '';
+    const children = [...$('kids').querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean);
+    if ($('wName').value.trim().length < 2) return fail("Please enter your full name.", $('wName'));
+    if (!/^[6-9]\d{9}$/.test($('wPhone').value.trim())) return fail('Enter a valid 10-digit mobile number.', $('wPhone'));
+    if (!children.length) return fail('Add at least one child.', $('kids').querySelector('input'));
+    if (!$('wEName').value.trim()) return fail('Add an emergency contact name.', $('wEName'));
+    if (!/^[6-9]\d{9}$/.test($('wEPhone').value.trim())) return fail("Enter the emergency contact's 10-digit mobile number.", $('wEPhone'));
+    if (!$('wSafety').checked || !$('wTerms').checked) return fail('Please tick both boxes to accept the waiver.');
+    if (!signed) return fail('Please sign in the signature box.');
+    $('wSubmit').disabled = true;
+    $('wSubmit').innerHTML = '<span class="fm-spinner"></span> Signing…';
+    try {
+      const res = await fetch('/api/public/waivers', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          versionId: version && version.id, parentName: $('wName').value.trim(), phone: $('wPhone').value.trim(),
+          email: $('wEmail').value.trim(), children, emergencyName: $('wEName').value.trim(),
+          emergencyPhone: $('wEPhone').value.trim(), medicalNotes: $('wMedical').value.trim(),
+          acceptedSafety: $('wSafety').checked, acceptedTerms: $('wTerms').checked,
+          signature: canvas.toDataURL('image/png'), channel,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not save the waiver. Please try again.');
+      $('waiverForm').classList.add('fm-hidden');
+      $('done').classList.remove('fm-hidden');
+      $('dName').textContent = data.parentName.split(' ')[0];
+      $('dText').textContent = `The waiver for ${data.children.join(', ')} is signed. Show your ticket at the gate and have fun!`;
+      $('dMeta').textContent = `Version ${data.versionNumber} · valid until ${new Date(data.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      fail(err.message);
+    } finally {
+      $('wSubmit').disabled = false;
+      $('wSubmit').textContent = 'Sign waiver';
+    }
+  });
+  $('signAnother').onclick = () => { window.location.href = '/waiver' + (channel === 'counter' ? '?channel=counter' : ''); };
+})();
+</script>
+{% endblock %}

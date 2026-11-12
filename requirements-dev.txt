@@ -1,0 +1,6 @@
+# Development/test only — not installed in production.
+# Run the suite from the project root with:  python -m pytest tests/
+-r requirements.txt
+pytest>=8.0
+# Reads the receipt/refund-slip PDFs back as text (test_receipt_branding.py and others).
+pdfminer.six>=20231228

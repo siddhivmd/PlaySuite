@@ -1,0 +1,225 @@
+"""The Events section: Birthday Party (kids' birthdays by month, and party
+bookings), School Picnic and Others -- each booking with its amount, how it
+was paid and a receipt -- and the birthday wishes sent."""
+from datetime import datetime
+
+from flask import Blueprint, Response, g, jsonify, request
+
+from ..extensions import db
+from ..models import BirthdayNotice, Event, Firm
+from ..security import firm_required, role_required
+from ..services import background, birthdays, notifications, whatsapp_budget
+from ..services.defaults import get_or_create_system_config
+from ..services.payments import ERROR as PAYMENT_METHOD_ERROR, PAYMENT_METHODS, SplitAmountError, read_upi_amount, split_upi
+from ..services.receipts import build_event_receipt_pdf
+from ..services.validation import has_markup_chars, markup_chars_error
+
+events_bp = Blueprint("events", __name__, url_prefix="/api/events")
+
+CATEGORIES = ("birthday_party", "school_picnic", "other")
+
+
+@events_bp.route("/birthdays", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def list_birthdays():
+    """``?month=1..12`` for one month; no month for View All Birthdays."""
+    month = request.args.get("month", type=int)
+    if month is not None and not 1 <= month <= 12:
+        return jsonify({"error": "month must be 1 to 12"}), 400
+    return jsonify(birthdays.birthday_rows(g.firm_id, month=month))
+
+
+@events_bp.route("/birthday-notices", methods=["GET"])
+@role_required("super_admin", "manager")
+@firm_required
+def list_birthday_notices():
+    rows = (
+        BirthdayNotice.query.filter_by(firm_id=g.firm_id)
+        .order_by(BirthdayNotice.created_at.desc())
+        .limit(200)
+        .all()
+    )
+    return jsonify([r.to_dict() for r in rows])
+
+
+def _read_event(data, event=None):
+    """Applies the request's fields to ``event`` (a new one when None).
+    Returns (event, error)."""
+    event = event or Event(firm_id=g.firm_id, created_by_name=g.current_admin.name or g.current_admin.email)
+    if event.id is None or "category" in data:
+        category = (data.get("category") or "other").strip().lower()
+        if category not in CATEGORIES:
+            return None, "category must be birthday_party, school_picnic or other"
+        event.category = category
+    if event.id is None or "title" in data:
+        title = (data.get("title") or "").strip()
+        if not title:
+            return None, "Enter a title"
+        if len(title) > 120:
+            return None, "Title must be 120 characters or fewer"
+        event.title = title
+    if event.id is None or "date" in data:
+        try:
+            event.event_date = datetime.strptime((data.get("date") or "").strip(), "%Y-%m-%d").date()
+        except ValueError:
+            return None, "Choose a date"
+    for key, attr, limit in (
+        ("contactName", "contact_name", 120), ("contactPhone", "contact_phone", 30), ("notes", "notes", 1000),
+    ):
+        if key in data:
+            value = (data.get(key) or "").strip()
+            if len(value) > limit:
+                return None, f"{key} must be {limit} characters or fewer"
+            setattr(event, attr, value)
+    # The money: how much, and how it was paid. Asked on every booking.
+    if event.id is None or "amount" in data:
+        amount = data.get("amount")
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
+            return None, "Enter the amount (0 or more)"
+        event.amount = amount
+    if event.id is None or "paymentMethod" in data:
+        method = (data.get("paymentMethod") or "").strip().lower()
+        if method not in PAYMENT_METHODS:
+            return None, PAYMENT_METHOD_ERROR
+        event.payment_method = method
+    if event.id is None or "paymentMethod" in data or "amount" in data or "upiAmount" in data:
+        try:
+            event.upi_amount = split_upi(event.payment_method, read_upi_amount(data), float(event.amount or 0))
+        except SplitAmountError as exc:
+            return None, str(exc)
+    for label, value in (("Title", event.title), ("Contact name", event.contact_name), ("Notes", event.notes)):
+        if has_markup_chars(value):
+            return None, markup_chars_error(label)
+    return event, None
+
+
+@events_bp.route("", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def list_events():
+    query = Event.query.filter_by(firm_id=g.firm_id)
+    category = request.args.get("category")
+    if category:
+        query = query.filter_by(category=category)
+    rows = query.order_by(Event.event_date.desc(), Event.id.desc()).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+@events_bp.route("", methods=["POST"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def create_event():
+    event, error = _read_event(request.get_json(silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    event.receipt_number = _next_receipt_number(db.session.get(Firm, g.firm_id))
+    db.session.add(event)
+    db.session.commit()
+    # The receipt to the contact number on WhatsApp, where this zone sends
+    # receipts automatically -- in the background, after the booking has
+    # landed, never able to fail it (as for a visit or a package sale).
+    if get_or_create_system_config(g.firm_id).whatsapp_receipts and (event.contact_phone or "").strip():
+        event.receipt_queued = True
+        background.run_soon(_send_receipt_job, event.id)
+    return jsonify(event.to_dict()), 201
+
+
+def send_receipt_on_whatsapp(event):
+    """Builds this booking's receipt and sends it. Returns ``(ok, error)``,
+    the error worded for reception. Does not commit."""
+    phone = (event.contact_phone or "").strip()
+    if not phone:
+        return False, "Add the contact number to send the receipt on WhatsApp"
+    if not whatsapp_budget.can_send():
+        return False, whatsapp_budget.LIMIT_REACHED_ERROR
+    if not event.receipt_number:
+        event.receipt_number = _next_receipt_number(db.session.get(Firm, event.firm_id))
+    pdf = build_event_receipt_pdf(event, db.session.get(Firm, event.firm_id))
+    message_id = notifications.send_event_receipt_document(
+        phone, pdf, f"{event.receipt_number}.pdf",
+        booking=event.title, receipt_number=event.receipt_number, amount=float(event.amount or 0),
+    )
+    if not message_id:
+        return False, "Could not send on WhatsApp. Please try again, or share the receipt another way."
+    event.receipt_whatsapp_message_id = message_id
+    event.receipt_sent = True
+    event.receipt_sent_at = datetime.utcnow()
+    return True, None
+
+
+def _send_receipt_job(event_id):
+    event = db.session.get(Event, event_id)
+    if not event or event.receipt_sent:
+        return
+    sent, _ = send_receipt_on_whatsapp(event)
+    if sent:
+        db.session.commit()
+    else:
+        db.session.rollback()
+
+
+@events_bp.route("/<int:event_id>/send-receipt", methods=["POST"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def send_receipt(event_id):
+    """Sends this booking's receipt on WhatsApp on request -- whether or not
+    the zone sends receipts automatically, and again if the first did not
+    arrive."""
+    event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
+    if not event:
+        return jsonify({"error": "Not found"}), 404
+    ok, error = send_receipt_on_whatsapp(event)
+    if not ok:
+        db.session.rollback()
+        return jsonify({"error": error}), 409
+    db.session.commit()
+    return jsonify(event.to_dict())
+
+
+def _next_receipt_number(firm):
+    """EVT-<zone>-<ms>, unique like a visit's bill number (see
+    services.visits.next_bill_number)."""
+    stamp = int(datetime.utcnow().timestamp() * 1000)
+    while Event.query.filter_by(firm_id=firm.id, receipt_number=f"EVT-{firm.code}-{stamp}").first():
+        stamp += 1
+    return f"EVT-{firm.code}-{stamp}"
+
+
+@events_bp.route("/<int:event_id>/receipt.pdf", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def event_receipt_pdf(event_id):
+    event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
+    if not event:
+        return jsonify({"error": "Not found"}), 404
+    if not event.receipt_number:
+        event.receipt_number = _next_receipt_number(db.session.get(Firm, g.firm_id))
+        db.session.commit()
+    pdf = build_event_receipt_pdf(event, db.session.get(Firm, event.firm_id))
+    return Response(pdf, mimetype="application/pdf",
+                    headers={"Content-Disposition": f"inline; filename={event.receipt_number}.pdf"})
+
+
+@events_bp.route("/<int:event_id>", methods=["PATCH"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def update_event(event_id):
+    event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
+    if not event:
+        return jsonify({"error": "Not found"}), 404
+    event, error = _read_event(request.get_json(silent=True) or {}, event)
+    if error:
+        db.session.rollback()
+        return jsonify({"error": error}), 400
+    db.session.commit()
+    return jsonify(event.to_dict())
+
+
+@events_bp.route("/<int:event_id>", methods=["DELETE"])
+@role_required("super_admin", "manager")
+@firm_required
+def delete_event(event_id):
+    Event.query.filter_by(id=event_id, firm_id=g.firm_id).delete(synchronize_session=False)
+    db.session.commit()
+    return jsonify({"ok": True})

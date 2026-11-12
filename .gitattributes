@@ -1,0 +1,19 @@
+# Normalise source line endings in the repo regardless of platform.
+* text=auto
+
+# Git guesses at text vs binary, and with core.autocrlf=true it guessed wrong
+# for the committed manual PDF — a checkout would rewrite its line endings and
+# corrupt it. Name the binary assets explicitly. These must stay *after* the
+# `* text=auto` rule above: in .gitattributes the last matching rule wins.
+*.pdf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.eot   binary
+*.db    binary

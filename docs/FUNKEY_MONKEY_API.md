@@ -1,0 +1,146 @@
+# Funkey Monkey — API & database reference
+
+All staff endpoints take `Authorization: Bearer <token>` from `POST /api/auth/login` and are scoped to
+the signed-in branch. Errors are `{"error": "<message for the screen>"}` with a 4xx status. Bodies and
+responses are JSON, camelCase. Money is in rupees, **GST-inclusive**.
+
+Role groups (`app/services/fm_common.py`):
+
+| Group | Roles |
+|---|---|
+| ADMIN | super_admin |
+| MANAGERS | super_admin, manager |
+| RECEPTION | MANAGERS + staff |
+| GATE | RECEPTION + gate_operator |
+| PARTY_VIEW | MANAGERS + staff, party_manager, accountant |
+| PARTY_ADMIN | MANAGERS + party_manager |
+| POS | RECEPTION + cafe_staff, retail_staff |
+| STOCK | MANAGERS + cafe_staff, retail_staff |
+| CATALOG_ADMIN | MANAGERS |
+| FINANCE | MANAGERS + accountant |
+| CUSTOMER_VIEW | RECEPTION + accountant, party_manager |
+
+---
+
+## Core (`app/blueprints/fm_core.py`)
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| GET | `/api/fm/settings` | everyone | Branch business rules (gate, party, POS) |
+| PATCH | `/api/fm/settings` | MANAGERS, party_manager (party* keys only) | Change rules; validated and audited |
+| GET | `/api/fm/overview?date=` | FINANCE | Central dashboard: revenue by module/method, tickets, inside now vs capacity, parties, café/retail, pending, refunds, 14-day chart, hourly entries, recent transactions, alerts |
+| GET | `/api/fm/reports?from=&to=` | FINANCE | Daily revenue, passes, hourly entries, parties by status/package/theme/add-on, top products, inventory, refunds, top customers |
+| GET | `/api/fm/transactions?from=&to=&module=&method=&kind=&q=` | FINANCE | Unified ledger lines + totals |
+| GET / POST | `/api/fm/cash-reconciliation` | FINANCE | Expected takings per method for a day; save a drawer count (variance → audit log) |
+| GET | `/api/fm/families?q=` | CUSTOMER_VIEW | Search by name, mobile, kid, ticket no., wristband code, booking no., invoice no. |
+| GET / PATCH | `/api/fm/families/<id>` | CUSTOMER_VIEW / RECEPTION | Family 360°: kids, waivers, tickets, visits, parties, orders, ledger, open tab, party balance, today's combined bill |
+| GET | `/api/fm/messages` | MANAGERS | Notification log (sent / simulated / failed) |
+| GET | `/api/fm/audit?action=` | MANAGERS | Audit log |
+| GET | `/api/fm/roles` | everyone | Role labels |
+
+## Payments — simulated gateway (`app/blueprints/fm_payments.py`, `app/services/payment_gateway.py`)
+
+Public (the parent paying is not signed in); everything keys off the server-issued `order_ref`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/payments/orders/<order_ref>` | What the checkout page shows |
+| POST | `/api/payments/simulate/<order_ref>` | `{outcome: success\|failure, method}` → `{paymentId, signature}` (the "bank" step) |
+| POST | `/api/payments/verify` | `{orderRef, paymentId, signature}` → HMAC verified, payment applied once, `{returnUrl}` |
+| POST | `/api/payments/webhook` | Signed (`X-Simulated-Signature`) `payment.captured` / `payment.failed`; idempotent |
+| GET | `/pay/checkout/<order_ref>` | Checkout page (test-mode banner) |
+
+Same protocol as Razorpay (server order → client checkout → `HMAC_SHA256(order_id|payment_id)` → webhook).
+Going live = a `RazorpayGateway` class with the same three methods + keys in `.env`.
+
+## Gate ticketing (`app/blueprints/fm_gate.py`)
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| GET | `/api/ticket-types[?all=1]` | GATE | Passes on sale |
+| POST / PATCH | `/api/ticket-types[/<id>]` | MANAGERS | Create / edit passes (audited) |
+| GET | `/api/tickets/family?phone=` | RECEPTION | Family, kids, waiver status, open tickets |
+| POST | `/api/tickets/quote` | RECEPTION | Price + GST breakdown |
+| POST | `/api/tickets/orders` | RECEPTION | Sell: `{phone, parentName, email?, ticketTypeId, kids:[{childId}\|{name,age}], discount?:{type,value,reason}, paymentMethod: cash\|upi\|card}` |
+| GET | `/api/tickets/orders`, `/api/tickets/orders/<id>` | RECEPTION / GATE | Today's sales; one sale with tickets |
+| GET | `/api/tickets/<id>`, `/api/tickets/print-data` | GATE | Ticket; data for print pages |
+| POST | `/api/tickets/<id>/wristband/print` | GATE | Record a (simulated) band print; reprint needs reason or manager; audited |
+| POST | `/api/tickets/<id>/override` | MANAGERS | Manual entry/exit with reason (logged as manual scan + audit) |
+| POST | `/api/tickets/<id>/void` | MANAGERS | Void, optional refund (refund payment row) |
+| POST | `/api/gate/scan` | GATE | `{code, direction: auto\|in\|out}` → `valid \| reentry \| exit \| already_used \| expired \| no_waiver \| void \| not_inside \| invalid` — all rules server-side |
+| GET | `/api/gate/stats`, `/api/gate/entries?date=&status=&q=` | GATE | Inside now / capacity; play sessions list |
+| GET | `/api/public/waiver` | public | Active waiver text |
+| POST | `/api/public/waivers` | public | Sign (`signature` = PNG data URL from the pad) |
+| GET | `/api/waivers/status?phone=` | GATE | Valid waiver for a family? |
+| GET / POST | `/api/waivers/versions`, `POST /api/waivers/versions/<id>/activate` | MANAGERS | Waiver versions |
+| GET | `/api/waivers/signatures?q=` / `<id>` | GATE / MANAGERS | List (no sensitive fields) / detail with medical, emergency, signature (every view audited) |
+| GET | `/t/<token>/qr.svg`, `/t/<token>/barcode.svg`, `/qr.svg?path=` | public | QR (`FMK1:<token>`) / Code128 / same-site link QR |
+| GET | `/admin/print/tickets`, `/admin/print/wristbands` | page | Print previews (A4 tickets; 25 × 254 mm bands) |
+
+## Party booking (`app/blueprints/fm_party.py`)
+
+Public portal (no login): `GET /api/public/party/config`, `GET …/calendar?month=YYYY-MM`,
+`GET …/availability?date=`, `POST …/quote`, `POST …/hold` (`acceptTerms`, `paymentOption: deposit|full`;
+409 if the slot was just taken), `GET …/bookings/<token>`, `POST …/bookings/<token>/pay`,
+`GET …/bookings/<token>/calendar.ics`.
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| GET | `/api/party/catalog`, `/board?date=`, `/calendar`, `/bookings?from&to&status&q`, `/bookings/<id>` | PARTY_VIEW | Setup data, day board (rooms × slots), list, detail |
+| POST | `/api/party/quote`, `/api/party/bookings` | desk (MANAGERS, staff, party_manager) | Counter booking, optional payment |
+| POST | `/api/party/bookings/<id>/payments`, `/payment-link`, `/resend` | desk | Take cash/UPI/card; send pay link; resend confirmation |
+| POST / PATCH | `/api/party/bookings/<id>/reschedule`, `PATCH /<id>`, `/cancel`, `/complete`, `/resolve` | PARTY_ADMIN | Move slot (lock moves atomically), re-price, cancel + refund, complete, clear "needs attention" |
+| POST / PATCH / DELETE | `/api/party/setup/{packages\|addons\|rooms\|slots}[/<id>]`, `/setup/blackouts[/<id>]` | PARTY_ADMIN | Catalogue (price changes audited) |
+
+Double-booking guard: `party_bookings.slot_lock` (`room:date:slot`) has a **unique index** and is set
+while a booking occupies its slot (pending hold, partially paid, confirmed, completed). Lapsed holds
+are released on every read and by the scheduler.
+
+## Café & retail POS (`app/blueprints/fm_pos.py`)
+
+| Method | Path | Roles | Purpose |
+|---|---|---|---|
+| GET | `/api/pos/catalog`, `/products/lookup?code=`, `/resolve?code=` | POS | Till catalogue; barcode/SKU lookup; resolve any scan (product, wristband, ticket, band, booking, mobile) |
+| GET | `/api/pos/customers/search?q=`, `/context/<customer_id>` | POS | Link a family; kids playing, today's parties |
+| POST | `/api/pos/quote`, `/api/pos/orders` | POS | Price; sell: `{items:[{productId,quantity,discount?}], discount?, mode: pay\|tab, payments:[{method,amount}], customerId?, checkinId?, gateTicketId?, partyBookingId?}` |
+| GET | `/api/pos/orders[/<id>]`, `/orders/<id>/receipt.html`, `/summary`, `/tabs` | POS + gate_operator + accountant | Orders, 80 mm receipt, day summary, open tabs |
+| POST | `/api/pos/tabs/settle` | POS | Pay a family's/session's tab in one go |
+| POST | `/api/pos/orders/<id>/send-receipt` | POS | Notify the receipt |
+| POST | `/api/pos/orders/<id>/void`, `/refund` | MANAGERS | Void a tab; full/partial refund with restock |
+| GET / POST / PATCH | `/api/pos/categories`, `/api/pos/products` | read STOCK+FINANCE / write CATALOG_ADMIN | Catalogue |
+| POST / GET | `/api/pos/stock`, `/stock/movements`, `/low-stock`, `/inventory-report` | STOCK (+FINANCE reads) | Purchases, adjustments, history, low stock, valuation |
+
+---
+
+## Database changes (migrations)
+
+No existing table was dropped or rewritten. Everything below is **new** and is created by
+`db.create_all()` on startup (`app/fm_models.py`); `app/__init__.py::_ensure_schema` remains the
+place for additive nullable columns on existing tables, and none were needed.
+
+| Table | Module |
+|---|---|
+| `fm_settings` | branch rules (one row per branch) |
+| `ticket_types`, `ticket_orders`, `gate_tickets`, `wristbands`, `gate_scans`, `waiver_versions`, `waiver_signatures` | gate ticketing |
+| `party_rooms`, `party_slots`, `blackout_dates`, `party_packages`, `party_addons`, `party_bookings` | parties |
+| `product_categories`, `products`, `pos_orders`, `pos_order_lines`, `stock_movements` | POS |
+| `payments`, `gateway_orders`, `audit_log`, `notification_log` | shared |
+
+Gate tickets create a row in the existing `checkin_sessions` per kid, so they appear on the Live
+Floor and in the original play reports.
+
+Startup seeding (`app/services/fm_seed.py`) gives each branch a default catalogue (5 passes, waiver
+v1, 3 rooms, 4 slots, 3 packages, 6 themes, 8 services, 10 categories, 29 products) only where that
+part is empty; edits are never overwritten.
+
+**Production database:** run the app once against the MySQL database (or `flask --app wsgi init-db`);
+the new tables are created automatically. Back up first (`mysqldump`), as before any release.
+
+## Money rules
+
+* Revenue comes only from `payments` (new modules) plus the original console's own visit bills,
+  package sales and events, through `app/services/ledger.py`.
+* A gate ticket's visit row is **not** counted again; its money is the `ticket_order` payment.
+* A café order on a tab is owed, not revenue, until settled; settling writes the payment rows.
+* Refunds are `kind="refund"` payment rows (or original-console cancellation refunds) and come off net.
+* GST is inside every price; the tax part is `price × rate / (100 + rate)`, split equally into CGST/SGST.

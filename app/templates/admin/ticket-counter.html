@@ -1,0 +1,375 @@
+{% extends "admin/base.html" %}
+{% block title %}Ticket Counter | Funkey Monkey{% endblock %}
+{% block description %}Sell walk-in play passes with QR tickets and wristbands.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Ticket Counter <div class="fm-page-sub">Walk-in play passes · QR tickets · wristbands</div></div>
+    <div class="adm-topbar-actions">
+      <a href="/admin/gate" class="adm-btn adm-btn-secondary"><i class="bi bi-qr-code-scan"></i> Gate scanner</a>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnNewSale"><i class="bi bi-arrow-counterclockwise"></i> New sale</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <section id="saleView" class="tc-layout">
+      <div class="fm-grid">
+        <!-- 1. Family -->
+        <div class="fm-panel">
+          <div class="tc-step"><span class="tc-step-num">1</span><span class="tc-step-title">Find the family</span></div>
+          <form class="tc-phone-row" id="phoneForm" autocomplete="off">
+            <label class="fm-visually-hidden" for="tcPhone">Parent mobile number</label>
+            <input type="tel" class="adm-form-control" id="tcPhone" placeholder="Parent's mobile number" maxlength="10" inputmode="numeric" required>
+            <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg"><i class="bi bi-search"></i> Find</button>
+          </form>
+          <div class="fm-error" id="phoneError"></div>
+          <div class="tc-family" id="familyBox" hidden>
+            <div class="adm-form-pair">
+              <div><label class="adm-form-label" for="tcParent">Parent / guardian name</label><input type="text" class="adm-form-control" id="tcParent" maxlength="120" placeholder="e.g. Rahul Sharma"></div>
+              <div><label class="adm-form-label" for="tcEmail">Email <span class="adm-text-secondary">(optional, for the e-ticket)</span></label><input type="email" class="adm-form-control" id="tcEmail" maxlength="200"></div>
+            </div>
+            <div>
+              <div class="adm-form-label">Kids on this ticket</div>
+              <div class="tc-kids" id="kidList"></div>
+              <form class="tc-add-kid adm-mt" id="addKidForm" autocomplete="off">
+                <label class="fm-visually-hidden" for="newKidName">New kid's name</label>
+                <input type="text" class="adm-form-control" id="newKidName" placeholder="Add a kid's name" maxlength="80">
+                <button type="submit" class="adm-btn adm-btn-secondary"><i class="bi bi-plus-lg"></i> Add kid</button>
+              </form>
+            </div>
+            <div class="tc-waiver" id="waiverBox"></div>
+          </div>
+        </div>
+
+        <!-- 2. Pass -->
+        <div class="fm-panel">
+          <div class="tc-step"><span class="tc-step-num">2</span><span class="tc-step-title">Choose the pass</span></div>
+          <div class="tc-passes" id="passList"><div class="fm-empty">Loading passes…</div></div>
+        </div>
+
+        <!-- 3. Payment -->
+        <div class="fm-panel">
+          <div class="tc-step"><span class="tc-step-num">3</span><span class="tc-step-title">Discount &amp; payment</span></div>
+          <div class="adm-form-pair">
+            <div>
+              <div class="adm-form-label">Discount <span class="adm-text-secondary" id="discountLimitNote"></span></div>
+              <div class="tc-discount">
+                <div id="discountType"></div>
+                <label class="fm-visually-hidden" for="discountValue">Discount value</label>
+                <input type="number" class="adm-form-control" id="discountValue" min="0" step="1" placeholder="0" inputmode="decimal">
+              </div>
+            </div>
+            <div><label class="adm-form-label" for="discountReason">Reason for discount</label><input type="text" class="adm-form-control" id="discountReason" maxlength="120" placeholder="e.g. Birthday kid, loyalty"></div>
+          </div>
+          <div class="adm-mt"><div class="adm-form-label">Paid via</div><div id="payMethod"></div></div>
+        </div>
+      </div>
+
+      <aside class="fm-panel tc-summary" aria-labelledby="sumTitle">
+        <div class="fm-panel-head"><h2 class="fm-panel-title" id="sumTitle"><i class="bi bi-receipt"></i> Order summary</h2></div>
+        <ul class="tc-lines" id="sumLines"><li class="tc-sub"><span>Find a family and choose a pass</span></li></ul>
+        <div class="fm-error" id="sellError" role="alert"></div>
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnSell" style="width:100%;margin-top:12px" disabled>
+          <i class="bi bi-ticket-perforated"></i> <span id="sellLabel">Take payment &amp; issue tickets</span>
+        </button>
+        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The QR ticket is valid for entry today; play time starts at the gate.</p>
+      </aside>
+    </section>
+
+    <section id="issuedView" hidden>
+      <div class="fm-panel">
+        <div class="fm-panel-head">
+          <h2 class="fm-panel-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-green)"></i> <span id="issuedTitle">Tickets issued</span></h2>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="adm-btn adm-btn-secondary" id="btnPrintTickets" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print tickets</a>
+            <a class="adm-btn adm-btn-secondary" id="btnPrintBands" target="_blank" rel="noopener"><i class="bi bi-upc-scan"></i> Print wristbands</a>
+            <a class="adm-btn adm-btn-secondary" href="/admin/gate"><i class="bi bi-qr-code-scan"></i> Go to gate</a>
+            <button type="button" class="adm-btn adm-btn-primary" id="btnNextSale"><i class="bi bi-plus-lg"></i> Next sale</button>
+          </div>
+        </div>
+        <div class="adm-text-secondary" id="issuedMeta" style="margin-bottom:12px"></div>
+        <div class="tc-issued" id="issuedList"></div>
+      </div>
+    </section>
+
+    <div class="fm-panel adm-mt">
+      <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-clock-history"></i> Today's ticket sales</h2></div>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead><tr><th>Time</th><th>Order</th><th>Family</th><th>Pass</th><th>Kids</th><th>Total</th><th>Paid via</th><th>By</th><th class="adm-col-action">Print</th></tr></thead>
+          <tbody id="salesBody"><tr><td colspan="9" class="adm-table-empty">No sales yet today.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let passes = [];
+let settings = {};
+let family = null;          // last lookup response
+let kids = [];              // [{childId?, name, on, blocked}]
+let passId = null;
+let discountType = 'percent';
+let payMethod = 'cash';
+const $ = (id) => document.getElementById(id);
+
+function isManager() { return ['super_admin', 'manager'].includes(getAdminRole()); }
+
+function currentPass() { return passes.find((p) => p.id === passId) || null; }
+function selectedKids() { return kids.filter((k) => k.on && !k.blocked); }
+
+// ── Load ────────────────────────────────────────────────────────────────
+async function init() {
+  renderChoiceButtons($('discountType'), [{ value: 'percent', label: '%' }, { value: 'amount', label: '₹' }], discountType, (v) => { discountType = v; renderSummary(); });
+  renderChoiceButtons($('payMethod'), [
+    { value: 'cash', label: '<i class="bi bi-cash"></i> Cash' },
+    { value: 'upi', label: '<i class="bi bi-phone"></i> UPI' },
+    { value: 'card', label: '<i class="bi bi-credit-card"></i> Card' },
+  ], payMethod, (v) => { payMethod = v; renderSummary(); });
+  const [types, cfg] = await Promise.all([apiGet('/api/ticket-types'), apiGet('/api/fm/settings')]);
+  passes = types || [];
+  settings = cfg || {};
+  $('discountLimitNote').textContent = isManager() ? '' : `(up to ${settings.staffDiscountLimitPercent ?? 10}% at reception)`;
+  renderPasses();
+  loadSales();
+  $('tcPhone').focus();
+  // Arriving from a family profile (/admin/ticket-counter?phone=…): look them up.
+  const preset = new URLSearchParams(location.search).get('phone');
+  if (preset && /^\d{10}$/.test(preset)) {
+    $('tcPhone').value = preset;
+    $('phoneForm').requestSubmit();
+  }
+}
+
+function renderPasses() {
+  if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">No passes on sale. A manager can add them in Passes &amp; Waivers.</div>'; return; }
+  const n = selectedKids().length || 1;
+  $('passList').innerHTML = passes.map((p) => {
+    const tooFew = n < p.minKids;
+    return `<button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}">
+      <span class="tc-pass-name">${escapeHtml(p.name)}</span>
+      <span class="tc-pass-price">${fmMoney(p.price)}<span class="tc-pass-meta"> / kid</span></span>
+      <span class="tc-pass-meta">${escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} kids` : ''}</span>
+      ${tooFew ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Needs ${p.minKids}+ kids</span>` : ''}
+    </button>`;
+  }).join('');
+}
+$('passList').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-id]');
+  if (!btn) return;
+  passId = Number(btn.dataset.id);
+  renderPasses();
+  renderSummary();
+});
+
+// ── Family ─────────────────────────────────────────────────────────────
+$('phoneForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const phone = $('tcPhone').value.trim();
+  $('phoneError').textContent = '';
+  if (!/^[6-9]\d{9}$/.test(phone)) { $('phoneError').textContent = 'Enter a valid 10-digit mobile number starting with 6–9.'; return; }
+  try {
+    family = await fmGet(`/api/tickets/family?phone=${phone}`);
+  } catch (err) { $('phoneError').textContent = err.message; return; }
+  const blocked = new Set((family.activeTickets || []).map((t) => t.childId));
+  kids = (family.kids || []).map((k) => ({ childId: k.id, name: k.name, on: !blocked.has(k.id), blocked: blocked.has(k.id) }));
+  $('tcParent').value = family.customer && family.customer.name && family.customer.name !== '—' ? family.customer.name : '';
+  $('tcEmail').value = family.customer ? (family.customer.email || '') : '';
+  $('familyBox').hidden = false;
+  renderKids();
+  renderWaiver();
+  renderPasses();
+  renderSummary();
+  if (!kids.length) $('newKidName').focus();
+});
+
+function renderKids() {
+  if (!kids.length) {
+    $('kidList').innerHTML = `<span class="adm-text-secondary">${family && family.found ? 'No kids on file yet' : 'New family'} — add each kid's name below.</span>`;
+    return;
+  }
+  $('kidList').innerHTML = kids.map((k, i) => `
+    <label class="tc-kid ${k.on && !k.blocked ? 'is-on' : ''} ${k.blocked ? 'is-blocked' : ''}" title="${k.blocked ? 'Already has an open ticket today' : ''}">
+      <input type="checkbox" data-i="${i}" ${k.on && !k.blocked ? 'checked' : ''} ${k.blocked ? 'disabled' : ''}>
+      ${escapeHtml(k.name)}${k.blocked ? ' <span class="fm-tag fm-tag-yellow">has ticket</span>' : ''}
+      ${!k.childId ? `<button type="button" class="tc-kid-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(k.name)}">×</button>` : ''}
+    </label>`).join('');
+}
+$('kidList').addEventListener('change', (e) => {
+  const i = e.target.dataset.i;
+  if (i === undefined) return;
+  kids[i].on = e.target.checked;
+  renderKids(); renderPasses(); renderSummary();
+});
+$('kidList').addEventListener('click', (e) => {
+  const i = e.target.dataset.remove;
+  if (i === undefined) return;
+  e.preventDefault();
+  kids.splice(Number(i), 1);
+  renderKids(); renderPasses(); renderSummary();
+});
+$('addKidForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('newKidName').value.trim().replace(/\s+/g, ' ');
+  if (!isFullName(name)) { $('phoneError').textContent = "Please enter the kid's name (letters only)."; return; }
+  if (kids.some((k) => k.name.toLowerCase() === name.toLowerCase())) { $('phoneError').textContent = `${name} is already on the list.`; return; }
+  $('phoneError').textContent = '';
+  kids.push({ name, on: true, blocked: false });
+  $('newKidName').value = '';
+  renderKids(); renderPasses(); renderSummary();
+});
+
+function renderWaiver() {
+  const w = family.waiver || {};
+  const box = $('waiverBox');
+  const path = `/waiver?phone=${encodeURIComponent(family.phone)}`;
+  if (!w.required) {
+    box.className = 'tc-waiver';
+    box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Waivers are not required for entry at this branch.</div>';
+    return;
+  }
+  if (w.valid) {
+    const s = w.signature;
+    box.className = 'tc-waiver is-ok';
+    box.innerHTML = `<i class="bi bi-shield-fill-check tc-waiver-icon" style="color:var(--adm-green)"></i>
+      <div class="tc-waiver-text"><strong>Waiver signed</strong> by ${escapeHtml(s.parentName)} (v${s.versionNumber}) for ${escapeHtml((s.children || []).join(', '))}.
+      <div class="adm-text-secondary" style="font-size:.85rem">Valid until ${fmDate(s.expiresAt)}</div></div>`;
+    return;
+  }
+  box.className = 'tc-waiver is-missing';
+  box.innerHTML = `<img class="tc-waiver-qr" src="/qr.svg?s=200&path=${encodeURIComponent(path)}" alt="QR code for the parent to open the waiver on their phone">
+    <div class="tc-waiver-text"><strong>Waiver needed before entry</strong>
+      <div style="font-size:.9rem">Ask the parent to scan this QR with their phone and sign (version ${w.activeVersion}). You can still sell now — the gate checks it at entry.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter"><i class="bi bi-pen"></i> Sign at counter</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRecheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
+      </div></div>`;
+  $('btnSignCounter').onclick = () => window.open(path + '&channel=counter', '_blank', 'noopener');
+  $('btnRecheck').onclick = recheckWaiver;
+}
+async function recheckWaiver() {
+  if (!family) return;
+  const w = await apiGet(`/api/waivers/status?phone=${family.phone}`);
+  if (w) { family.waiver = w; renderWaiver(); if (w.valid) showToast('Waiver received ✓'); }
+}
+// While a waiver is outstanding, keep an eye out for the parent's signature.
+startPolling(() => { if (family && family.waiver && family.waiver.required && !family.waiver.valid && !$('saleView').hidden) recheckWaiver(); }, 8000);
+
+// ── Pricing (display only — the server prices the sale) ────────────────
+function gstOf(amount, rate) { return rate > 0 ? Math.round(amount * rate / (100 + rate) * 100) / 100 : 0; }
+function pricing() {
+  const p = currentPass();
+  const n = selectedKids().length;
+  if (!p || !n) return null;
+  const subtotal = p.price * n;
+  const value = Number($('discountValue').value || 0);
+  let discount = discountType === 'percent' ? Math.round(subtotal * Math.min(value, 100)) / 100 : Math.min(value, subtotal);
+  discount = Math.max(0, Math.round(discount * 100) / 100);
+  const total = Math.round((subtotal - discount) * 100) / 100;
+  const tax = gstOf(total, p.gstRate);
+  return { p, n, subtotal, discount, total, tax };
+}
+function renderSummary() {
+  const q = pricing();
+  $('sellError').textContent = '';
+  if (!q) {
+    $('sumLines').innerHTML = `<li class="tc-sub"><span>${!family ? 'Find a family first' : !selectedKids().length ? 'Select at least one kid' : 'Choose a pass'}</span></li>`;
+    $('btnSell').disabled = true;
+    return;
+  }
+  const cgst = Math.round(q.tax / 2 * 100) / 100;
+  $('sumLines').innerHTML = `
+    <li><span>${escapeHtml(q.p.name)} × ${q.n}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
+    ${q.discount ? `<li><span>Discount</span><span class="fm-num fm-neg">− ${fmMoney(q.discount, { decimals: 2 })}</span></li>` : ''}
+    <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - q.tax, { decimals: 2 })}</span></li>
+    <li class="tc-sub"><span>CGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
+    <li class="tc-sub"><span>SGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(q.tax - cgst, { decimals: 2 })}</span></li>
+    <li class="tc-total"><span>Total</span><span class="fm-num">${fmMoney(q.total, { decimals: q.total % 1 ? 2 : 0 })}</span></li>
+    <li class="tc-sub"><span>${selectedKids().map((k) => escapeHtml(k.name)).join(', ')}</span><span>${fmMethod(payMethod)}</span></li>`;
+  const tooFew = q.n < q.p.minKids;
+  $('btnSell').disabled = tooFew;
+  if (tooFew) $('sellError').textContent = `${q.p.name} needs at least ${q.p.minKids} kids.`;
+  $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
+}
+['discountValue', 'discountReason'].forEach((id) => $(id).addEventListener('input', renderSummary));
+
+// ── Sell ────────────────────────────────────────────────────────────────
+$('btnSell').addEventListener('click', async () => {
+  const q = pricing();
+  if (!q) return;
+  const body = {
+    phone: family.phone,
+    parentName: $('tcParent').value.trim(),
+    email: $('tcEmail').value.trim(),
+    ticketTypeId: q.p.id,
+    kids: selectedKids().map((k) => (k.childId ? { childId: k.childId } : { name: k.name })),
+    paymentMethod: payMethod,
+  };
+  if (q.discount) body.discount = { type: discountType, value: Number($('discountValue').value), reason: $('discountReason').value.trim() };
+  $('btnSell').disabled = true;
+  try {
+    const order = await fmSend('/api/tickets/orders', 'POST', body);
+    showIssued(order);
+    loadSales();
+  } catch (err) {
+    $('sellError').textContent = err.message;
+    $('btnSell').disabled = false;
+  }
+});
+
+function showIssued(order) {
+  $('saleView').hidden = true;
+  $('issuedView').hidden = false;
+  $('issuedTitle').textContent = `${order.tickets.length} ticket${order.tickets.length > 1 ? 's' : ''} issued · ${order.orderNumber}`;
+  $('issuedMeta').innerHTML = `${escapeHtml(order.ticketTypeName)} · paid ${fmMoney(order.total)} by ${fmMethod(order.paymentMethod)} · GST incl. ${fmMoney(order.taxAmount, { decimals: 2 })}`;
+  $('btnPrintTickets').href = `/admin/print/tickets?order=${order.id}`;
+  $('btnPrintBands').href = `/admin/print/wristbands?order=${order.id}`;
+  $('issuedList').innerHTML = order.tickets.map((t) => `
+    <div class="tc-ticket" style="--pass-color:${escapeHtml(t.color)}">
+      <div class="tc-ticket-head"><span>${escapeHtml(t.ticketTypeName)}</span><span>${escapeHtml(fmMinutes(t.minutes))}</span></div>
+      <div class="tc-ticket-body">
+        <img src="${t.qrUrl}" alt="QR code for ${escapeHtml(t.childName)}">
+        <div class="tc-ticket-name">${escapeHtml(t.childName)}</div>
+        <div class="tc-ticket-no">${escapeHtml(t.ticketNumber)}</div>
+        <div class="tc-ticket-no">Band ${escapeHtml(t.wristband ? t.wristband.bandCode : '—')} · valid till ${fmTime(t.validUntil)}</div>
+      </div>
+    </div>`).join('');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function resetSale() {
+  family = null; kids = []; passId = null;
+  $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
+  $('discountValue').value = ''; $('discountReason').value = '';
+  $('familyBox').hidden = true; $('phoneError').textContent = '';
+  $('issuedView').hidden = true; $('saleView').hidden = false;
+  renderPasses(); renderSummary();
+  $('tcPhone').focus();
+}
+$('btnNewSale').addEventListener('click', resetSale);
+$('btnNextSale').addEventListener('click', resetSale);
+
+async function loadSales() {
+  const rows = await apiGet('/api/tickets/orders');
+  if (!rows) return;
+  $('salesBody').innerHTML = rows.length ? rows.map((r) => `<tr>
+      <td class="adm-nowrap">${fmTime(r.createdAt)}</td>
+      <td class="adm-nowrap" style="font-family:ui-monospace,Consolas,monospace;font-size:.85rem">${escapeHtml(r.orderNumber)}</td>
+      <td>${escapeHtml(formatParentName(r.customerName, r.phone, ''))}<div class="adm-text-secondary" style="font-size:.82rem">${escapeHtml(r.phone)}</div></td>
+      <td>${escapeHtml(r.ticketTypeName)}</td>
+      <td>${r.kidsCount}</td>
+      <td class="fm-num">${fmMoney(r.total)}${r.discountAmount ? `<div class="adm-text-secondary" style="font-size:.78rem">−${fmMoney(r.discountAmount)}</div>` : ''}</td>
+      <td>${fmMethod(r.paymentMethod)}</td>
+      <td>${escapeHtml(r.createdByName || '')}</td>
+      <td class="adm-nowrap"><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/tickets?order=${r.id}" target="_blank" rel="noopener" title="Print tickets"><i class="bi bi-printer"></i></a>
+        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/wristbands?order=${r.id}" target="_blank" rel="noopener" title="Print wristbands"><i class="bi bi-upc-scan"></i></a></td>
+    </tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No sales yet today.</td></tr>';
+}
+
+document.addEventListener('admin-session-ready', init, { once: true });
+</script>
+{% endblock %}

@@ -1,0 +1,227 @@
+{% extends "admin/base.html" %}
+{% block title %}Party Setup | Funkey Monkey{% endblock %}
+{% block description %}Party packages, themes, extras, rooms, time slots, closed dates and booking rules.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'party_manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Party Setup</div>
+    <div class="adm-topbar-actions">
+      <a class="adm-btn adm-btn-secondary" href="/party/book" target="_blank" rel="noopener"><i class="bi bi-eye"></i> <span>Preview portal</span></a>
+      <button type="button" class="adm-btn adm-btn-primary" id="btnAdd"><i class="bi bi-plus-lg"></i> <span id="addLabel">Add</span></button>
+    </div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-tabs" id="tabs" role="tablist"></div>
+    <div class="fm-page-sub" id="tabHint" style="margin-bottom:10px"></div>
+    <section id="tableSection">
+      <div class="adm-table-wrap"><table class="adm-table adm-table-simple"><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+    </section>
+    <section id="rulesSection" hidden>
+      <div class="fm-panel" style="max-width:720px">
+        <div class="fm-grid fm-grid-2" style="gap:14px" id="rulesForm"></div>
+        <div class="fm-error" id="rulesError"></div>
+        <div style="margin-top:14px"><button class="adm-btn adm-btn-primary" id="rulesSave"><i class="bi bi-check2"></i> Save rules</button></div>
+      </div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="editModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span id="eTitle"></span><button class="fm-modal-close" data-close aria-label="Close">×</button></div>
+    <div class="fm-modal-body"><div class="fm-grid fm-grid-2" style="gap:12px" id="eForm"></div></div>
+    <div class="fm-modal-foot"><div class="fm-error" id="eError" style="margin:0 auto 0 0"></div>
+      <button class="adm-btn adm-btn-secondary" data-close>Cancel</button><button class="adm-btn adm-btn-primary" id="eSave">Save</button></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const GST = [0, 5, 12, 18, 28];
+const $ = (id) => document.getElementById(id);
+const yes = (v) => v ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Inactive</span>';
+
+// Field: [key, label, type, opts]
+const TABS = {
+  packages: {
+    label: 'Packages', icon: 'bi-gift', add: 'Add package', kind: 'packages', list: (c) => c.packages,
+    hint: 'Prices include GST. Weekend price applies on Saturdays and Sundays.',
+    cols: ['Package', 'Weekday', 'Weekend', 'Kids incl. / max', 'Extra kid', 'Duration', 'Status'],
+    row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
+    fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, blank = same)', 'money?'],
+      ['includedKids', 'Kids included', 'int'], ['maxKids', 'Maximum kids', 'int'], ['extraKidPrice', 'Price per extra kid (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
+      ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['inclusions', 'Inclusions (one per line)', 'lines'], ['popular', 'Mark as most popular', 'bool'], ['active', 'Active (shown online)', 'bool']],
+    defaults: { gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false },
+  },
+  themes: {
+    label: 'Themes', icon: 'bi-stars', add: 'Add theme', kind: 'addons', list: (c) => c.themes, fixed: { kind: 'theme', unit: 'flat' },
+    hint: 'Parents pick one theme. Inactive themes are hidden from the portal but kept on existing bookings.',
+    cols: ['Theme', 'Price', 'GST', 'Status'],
+    row: (a) => [`<span style="font-size:1.3rem">${escapeHtml(a.emoji)}</span> <strong>${escapeHtml(a.name)}</strong><div class="fm-page-sub">${escapeHtml(a.description)}</div>`, fmMoney(a.price), a.gstRate + '%', yes(a.active)],
+    fields: [['name', 'Name', 'text'], ['emoji', 'Emoji', 'text'], ['price', 'Price (₹)', 'money'], ['gstRate', 'GST rate', 'gst'], ['description', 'Description', 'wide'], ['sortOrder', 'Display order', 'int'], ['active', 'Active', 'bool']],
+    defaults: { emoji: '🎈', gstRate: 18, sortOrder: 0, active: true },
+  },
+  services: {
+    label: 'Extras', icon: 'bi-plus-circle', add: 'Add extra', kind: 'addons', list: (c) => c.services, fixed: { kind: 'service' },
+    hint: 'Optional add-ons. "Per kid" items are multiplied by the number of kids.',
+    cols: ['Extra', 'Price', 'Charged', 'GST', 'Status'],
+    row: (a) => [`<span style="font-size:1.3rem">${escapeHtml(a.emoji)}</span> <strong>${escapeHtml(a.name)}</strong><div class="fm-page-sub">${escapeHtml(a.description)}</div>`, fmMoney(a.price), a.unit === 'per_kid' ? 'Per kid' : 'Flat', a.gstRate + '%', yes(a.active)],
+    fields: [['name', 'Name', 'text'], ['emoji', 'Emoji', 'text'], ['price', 'Price (₹)', 'money'], ['unit', 'Charged', 'unit'], ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['description', 'Description', 'wide'], ['active', 'Active', 'bool']],
+    defaults: { emoji: '✨', unit: 'flat', gstRate: 18, sortOrder: 0, active: true },
+  },
+  rooms: {
+    label: 'Rooms', icon: 'bi-door-open', add: 'Add room', kind: 'rooms', list: (c) => c.rooms,
+    hint: 'Each room hosts one party per slot. Capacity limits the guests a parent can choose.',
+    cols: ['Room', 'Max kids', 'Max guests', 'Status'],
+    row: (r) => [`<span class="pa-room-name"><span class="pa-room-dot" style="background:${escapeHtml(r.color)}"></span><strong>${escapeHtml(r.name)}</strong></span><div class="fm-page-sub">${escapeHtml(r.description)}</div>`, r.maxKids, r.maxGuests, yes(r.active)],
+    fields: [['name', 'Name', 'text'], ['color', 'Colour', 'color'], ['maxKids', 'Maximum kids', 'int'], ['maxGuests', 'Maximum guests (kids + adults)', 'int'], ['description', 'Description', 'wide'], ['sortOrder', 'Display order', 'int'], ['active', 'Active', 'bool']],
+    defaults: { color: '#0E7C66', maxKids: 20, maxGuests: 40, sortOrder: 0, active: true },
+  },
+  slots: {
+    label: 'Time slots', icon: 'bi-clock', add: 'Add slot', kind: 'slots', list: (c) => c.slots,
+    hint: 'Slots are offered in every active room on the chosen weekdays, within the operating hours set under Rules.',
+    cols: ['Slot', 'Time', 'Days', 'Status'],
+    row: (s) => [`<strong>${escapeHtml(s.label)}</strong>`, `${s.startTime} – ${s.endTime}`, s.weekdays.length === 7 ? 'Every day' : s.weekdays.split('').map((d) => WEEKDAYS[d]).join(', '), yes(s.active)],
+    fields: [['label', 'Label', 'text'], ['startTime', 'Starts', 'time'], ['endTime', 'Ends', 'time'], ['weekdays', 'Offered on', 'weekdays'], ['active', 'Active', 'bool']],
+    defaults: { weekdays: '0123456', active: true },
+  },
+  blackouts: {
+    label: 'Closed dates', icon: 'bi-calendar-x', add: 'Close a date', list: (c) => c.blackouts,
+    hint: 'Holidays, maintenance or private events. Existing bookings on that date are not cancelled — you\'ll be told how many there are.',
+    cols: ['Date', 'Room', 'Reason', ''],
+    row: (b) => [fmDate(b.date, { weekday: 'short' }), b.roomId ? escapeHtml((catalog.rooms.find((r) => r.id === b.roomId) || {}).name || 'Room') : 'All rooms', escapeHtml(b.reason || '—'), `<button class="adm-btn adm-btn-danger adm-btn-sm" data-del="${b.id}">Reopen</button>`],
+    fields: [['date', 'Date', 'date'], ['roomId', 'Room', 'room'], ['reason', 'Reason', 'wide']],
+    defaults: {},
+  },
+  rules: { label: 'Rules', icon: 'bi-sliders' },
+};
+let tab = 'packages';
+let catalog = null;
+let editing = null;
+
+function renderTabs() {
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, t]) => `<button type="button" class="${k === tab ? 'active' : ''}" data-tab="${k}"><i class="bi ${t.icon}"></i> ${t.label}</button>`).join('');
+  $('tabs').querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
+}
+
+async function load() {
+  try { catalog = await fmGet('/api/party/catalog?all=1'); } catch (e) { showToast(e.message); return; }
+  render();
+}
+
+function render() {
+  renderTabs();
+  const t = TABS[tab];
+  const isRules = tab === 'rules';
+  $('tableSection').hidden = isRules; $('rulesSection').hidden = !isRules;
+  $('btnAdd').hidden = isRules;
+  $('tabHint').textContent = isRules ? 'Online booking rules. Changes apply to the portal immediately.' : t.hint;
+  if (isRules) return renderRules();
+  $('addLabel').textContent = t.add;
+  $('thead').innerHTML = `<tr>${t.cols.map((c) => `<th>${c}</th>`).join('')}${tab !== 'blackouts' ? '<th></th>' : ''}</tr>`;
+  const rows = t.list(catalog);
+  $('tbody').innerHTML = rows.length ? rows.map((r) => `<tr class="${r.active === false ? 'pa-inactive' : ''}">${t.row(r).map((c) => `<td>${c}</td>`).join('')}${tab !== 'blackouts' ? `<td class="adm-nowrap"><button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${r.id}"><i class="bi bi-pencil"></i> Edit</button> <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${r.id}">${r.active ? 'Deactivate' : 'Activate'}</button></td>` : ''}</tr>`).join('')
+    : `<tr><td colspan="${t.cols.length + 1}"><div class="fm-empty"><i class="bi bi-inbox"></i>Nothing here yet.</div></td></tr>`;
+  $('tbody').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEdit(rows.find((r) => r.id === Number(b.dataset.edit)))));
+  $('tbody').querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
+    const row = rows.find((r) => r.id === Number(b.dataset.toggle));
+    try { await fmSend(`/api/party/setup/${t.kind}/${row.id}`, 'PATCH', { active: !row.active }); showToast(row.active ? 'Deactivated' : 'Activated'); load(); } catch (e) { showToast(e.message); }
+  }));
+  $('tbody').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    try { await fmSend(`/api/party/setup/blackouts/${b.dataset.del}`, 'DELETE'); showToast('Date reopened'); load(); } catch (e) { showToast(e.message); }
+  }));
+}
+
+function fieldHtml([key, label, type], value) {
+  const id = 'f_' + key;
+  const wide = ['lines', 'wide', 'weekdays'].includes(type) ? ' style="grid-column:1/-1"' : '';
+  let input;
+  if (type === 'bool') return `<label class="adm-form-label" style="display:flex;gap:8px;align-items:center;cursor:pointer"${wide}><input type="checkbox" id="${id}" ${value ? 'checked' : ''}> ${label}</label>`;
+  if (type === 'lines') input = `<textarea class="adm-form-control" id="${id}" rows="5">${escapeHtml((value || []).join ? value.join('\n') : value || '')}</textarea>`;
+  else if (type === 'gst') input = `<select class="adm-form-select" id="${id}">${GST.map((g) => `<option value="${g}" ${Number(value) === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>`;
+  else if (type === 'unit') input = `<select class="adm-form-select" id="${id}"><option value="flat" ${value === 'flat' ? 'selected' : ''}>Flat, once per party</option><option value="per_kid" ${value === 'per_kid' ? 'selected' : ''}>Per kid</option></select>`;
+  else if (type === 'room') input = `<select class="adm-form-select" id="${id}"><option value="">All rooms</option>${catalog.rooms.map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('')}</select>`;
+  else if (type === 'weekdays') input = `<div class="pa-weekdays">${WEEKDAYS.map((d, i) => `<label><input type="checkbox" class="wd" value="${i}" ${String(value || '').includes(String(i)) ? 'checked' : ''}> ${d}</label>`).join('')}</div>`;
+  else {
+    const t = { money: 'number', 'money?': 'number', int: 'number', time: 'time', date: 'date', color: 'color' }[type] || 'text';
+    input = `<input type="${t}" class="adm-form-control" id="${id}" value="${escapeHtml(value == null ? '' : value)}" ${t === 'number' ? 'min="0" step="1"' : ''}>`;
+  }
+  return `<div${wide}><label class="adm-form-label" for="${id}">${label}</label>${input}</div>`;
+}
+
+function readField([key, , type]) {
+  const el = $('f_' + key);
+  if (type === 'bool') return el.checked;
+  if (type === 'weekdays') return [...document.querySelectorAll('.wd:checked')].map((i) => i.value).join('');
+  if (type === 'money?') return el.value === '' ? null : Number(el.value);
+  if (['money', 'int', 'gst'].includes(type)) return el.value === '' ? null : Number(el.value);
+  if (type === 'lines') return el.value.split('\n').map((s) => s.trim()).filter(Boolean);
+  if (type === 'room') return el.value ? Number(el.value) : null;
+  return el.value.trim();
+}
+
+function openEdit(row) {
+  const t = TABS[tab];
+  editing = row || null;
+  const values = Object.assign({}, t.defaults, row || {});
+  $('eTitle').textContent = row ? `Edit ${row.name || row.label}` : t.add;
+  $('eForm').innerHTML = t.fields.map((f) => fieldHtml(f, values[f[0]])).join('');
+  $('eError').textContent = '';
+  fmOpenModal('editModal');
+}
+document.querySelectorAll('#editModal [data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal('editModal')));
+$('btnAdd').addEventListener('click', () => openEdit(null));
+$('eSave').addEventListener('click', async () => {
+  const t = TABS[tab];
+  const body = Object.assign({}, t.fixed || {});
+  t.fields.forEach((f) => { body[f[0]] = readField(f); });
+  if (t.fixed && editing) delete body.kind;
+  $('eSave').disabled = true; $('eError').textContent = '';
+  try {
+    if (tab === 'blackouts') {
+      const r = await fmSend('/api/party/setup/blackouts', 'POST', body);
+      showToast(r.existingBookings ? `Date closed. ${r.existingBookings} existing booking(s) on that date still stand — contact those families.` : 'Date closed');
+    } else if (editing) await fmSend(`/api/party/setup/${t.kind}/${editing.id}`, 'PATCH', body);
+    else await fmSend(`/api/party/setup/${t.kind}`, 'POST', body);
+    fmCloseModal('editModal');
+    if (tab !== 'blackouts') showToast('Saved');
+    load();
+  } catch (e) { $('eError').textContent = e.message; } finally { $('eSave').disabled = false; }
+});
+
+// ── Rules ─────────────────────────────────────────────────────────────
+const RULES = [
+  ['partyDepositPercent', 'Deposit to confirm (%)', 'Share of the total paid online to secure the slot'],
+  ['partyHoldMinutes', 'Slot hold while paying (minutes)', 'Released automatically if payment isn\'t completed'],
+  ['partyMinDaysAhead', 'Minimum notice (days)', 'Online bookings must be at least this far ahead'],
+  ['partyMaxDaysAhead', 'Booking window (days ahead)', 'How far ahead parents can book online'],
+  ['partyFreeCancelDays', 'Free cancellation (days before)', 'Full refund if cancelled at least this many days before'],
+  ['partyOpenTime', 'Party hours open', ''],
+  ['partyCloseTime', 'Party hours close', ''],
+];
+async function renderRules() {
+  let s;
+  try { s = await fmGet('/api/fm/settings'); } catch (e) { showToast(e.message); return; }
+  $('rulesForm').innerHTML = RULES.map(([k, label, help]) => `<div><label class="adm-form-label" for="r_${k}">${label}</label>
+    <input class="adm-form-control" id="r_${k}" type="${k.endsWith('Time') ? 'time' : 'number'}" value="${escapeHtml(s[k])}" ${k.endsWith('Time') ? '' : 'min="0" step="1"'}>
+    ${help ? `<div class="fm-page-sub">${help}</div>` : ''}</div>`).join('');
+  $('rulesError').textContent = '';
+  // Party Managers may change the party rules (the server limits them to the party* keys).
+  const canSave = ['super_admin', 'manager', 'party_manager'].includes(getAdminRole());
+  $('rulesSave').hidden = !canSave;
+  $('rulesForm').querySelectorAll('input').forEach((i) => { i.disabled = !canSave; });
+  if (!canSave) $('rulesError').textContent = 'Only a Branch Manager or Super Admin can change booking rules.';
+}
+$('rulesSave').addEventListener('click', async () => {
+  const body = {};
+  RULES.forEach(([k]) => { const v = $('r_' + k).value; body[k] = k.endsWith('Time') ? v : Number(v); });
+  try { await fmSend('/api/fm/settings', 'PATCH', body); showToast('Rules saved'); $('rulesError').textContent = ''; } catch (e) { $('rulesError').textContent = e.message; }
+});
+
+document.addEventListener('admin-session-ready', load);
+</script>
+{% endblock %}

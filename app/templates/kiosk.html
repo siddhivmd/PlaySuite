@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Self Check-in | Funkey Monkey</title>
+  <meta name="description" content="Register your kids and ask to be checked in.">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
+  <style>
+    /* A tablet held by a parent: big type, big targets, one column. */
+    body { background: var(--adm-bg, #f4f6f8); margin: 0; }
+    .kiosk-wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+    .kiosk-logo { display: block; max-width: 240px; margin: 0 auto 12px; }
+    .kiosk-zone { text-align: center; font-weight: 700; color: var(--adm-text-secondary); margin-bottom: 18px; }
+    .kiosk-wrap .adm-form-control { font-size: 1.2rem; min-height: 56px; }
+    .kiosk-wrap .adm-form-label { font-size: 1.05rem; }
+    .kiosk-wrap .adm-choice-btn { min-height: 52px; font-size: 1.05rem; padding: 10px 18px; }
+    .kiosk-wrap .adm-btn-lg { min-height: 60px; font-size: 1.2rem; width: 100%; }
+    .kiosk-kid { border: 2px solid var(--adm-border); border-radius: 14px; padding: 16px; margin-top: 16px; background: #fff; }
+    .kiosk-kid-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 8px; }
+    .kiosk-review-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px dashed var(--adm-border); font-size: 1.1rem; }
+    .kiosk-total { font-size: 1.5rem; font-weight: 800; }
+    .kiosk-done { text-align: center; padding: 48px 12px; }
+    .kiosk-done i { font-size: 5rem; color: var(--adm-green, #16a34a); }
+    .kiosk-error { color: var(--adm-red, #dc2626); font-weight: 600; margin-top: 10px; min-height: 1.2em; }
+  </style>
+</head>
+<body class="admin-page">
+<div class="kiosk-wrap">
+  <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey" class="kiosk-logo">
+  <div class="kiosk-zone" id="zoneName"></div>
+
+  <!-- Signed in once by staff when the tablet is set up; never shown to parents after. -->
+  <div class="adm-card" id="screenSignIn" hidden>
+    <div class="adm-card-title">Tablet sign-in (staff)</div>
+    <div class="adm-form-stack" id="signInForm">
+      <div><label class="adm-form-label" for="kEmail">Tablet account email</label><input type="text" class="adm-form-control" id="kEmail" autocomplete="off"></div>
+      <div>
+        <label class="adm-form-label" for="kPassword">Password</label>
+        <div class="adm-password-wrap">
+          <input type="password" class="adm-form-control" id="kPassword">
+          <button type="button" class="adm-password-toggle" id="kTogglePassword" aria-label="Show password"><i class="bi bi-eye-fill"></i></button>
+        </div>
+      </div>
+    </div>
+    <div class="kiosk-error" id="signInError"></div>
+    <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnSignIn">Sign In</button>
+  </div>
+
+  <!-- 1. The parent's details and each kid's. -->
+  <div class="adm-card" id="screenForm" hidden>
+    <div class="adm-card-title"><i class="bi bi-person-plus-fill"></i> Welcome! Register for play time</div>
+    <div class="adm-form-stack" id="parentForm">
+      <div><label class="adm-form-label" for="fName">Parent's Name</label><input type="text" class="adm-form-control" id="fName" maxlength="200" autocomplete="off" autocapitalize="words"></div>
+      <div><label class="adm-form-label" for="fPhone">Mobile Number</label><input type="tel" class="adm-form-control" id="fPhone" maxlength="10" inputmode="numeric" autocomplete="off"></div>
+      <div><label class="adm-form-label" for="fAlt">Alternate Mobile Number <span class="adm-text-secondary">(optional)</span></label><input type="tel" class="adm-form-control" id="fAlt" maxlength="10" inputmode="numeric" autocomplete="off"></div>
+    </div>
+    <div id="kidsBox"></div>
+    <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKid"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+    <div class="kiosk-error" id="formError"></div>
+    <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnReview">Review <i class="bi bi-arrow-right"></i></button>
+  </div>
+
+  <!-- 2. Check, then submit. -->
+  <div class="adm-card" id="screenReview" hidden>
+    <div class="adm-card-title"><i class="bi bi-card-checklist"></i> Please check your details</div>
+    <div id="reviewBox"></div>
+    <div class="kiosk-review-row"><span class="kiosk-total">Total to pay at the counter</span><span class="kiosk-total" id="reviewTotal">₹0</span></div>
+    <div class="kiosk-error" id="submitError"></div>
+    <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnSubmit"><i class="bi bi-send-check"></i> Submit Check-in Request</button>
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnEdit"><i class="bi bi-pencil"></i> Edit Details</button>
+  </div>
+
+  <!-- 3. Done; back to an empty form for the next family. -->
+  <div class="adm-card kiosk-done" id="screenDone" hidden>
+    <i class="bi bi-check-circle-fill"></i>
+    <h2 class="adm-mt">Thank you!</h2>
+    <p style="font-size:1.2rem;">Your request has been sent. Please pay at the counter &mdash; our staff will verify the payment and check your kids in.</p>
+    <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnNext">Next Family</button>
+  </div>
+</div>
+
+<script>
+// The tablet's own sign-in, kept apart from the staff portal's (fkm_admin_token),
+// so a staff member using the same browser never signs the tablet out.
+const TOKEN_KEY = 'fkm_kiosk_token';
+const PLANS = [{ value: 30, label: '30 Minutes' }, { value: 60, label: '60 Minutes' }];
+const DONE_RESET_MS = 8000;
+let prices = { 30: 0, 60: 0 };
+let doneTimer = null;
+
+function store(op, value) {
+  try {
+    if (op === 'get') return localStorage.getItem(TOKEN_KEY);
+    if (op === 'set') localStorage.setItem(TOKEN_KEY, value);
+    if (op === 'del') localStorage.removeItem(TOKEN_KEY);
+  } catch (_) { /* private mode: signs in again next load */ }
+  return null;
+}
+
+function show(id) {
+  ['screenSignIn', 'screenForm', 'screenReview', 'screenDone'].forEach((s) => {
+    document.getElementById(s).hidden = s !== id;
+  });
+  window.scrollTo(0, 0);
+}
+
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function api(path, method, body) {
+  const res = await fetch(path, {
+    method: method || 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${store('get') || ''}` },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 403) {
+    // Signed out on the server (account set Inactive): staff sign in again.
+    store('del');
+    show('screenSignIn');
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+// ── Sign-in ──────────────────────────────────────────────────────────────
+document.getElementById('kTogglePassword').addEventListener('click', (e) => {
+  const input = document.getElementById('kPassword');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  e.currentTarget.querySelector('i').className = show ? 'bi bi-eye-slash-fill' : 'bi bi-eye-fill';
+  e.currentTarget.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+});
+
+async function start() {
+  if (!store('get')) {
+    show('screenSignIn');
+    return;
+  }
+  const { ok, data } = await api('/api/kiosk/config');
+  if (!ok) return;
+  prices = { 30: data.plan30Price, 60: data.plan60Price };
+  document.getElementById('zoneName').textContent = data.firmName || '';
+  resetForm();
+}
+
+document.getElementById('btnSignIn').addEventListener('click', async () => {
+  const err = document.getElementById('signInError');
+  err.textContent = '';
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: document.getElementById('kEmail').value.trim().toLowerCase(),
+      password: document.getElementById('kPassword').value,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    err.textContent = data.error || 'Sign-in failed.';
+    return;
+  }
+  if (data.role !== 'kiosk') {
+    // A staff login would leave the portal open to every parent.
+    fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${data.token}` } });
+    err.textContent = 'Use the tablet account here (Admin → Tablets), not a staff login.';
+    return;
+  }
+  store('set', data.token);
+  document.getElementById('kPassword').value = '';
+  start();
+});
+
+// ── The form ─────────────────────────────────────────────────────────────
+function choice(container, options, selected, onChange) {
+  container.classList.add('adm-choice-group');
+  container.dataset.value = selected == null ? '' : String(selected);
+  container.innerHTML = options.map((o) =>
+    `<button type="button" class="adm-choice-btn${String(o.value) === container.dataset.value ? ' active' : ''}" data-value="${esc(o.value)}">${o.label}</button>`
+  ).join('');
+  container.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    // Tapping the chosen one again clears it: gender is optional.
+    const same = container.dataset.value === b.dataset.value && container.dataset.optional;
+    container.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+    container.dataset.value = same ? '' : b.dataset.value;
+    if (!same) b.classList.add('active');
+    if (onChange) onChange();
+  }));
+}
+
+function addKid() {
+  const box = document.getElementById('kidsBox');
+  const n = box.children.length + 1;
+  const div = document.createElement('div');
+  div.className = 'kiosk-kid';
+  div.innerHTML = `
+    <div class="kiosk-kid-head"><span>Kid ${n}</span>${n > 1 ? '<button type="button" class="adm-btn adm-btn-secondary k-remove"><i class="bi bi-trash3"></i> Remove</button>' : ''}</div>
+    <div class="adm-form-stack">
+      <div><label class="adm-form-label">Kid's Name</label><input type="text" class="adm-form-control k-name" maxlength="200" autocomplete="off" autocapitalize="words"></div>
+      <div><label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional, DD/MM/YYYY)</span></label><input type="text" class="adm-form-control k-dob" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off"></div>
+      <div><label class="adm-form-label">Gender <span class="adm-text-secondary">(optional)</span></label><div class="k-gender" data-optional="1"></div></div>
+      <div><label class="adm-form-label">Play Time</label><div class="k-plan"></div></div>
+    </div>`;
+  box.appendChild(div);
+  choice(div.querySelector('.k-gender'), [{ value: 'Male', label: 'Boy' }, { value: 'Female', label: 'Girl' }], '');
+  div.querySelector('.k-gender').dataset.optional = '1';
+  choice(div.querySelector('.k-plan'), PLANS.map((p) => ({ value: p.value, label: `${p.label} · ₹${prices[p.value]}` })), 30);
+  const dob = div.querySelector('.k-dob');
+  dob.addEventListener('input', () => {
+    // Slashes typed for the parent: 12042019 -> 12/04/2019.
+    const d = dob.value.replace(/[^0-9]/g, '').slice(0, 8);
+    dob.value = [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/');
+  });
+  const remove = div.querySelector('.k-remove');
+  if (remove) remove.addEventListener('click', () => div.remove());
+  if (n > 1) div.querySelector('.k-name').focus();
+}
+
+['fPhone', 'fAlt'].forEach((id) => document.getElementById(id).addEventListener('input', (e) => {
+  e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+}));
+
+function resetForm() {
+  clearTimeout(doneTimer);
+  ['fName', 'fPhone', 'fAlt'].forEach((id) => { document.getElementById(id).value = ''; });
+  document.getElementById('kidsBox').innerHTML = '';
+  document.getElementById('formError').textContent = '';
+  document.getElementById('submitError').textContent = '';
+  addKid();
+  show('screenForm');
+}
+
+// Enter moves to the next box, the same as on the staff screens.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.matches('input')) return;
+  e.preventDefault();
+  const scope = e.target.closest('.adm-card');
+  const fields = Array.from(scope.querySelectorAll('input')).filter((el) => el.offsetParent !== null);
+  const next = fields[fields.indexOf(e.target) + 1];
+  if (next) next.focus();
+  else if (scope.id === 'screenSignIn') document.getElementById('btnSignIn').click();
+  else document.getElementById('btnReview').click();
+});
+
+function parseDob(text) {
+  if (!text) return { iso: null };
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  if (!m) return { error: 'Enter the date of birth as DD/MM/YYYY, or leave it empty.' };
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(y, mo - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return { error: 'That date of birth is not a real date.' };
+  if (date > new Date()) return { error: 'Date of birth cannot be in the future.' };
+  if (y < 2000) return { error: 'Date of birth must be in the year 2000 or later.' };
+  return { iso: text };
+}
+
+// The request as the server takes it, or an error to show.
+function readForm() {
+  const name = document.getElementById('fName').value.trim();
+  const phone = document.getElementById('fPhone').value.trim();
+  const alt = document.getElementById('fAlt').value.trim();
+  if (!/^[A-Za-z]/.test(name) || /[<>]/.test(name)) return { error: 'Please enter your name.' };
+  if (!/^[6-9][0-9]{9}$/.test(phone)) return { error: 'Enter a valid 10-digit mobile number.' };
+  if (alt && !/^[6-9][0-9]{9}$/.test(alt)) return { error: 'Enter a valid alternate mobile number, or leave it empty.' };
+  if (alt && alt === phone) return { error: 'The alternate number must be different from the mobile number.' };
+  const kids = [];
+  for (const div of document.querySelectorAll('#kidsBox .kiosk-kid')) {
+    const kidName = div.querySelector('.k-name').value.trim();
+    if (!/^[A-Za-z]/.test(kidName) || /[<>]/.test(kidName)) return { error: "Please enter each kid's name." };
+    const dob = parseDob(div.querySelector('.k-dob').value.trim());
+    if (dob.error) return { error: `${kidName}: ${dob.error}` };
+    kids.push({
+      name: kidName,
+      dob: dob.iso || '',
+      gender: div.querySelector('.k-gender').dataset.value || '',
+      plannedDuration: Number(div.querySelector('.k-plan').dataset.value) || 30,
+    });
+  }
+  if (!kids.length) return { error: 'Add at least one kid.' };
+  return { request: { parentName: name, phone, altPhone: alt, kids } };
+}
+
+let pending = null;
+
+document.getElementById('btnAddKid').addEventListener('click', addKid);
+
+document.getElementById('btnReview').addEventListener('click', () => {
+  const { error, request } = readForm();
+  document.getElementById('formError').textContent = error || '';
+  if (error) return;
+  pending = request;
+  const total = request.kids.reduce((sum, k) => sum + (prices[k.plannedDuration] || 0), 0);
+  document.getElementById('reviewBox').innerHTML = `
+    <div class="kiosk-review-row"><span>Parent</span><strong>${esc(request.parentName)}</strong></div>
+    <div class="kiosk-review-row"><span>Mobile</span><strong>${esc(request.phone)}${request.altPhone ? ` / ${esc(request.altPhone)}` : ''}</strong></div>
+    ${request.kids.map((k) => `<div class="kiosk-review-row"><span>${esc(k.name)}${k.dob ? ` · ${esc(k.dob)}` : ''} · ${k.plannedDuration} min</span><strong>₹${esc(prices[k.plannedDuration])}</strong></div>`).join('')}`;
+  document.getElementById('reviewTotal').textContent = `₹${total}`;
+  document.getElementById('submitError').textContent = '';
+  show('screenReview');
+});
+
+document.getElementById('btnEdit').addEventListener('click', () => show('screenForm'));
+
+document.getElementById('btnSubmit').addEventListener('click', async () => {
+  const btn = document.getElementById('btnSubmit');
+  // One press, one request: the button stays locked until the answer, and the
+  // server also treats a repeat of the same form as the same request.
+  if (btn.disabled || !pending) return;
+  btn.disabled = true;
+  try {
+    const { ok, data } = await api('/api/kiosk/requests', 'POST', pending);
+    if (!ok) {
+      document.getElementById('submitError').textContent = data.error || 'Could not send. Please ask our staff.';
+      return;
+    }
+    pending = null;
+    show('screenDone');
+    doneTimer = setTimeout(resetForm, DONE_RESET_MS);
+  } catch (_) {
+    document.getElementById('submitError').textContent = 'No connection. Please try again or ask our staff.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('btnNext').addEventListener('click', resetForm);
+
+start();
+</script>
+</body>
+</html>

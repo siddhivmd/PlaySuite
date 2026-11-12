@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Choose which Funkey Monkey you are working in.">
+  <title>Choose Branch | Funkey Monkey</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
+  <style>
+    /* Wider than the login card — three names with addresses need the room. */
+    .adm-firm-card { max-width: 560px; }
+    .adm-firm-option {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      text-align: left;
+      background: #fff;
+      border: 1px solid var(--adm-border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .adm-firm-option:hover,
+    .adm-firm-option:focus-visible {
+      border-color: var(--adm-accent);
+      background: var(--adm-accent-soft);
+      outline: none;
+    }
+    .adm-firm-badge {
+      flex: 0 0 auto;
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: var(--adm-accent-soft);
+      color: var(--adm-accent);
+      font-weight: 700;
+      font-size: .8rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: .5px;
+    }
+    .adm-firm-text { flex: 1 1 auto; min-width: 0; }
+    .adm-firm-name { font-weight: 700; }
+    .adm-firm-sub {
+      font-size: .85rem;
+      color: var(--adm-text-secondary, #64748b);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body class="admin-page">
+
+  <div class="adm-login-wrap">
+    <div class="adm-login-card adm-firm-card">
+      <div class="adm-mb" style="display:flex;align-items:center;justify-content:center;">
+        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey" class="adm-logo-banner">
+      </div>
+      <h1 class="adm-login-title">Choose a branch</h1>
+      <p class="small text-muted">
+        You manage all three. Pick the one you&rsquo;re working in &mdash; everything you see and
+        record belongs to it.
+      </p>
+
+      <div id="firmError" class="alert alert-danger d-none py-2 small" role="alert"></div>
+      <div id="firmLoading" class="small text-muted py-3">Loading branches&hellip;</div>
+      <div id="firmList"></div>
+
+      <button type="button" class="adm-btn adm-btn-link mt-2" onclick="adminLogout()">
+        <i class="bi bi-box-arrow-right"></i> Sign out
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // This IS the picker, so the auth guard must not bounce us here in a loop.
+    window.__PAGE_ROLES = ['super_admin'];
+    window.__PAGE_SKIP_FIRM_GATE = true;
+  </script>
+  <script src="{{ url_for('static', filename='js/admin-auth-guard.js') }}?v=20261102a"></script>
+  <script>
+    const firmListEl = document.getElementById('firmList');
+    const firmLoadingEl = document.getElementById('firmLoading');
+    const firmErrorEl = document.getElementById('firmError');
+
+    function showFirmError(message) {
+      firmLoadingEl.classList.add('d-none');
+      firmErrorEl.textContent = message;
+      firmErrorEl.classList.remove('d-none');
+    }
+
+    function chooseFirm(firm) {
+      // Recorded on the login session server-side, so the choice does not depend
+      // on this browser being willing to persist anything. Only navigate once the
+      // server confirms it, and say so plainly if it refuses -- silently moving on
+      // is what produced the "pick a zone, land back on the picker" loop.
+      firmErrorEl.classList.add('d-none');
+      fetch('/api/auth/active-firm', {
+        method: 'POST',
+        headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ firmId: firm.id }),
+      })
+        .then((res) => res.json().catch(() => ({})).then((data) => ({ res, data })))
+        .then(({ res, data }) => {
+          if (!res.ok || !data.activeFirmId) {
+            showFirmError(data.error || 'Could not select that branch. Please try again.');
+            return;
+          }
+          setActiveFirm(data.activeFirmId, data.activeFirmName);
+          window.location.href = '/admin/overview';
+        })
+        .catch(() => showFirmError('Could not reach the server. Please try again.'));
+    }
+
+    function renderFirms(firms) {
+      firmLoadingEl.classList.add('d-none');
+      firmListEl.innerHTML = '';
+
+      firms.forEach((firm) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'adm-firm-option';
+
+        const badge = document.createElement('div');
+        badge.className = 'adm-firm-badge';
+        badge.textContent = firm.code;
+
+        const text = document.createElement('div');
+        text.className = 'adm-firm-text';
+        const name = document.createElement('div');
+        name.className = 'adm-firm-name';
+        name.textContent = firm.name;
+        const sub = document.createElement('div');
+        sub.className = 'adm-firm-sub';
+        // The address when there is one; the code is already on the badge, so
+        // fall back to what it means instead of repeating it.
+        sub.textContent = (firm.address || '').trim() || 'Bills issued as ' + firm.code;
+        text.appendChild(name);
+        text.appendChild(sub);
+
+        const chevron = document.createElement('i');
+        chevron.className = 'bi bi-chevron-right text-muted';
+
+        button.appendChild(badge);
+        button.appendChild(text);
+        button.appendChild(chevron);
+        // textContent throughout rather than innerHTML — firm names and addresses
+        // are admin-editable, and this page must not become an injection point.
+        button.addEventListener('click', () => chooseFirm(firm));
+        firmListEl.appendChild(button);
+      });
+    }
+
+    fetch('/api/firms', { headers: adminAuthHeaders() })
+      .then((res) => {
+        if (res.status === 401 || res.status === 403) {
+          window.location.href = '/login';
+          return null;
+        }
+        if (!res.ok) throw new Error('status ' + res.status);
+        return res.json();
+      })
+      .then((firms) => {
+        if (!firms) return;
+        // A closed zone still owns its permanent records so the API keeps
+        // returning it, but it can't be worked in — so it isn't offered.
+        const open = firms.filter((f) => f.active);
+        if (!open.length) {
+          showFirmError('No branches are available right now.');
+          return;
+        }
+        // Funkey Monkey runs a single branch: nothing to choose, go straight in.
+        if (open.length === 1) {
+          chooseFirm(open[0]);
+          return;
+        }
+        renderFirms(open);
+      })
+      .catch(() => showFirmError('Could not load the branches. Please try again.'));
+  </script>
+</body>
+</html>

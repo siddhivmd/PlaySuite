@@ -1,0 +1,210 @@
+{% extends "admin/base.html" %}
+{% block title %}Platform History | Funkey Monkey{% endblock %}
+{% block description %}Complete billing and payment history across the platform.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Platform History</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <label class="adm-inline-label">From <input type="date" class="adm-form-control" id="filterFrom"></label>
+      <label class="adm-inline-label">To <input type="date" class="adm-form-control" id="filterTo"></label>
+      <label class="adm-inline-label">Staff
+        <select class="adm-form-select" id="filterStaff">
+          <option value="">All Staff</option>
+        </select>
+      </label>
+      <label class="adm-inline-label adm-feature-gate" data-feature="new">Offline
+        <select class="adm-form-select" id="filterSync">
+          <option value="">All visits</option>
+          <option value="1">Offline / Flagged only</option>
+        </select>
+      </label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="historyTable">
+        <thead>
+          <tr>
+            <th>Bill No.</th>
+            <th>Parent</th>
+            <th>Mobile Number</th>
+            <th>Kid</th>
+            <th>Date</th>
+            <th>Amount</th>
+            <th>Return Gift</th>
+            <th>Payment Method</th>
+            <th>Staff</th>
+            <th class="adm-col-action">Receipt</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestInvoices = [];
+let filteredInvoices = [];
+
+async function renderHistory() {
+  latestInvoices = (await apiGet('/api/invoices')) || [];
+  populateStaffFilterOptions(document.getElementById('filterStaff'), latestInvoices);
+  renderFilteredHistory();
+}
+
+// Invoices already arrive newest-first from the API, so grouping by date only
+// needs to notice when the date changes, not re-sort anything.
+function dateGroupLabel(dateStr) {
+  const parts = (dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today.getTime() - 86400000);
+  if (d.getTime() === today.getTime()) return 'Today';
+  if (d.getTime() === yesterday.getTime()) return 'Yesterday';
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function renderFilteredHistory() {
+  const tbody = document.querySelector('#historyTable tbody');
+
+  const staffValue = document.getElementById('filterStaff').value;
+  const searchValue = document.getElementById('filterSearch').value;
+  const fromValue = document.getElementById('filterFrom').value;
+  const toValue = document.getElementById('filterTo').value;
+
+  let invoices = applyPaymentAndStaffFilters(latestInvoices, '', staffValue);
+  invoices = applySearchFilter(invoices, searchValue, ['childName', 'customerName', 'billNumber', 'id', 'phone']);
+  invoices = applyDateRangeFilter(invoices, fromValue, toValue, 'date');
+  invoices = applySyncFilter(invoices, document.getElementById('filterSync'));
+  filteredInvoices = invoices;
+  tbody.innerHTML = '';
+
+  if (invoices.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="11" class="adm-table-empty">No payment history matches this filter.</td></tr>';
+    return;
+  }
+
+  let lastGroupLabel = null;
+  invoices.forEach((inv) => {
+    const groupLabel = dateGroupLabel(inv.date);
+    if (groupLabel !== lastGroupLabel) {
+      lastGroupLabel = groupLabel;
+      const groupRow = document.createElement('tr');
+      groupRow.innerHTML = `<td colspan="11" class="adm-table-group-header">${escapeHtml(groupLabel)}</td>`;
+      tbody.appendChild(groupRow);
+    }
+
+    const receiptLink = inv.billNumber
+      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-bill="${escapeHtml(inv.billNumber)}" onclick="openReceiptPdf(this.dataset.bill)"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>`
+      : '—';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600 adm-doc-number">${escapeHtml(inv.billNumber || '—')}</td>
+      <td>${escapeHtml(formatParentName(inv.customerName, inv.phone))}</td>
+      <td>${phoneCellHtml(inv)}</td>
+      <td>${escapeHtml(inv.childName)}</td>
+      <td class="adm-text-date">${escapeHtml(inv.date)}</td>
+      <td>₹${escapeHtml(inv.amount)}${packageVisitPillHtml(inv)}${syncBadgesHtml(inv)}${syncNoteHtml(inv)}</td>
+      <td>${escapeHtml(returnGiftLabel(inv.returnGift, inv.returnGiftName))}${inv.extraGiftName ? `<div class="adm-text-secondary">+ ${escapeHtml(extraGiftText(inv))}</div>` : ''}${autoCheckoutBadgeHtml(inv)}</td>
+      <td>${escapeHtml(paymentText(inv))}</td>
+      <td>${escapeHtml(inv.createdByName || '—')}</td>
+      <td>${receiptLink}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('filterSearch').addEventListener('input', renderFilteredHistory);
+// Native date inputs are inconsistent about when they fire "change" (some
+// browsers/OS date pickers only fire it on blur) — listening for "input" too
+// makes the filter apply the instant a date is picked, not just once you
+// click away.
+document.getElementById('filterFrom').addEventListener('input', renderFilteredHistory);
+document.getElementById('filterFrom').addEventListener('change', renderFilteredHistory);
+document.getElementById('filterTo').addEventListener('input', renderFilteredHistory);
+document.getElementById('filterTo').addEventListener('change', renderFilteredHistory);
+document.getElementById('filterStaff').addEventListener('change', renderFilteredHistory);
+document.getElementById('filterSync').addEventListener('change', renderFilteredHistory);
+
+// Opened from the Daily Summary's "Offline visits" tile:
+// /admin/history?sync=1&from=YYYY-MM-DD&to=YYYY-MM-DD
+(function applyHistoryLinkParams() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('sync') === '1') document.getElementById('filterSync').value = '1';
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+  if (isoDate.test(params.get('from') || '')) document.getElementById('filterFrom').value = params.get('from');
+  if (isoDate.test(params.get('to') || '')) document.getElementById('filterTo').value = params.get('to');
+})();
+
+wireSearchSuggestions(
+  document.getElementById('filterSearch'),
+  document.getElementById('filterSearchSuggestions'),
+  (query) => {
+    const q = query.toLowerCase();
+    const names = new Set();
+    latestInvoices.forEach((inv) => {
+      if ((inv.childName || '').toLowerCase().includes(q)) names.add(inv.childName);
+      const pName = formatParentName(inv.customerName, '');
+      if (pName !== '—' && pName.toLowerCase().includes(q)) names.add(pName);
+      if ((inv.phone || '').toLowerCase().includes(q)) names.add(inv.phone);
+      if (String(inv.billNumber || '').toLowerCase().includes(q)) names.add(String(inv.billNumber));
+    });
+    return Array.from(names);
+  },
+  renderFilteredHistory
+);
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const rows = filteredInvoices.map((inv) => [
+    inv.billNumber || '-',
+    formatParentName(inv.customerName, inv.phone || '', '-'),
+    inv.childName,
+    formatPhoneCsv(inv.phone),
+    formatDateCsv(inv.date),
+    inv.amount,
+    returnGiftLabel(inv.returnGift, inv.returnGiftName, ''),
+    inv.paymentMethod ? paymentText(inv) : '',
+    inv.createdByName || '',
+  ]);
+  downloadCsv('history.csv', ['Bill No.', 'Parent', 'Kid', 'Mobile', 'Date', 'Amount', 'Return Gift', 'Payment Method', 'Staff'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Keeps a record created/updated by another login (same firm) from ever
+  // reading as stale here — matches the polling used on the other live
+  // operational tables (Currently Playing, Today's Check-ins/Checked Out).
+  //
+  // 15s, the same as those tables, even though this is the heaviest request in
+  // the portal by a wide margin: /api/invoices returns every invoice ever
+  // raised, unpaginated. What made the old 15s harmful was not the interval but
+  // that nothing skipped a tick still in flight — once a response took longer
+  // than 15s, each tick queued another identical request behind the last, so
+  // the slower the server got the harder this page pushed, and on gunicorn's
+  // single sync worker that starved the auth guard's own session check (a blank
+  // sidebar). startPolling fixes the cause: at most one of these is ever
+  // outstanding, and none are sent while the tab is in the background. With
+  // that in place the interval can stay at what reception actually wants.
+  //
+  // If this endpoint ever does need to get cheaper, the fix is to stop sending
+  // the entire ledger — not to slow the refresh down. Note that the filters,
+  // search suggestions and CSV export on this page all work across the full set
+  // client-side, so a server-side window is a real change, not a one-liner.
+  startPolling(renderHistory, 15000);
+});
+document.addEventListener('admin-session-ready', renderHistory);
+</script>
+{% endblock %}

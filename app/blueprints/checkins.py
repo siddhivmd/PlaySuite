@@ -1,0 +1,718 @@
+from datetime import datetime
+
+from flask import Blueprint, Response, g, jsonify, request
+
+from ..extensions import db
+from ..models import Cancellation, CheckinSession, Child, Customer, Firm
+from ..security import firm_required, firm_scope, get_scoped, role_required
+from ..services import background, notifications, packages, visits
+from ..services.analytics import _resolve_ist_date_bounds
+from ..services.billing import parse_socks_quantity, parse_socks_sizes
+from ..services.features import new_features_enabled, new_features_required
+from ..services.payments import ERROR as PAYMENT_METHOD_ERROR, SplitAmountError, read_upi_amount
+from ..services.receipts import build_receipt_pdf, build_refund_slip_pdf
+from ..services.validation import has_markup_chars, markup_chars_error
+# The visit logic itself lives in services.visits, shared with the offline
+# sync endpoint (blueprints.sync). These names are kept so everything that
+# imported them from here still finds them.
+from ..services.visits import (  # noqa: F401
+    CANCELLED_RECEIPT_ERROR,
+    NUMBER_ALLOCATION_ATTEMPTS,
+    PAYMENT_METHODS,
+    QuotedAmountChanged,
+    VisitError,
+    commit_with_number_retry as _commit_with_number_retry,
+    firm_for as _firm_for,
+    next_bill_number as _next_bill_number,
+    next_invoice_number as _next_invoice_number,
+    next_refund_number as _next_refund_number,
+    send_receipt_on_whatsapp as _send_receipt_on_whatsapp,
+)
+
+checkins_bp = Blueprint("checkins", __name__, url_prefix="/api/checkins")
+
+
+def _refused(exc):
+    """A VisitError as these endpoints have always answered it: the message
+    (and any extra fields), with no sync-only ``code``."""
+    return jsonify(exc.body()), exc.status
+
+
+@checkins_bp.route("", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+def list_checkins():
+    query = firm_scope(CheckinSession.query, CheckinSession)
+    status = request.args.get("status")
+    if status:
+        query = query.filter_by(status=status)
+    bill_number = request.args.get("billNumber")
+    if bill_number:
+        query = query.filter_by(bill_number=bill_number)
+    if request.args.get("mine") == "true":
+        query = query.filter_by(created_by_id=g.current_admin.id)
+    # One IST day only ("today" or YYYY-MM-DD): what the Today's Check-ins and
+    # Checked Out screens show. Without it every check-in the zone ever had is
+    # sent — and those screens refresh every 15 seconds, so the list they
+    # downloaded grew by a day's worth of rows every day. Checked-out rows are
+    # matched on when they left, everything else on when they arrived, the
+    # same day each screen has always filtered on in the client.
+    day = request.args.get("date")
+    if day:
+        try:
+            start, end, _ = _resolve_ist_date_bounds(None if day == "today" else day)
+        except ValueError:
+            return jsonify({"error": "date must be today or YYYY-MM-DD"}), 400
+        column = CheckinSession.check_out_time if status == "checked_out" else CheckinSession.check_in_time
+        query = query.filter(column >= start, column < end)
+    # Checked-out lists read best with the most recent check-OUT on top (the
+    # last person to leave); every other view is ordered by check-in time.
+    if status == "checked_out":
+        checkins = query.order_by(CheckinSession.check_out_time.desc()).all()
+    else:
+        checkins = query.order_by(CheckinSession.check_in_time.desc()).all()
+    return jsonify([c.to_dict() for c in checkins])
+
+
+@checkins_bp.route("", methods=["POST"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def create_checkin():
+    data = request.get_json(silent=True) or {}
+    customer_id = data.get("customerId")
+    child_ids = data.get("childIds")
+    if child_ids is None and data.get("childId") is not None:
+        child_ids = [data.get("childId")]
+    planned_duration = data.get("plannedDuration")
+    payment_method = (data.get("paymentMethod") or "cash").strip().lower()
+    notes = (data.get("notes") or "").strip()
+    if has_markup_chars(notes):
+        return jsonify({"error": markup_chars_error("Note")}), 400
+    socks_quantity, socks_error = parse_socks_quantity(data.get("socksQuantity"))
+    if socks_error:
+        return jsonify({"error": socks_error}), 400
+
+    socks_sizes, socks_error = parse_socks_sizes(data.get("socksSizes"), socks_quantity)
+    if socks_error:
+        return jsonify({"error": socks_error}), 400
+
+    customer = db.session.get(Customer, customer_id) if customer_id else None
+    if not customer or not child_ids or not planned_duration:
+        return jsonify({"error": "customerId, childIds and plannedDuration are required"}), 400
+    if planned_duration not in (30, 60):
+        return jsonify({"error": "plannedDuration must be 30 or 60"}), 400
+    # Each kid's own plan, in childIds order -- siblings on one bill need not
+    # play for the same time. Optional: absent, every kid gets plannedDuration,
+    # which is all a client from before this sends.
+    planned_durations = data.get("plannedDurations")
+    if planned_durations is not None:
+        if (
+            not isinstance(planned_durations, list)
+            or len(planned_durations) != len(child_ids)
+            or any(isinstance(p, bool) or p not in (30, 60) for p in planned_durations)
+        ):
+            return jsonify({"error": "plannedDurations must give 30 or 60 for each kid in childIds"}), 400
+    if payment_method not in PAYMENT_METHODS:
+        return jsonify({"error": PAYMENT_METHOD_ERROR}), 400
+    # Cash + UPI: the UPI part; the cash part is the rest of the bill.
+    try:
+        upi_amount = read_upi_amount(data)
+    except SplitAmountError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    firm = db.session.get(Firm, g.firm_id)
+    if not firm:
+        return jsonify({"error": "Branch not found"}), 404
+
+    children = []
+    for child_id in child_ids:
+        child = db.session.get(Child, child_id)
+        if not child or child.parent_id != customer.id:
+            return jsonify({"error": "One of the selected kids could not be found"}), 400
+        conflict = visits.open_session_error(child, firm)
+        if conflict:
+            # Only ever the message here, as before the sync endpoint existed.
+            return jsonify({"error": conflict.error}), conflict.status
+        children.append(child)
+
+    # Spend each kid's package on the visit (services.packages) -- only when
+    # the client asks. A client that doesn't know about packages (the Play
+    # build, a portal tab opened before them) quoted the full price, and
+    # quietly billing less than reception just collected is as wrong as more.
+    use_package = data.get("usePackage") is True and new_features_enabled(firm.id)
+
+    # What reception's screen told the family to pay, when the client sends it.
+    # Package cover depends on a balance that can move between that screen and
+    # this request (another counter, an expiry, a price edit), so a different
+    # total here is refused rather than billed -- the client re-reads and
+    # quotes again.
+    expected_amount = data.get("expectedAmount")
+    if expected_amount is not None:
+        if isinstance(expected_amount, bool) or not isinstance(expected_amount, (int, float)):
+            return jsonify({"error": "expectedAmount must be a number"}), 400
+
+    try:
+        created = visits.check_in(
+            firm,
+            g.current_admin,
+            participants=lambda: (customer, children),
+            planned_duration=planned_duration,
+            payment_method=payment_method,
+            upi_amount=upi_amount,
+            notes=notes,
+            socks_quantity=socks_quantity,
+            use_package=use_package,
+            expected_amount=expected_amount,
+            planned_durations=planned_durations,
+            socks_sizes=socks_sizes,
+        )
+    except VisitError as exc:
+        return _refused(exc)
+
+    return jsonify([c.to_dict() for c in created]), 201
+
+
+@checkins_bp.route("/<int:checkin_id>", methods=["PATCH"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def checkout_checkin(checkin_id):
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    try:
+        visits.check_out_guard(checkin)
+    except VisitError as exc:
+        return _refused(exc)
+
+    firm = _firm_for(checkin)
+    if not firm:
+        return jsonify({"error": "Branch not found"}), 404
+
+    # The answer to "Return gift?" in the check-out popup.
+    #
+    # Optional, and absent means "not asked" (stored as NULL), not "no": the app
+    # on reception's phones updates on its own schedule, and a version that does
+    # not ask the question must still be able to check a kid out. Anything that
+    # is present has to be a real boolean -- the string "false" is truthy, and
+    # coercing it would record a gift nobody handed over.
+    data = request.get_json(silent=True) or {}
+    return_gift = data.get("returnGift")
+    if return_gift is not None and not isinstance(return_gift, bool):
+        return jsonify({"error": "returnGift must be true or false"}), 400
+
+    # What was actually handed over. Only meaningful alongside returnGift=True
+    # — a name typed and then the toggle flipped to No before confirming must
+    # not linger on the record, so anything else is dropped rather than stored.
+    return_gift_name = (data.get("returnGiftName") or "").strip() or None
+    if return_gift_name and len(return_gift_name) > 120:
+        return jsonify({"error": "returnGiftName must be 120 characters or fewer"}), 400
+    if has_markup_chars(return_gift_name):
+        return jsonify({"error": markup_chars_error("Return gift name")}), 400
+    # Required only from a client that sends the field at all. The app build on
+    # Play (versionCode 16) predates the name and sends {"returnGift": true}
+    # alone; refusing that would leave reception unable to check a kid out with
+    # a gift until every phone updates. The portal and newer app builds always
+    # send the key, so a blank name from them is still refused.
+    if not return_gift:
+        return_gift_name = None
+    elif not return_gift_name and "returnGiftName" in data:
+        return jsonify({"error": "returnGiftName is required when a gift is given"}), 400
+
+    # The answer to "Did they take their socks?" — same optionality as
+    # returnGift, and for the same reason (an older client that doesn't ask
+    # must still be able to check a kid out).
+    socks_taken = data.get("socksTaken")
+    if socks_taken is not None and not isinstance(socks_taken, bool):
+        return jsonify({"error": "socksTaken must be true or false"}), 400
+
+    try:
+        extra_gift = visits.parse_extra_gift(data.get("extraGift"))
+    except VisitError as exc:
+        return _refused(exc)
+
+    try:
+        visits.check_out(
+            checkin,
+            firm,
+            return_gift=return_gift,
+            return_gift_name=return_gift_name,
+            socks_taken=socks_taken,
+            extra_gift=extra_gift,
+        )
+    except VisitError as exc:
+        return _refused(exc)
+    return jsonify(checkin.to_dict())
+
+
+@checkins_bp.route("/<int:checkin_id>/extend", methods=["PATCH"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def extend_checkin(checkin_id):
+    """One-time +30 minute extension for a 30-minute plan (30 -> 60 min, flat
+    fee), or 30 more minutes of the visit's own package -- see
+    services.visits.extend."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    now = datetime.utcnow()
+    try:
+        visits.extend_guard(checkin, now)
+    except VisitError as exc:
+        return _refused(exc)
+
+    data = request.get_json(silent=True) or {}
+    payment_method = (data.get("paymentMethod") or "").strip().lower()
+    try:
+        upi_amount = read_upi_amount(data)
+    except SplitAmountError as exc:
+        return jsonify({"error": str(exc)}), 400
+    try:
+        visits.extend(
+            checkin, payment_method=payment_method, use_package=data.get("usePackage"), at=now,
+            upi_amount=upi_amount,
+        )
+    except VisitError as exc:
+        return _refused(exc)
+    return jsonify(checkin.to_dict())
+
+
+@checkins_bp.route("/<int:checkin_id>/add-socks", methods=["PATCH"])
+@role_required("super_admin", "manager", "staff")
+@new_features_required
+@firm_required
+def add_socks(checkin_id):
+    """Sells more socks to a kid already on the floor — the parent realising
+    mid-play that they want a pair (or another pair), rather than everything
+    being decided at check-in. Only ever adds to what is already on the
+    session (see CheckinSession.socks_quantity), so a kid who bought socks at
+    check-in and more later still has exactly one socks line, priced
+    correctly, when they check out."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    try:
+        visits.add_socks_guard(checkin)
+    except VisitError as exc:
+        return _refused(exc)
+
+    data = request.get_json(silent=True) or {}
+    quantity, error = parse_socks_quantity(data.get("quantity"))
+    if error:
+        return jsonify({"error": error}), 400
+    if quantity < 1:
+        return jsonify({"error": "quantity must be at least 1"}), 400
+    # The new pairs' sizes, optional, as at check-in.
+    sizes, error = parse_socks_sizes(data.get("sizes"), quantity)
+    if error:
+        return jsonify({"error": error.replace("socksSizes", "sizes")}), 400
+
+    firm = _firm_for(checkin)
+    if not firm:
+        return jsonify({"error": "Branch not found"}), 404
+    try:
+        visits.add_socks(checkin, firm, quantity, sizes=sizes)
+    except VisitError as exc:
+        return _refused(exc)
+    return jsonify(checkin.to_dict())
+
+
+@checkins_bp.route("/<int:checkin_id>/return-gift", methods=["PATCH"])
+@role_required("super_admin", "manager", "staff")
+@new_features_required
+@firm_required
+def update_return_gift(checkin_id):
+    """Corrects the return-gift answer after check-out — reception forgot to
+    type the gift's name in the checkout popup, or typed the wrong one.
+    Checked-out only: a session that hasn't checked out yet still has the
+    original popup to answer this with, and a cancelled one was never given
+    anything."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    try:
+        visits.change_gift_guard(checkin)
+    except VisitError as exc:
+        return _refused(exc)
+
+    data = request.get_json(silent=True) or {}
+    fields, error = parse_gift_change(data)
+    if error:
+        return jsonify({"error": error}), 400
+    try:
+        visits.change_gift(checkin, **fields)
+    except VisitError as exc:
+        return _refused(exc)
+    return jsonify(checkin.to_dict())
+
+
+def parse_gift_change(data):
+    """The body of a return-gift correction as keyword arguments for
+    services.visits.change_gift, or ``(None, error)``. Shared with the sync
+    endpoint's change_gift action."""
+    if "returnGift" not in data and "returnGiftName" not in data:
+        return None, "returnGift or returnGiftName is required"
+    fields = {}
+    if "returnGift" in data:
+        return_gift = data.get("returnGift")
+        if not isinstance(return_gift, bool):
+            return None, "returnGift must be true or false"
+        fields["return_gift"] = return_gift
+    if "returnGiftName" in data:
+        name = (data.get("returnGiftName") or "").strip()
+        if len(name) > 120:
+            return None, "returnGiftName must be 120 characters or fewer"
+        if has_markup_chars(name):
+            return None, markup_chars_error("Return gift name")
+        fields["return_gift_name"] = name or None
+    return fields, None
+
+
+@checkins_bp.route("/<int:checkin_id>/cancel", methods=["POST"])
+@role_required("super_admin", "manager")
+@firm_required
+def cancel_checkin(checkin_id):
+    """Cancel/refund a session — Manager and Super Admin only. Records a
+    Cancellation row (for the Super Admin dashboard) and notifies the parent
+    over WhatsApp."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    if checkin.status == "cancelled":
+        return jsonify({"error": "Already cancelled"}), 409
+    # checkout_checkin already refuses to check out a cancelled session; this
+    # is the missing other direction. Without it, a stale "Currently Playing"
+    # view (up to 15s old) or a double-tap could send a cancel request after
+    # the same kid was already checked out elsewhere, silently overwriting a
+    # completed, paid, invoiced checkout to "cancelled" — which is exactly
+    # what then made its receipt 409 ("generated at check-out") even though
+    # it still showed as checked out in whatever list had already been
+    # fetched before the cancel landed.
+    if checkin.status == "checked_out":
+        return jsonify({"error": "This session has already been checked out and cannot be cancelled"}), 409
+
+    firm = _firm_for(checkin)
+    if not firm:
+        return jsonify({"error": "Branch not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    # Free text, not a closed vocabulary. `Cancellation.REASONS` are still offered as
+    # one-tap suggestions in the apps, but forcing every refund into one of five
+    # buckets meant anything else got filed under the nearest wrong label, and the
+    # refund slip then told the parent something that hadn't happened. Only the
+    # column width is enforced, so a long reason is rejected rather than truncated
+    # into nonsense by the database.
+    reason = (data.get("reason") or "").strip()
+    if not reason:
+        return jsonify({"error": "reason is required"}), 400
+    if len(reason) > Cancellation.REASON_MAX_LENGTH:
+        return jsonify({
+            "error": f"reason must be {Cancellation.REASON_MAX_LENGTH} characters or fewer"
+        }), 400
+    if has_markup_chars(reason):
+        return jsonify({"error": markup_chars_error("Reason")}), 400
+    try:
+        refund_amount = float(data.get("refundAmount"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "refundAmount is required"}), 400
+    if refund_amount < 0:
+        return jsonify({"error": "refundAmount cannot be negative"}), 400
+    # What this cancellation may give back.
+    #
+    # paid_amount is everything collected on the session — play fee, the
+    # extension fee if it was extended, and any socks. Socks come **out** of it
+    # again: a pair of socks leaves the building on the kid's feet, so there is
+    # nothing to give back and the money for it was never in question. Refunding
+    # it would hand back cash for goods the zone has already lost.
+    #
+    # The floor at zero is for the degenerate case of a zone that has priced
+    # play at 0 and sold only socks — refundable must never come out negative
+    # and start rejecting a perfectly valid refund of 0.
+    socks_amount = float(checkin.socks_amount or 0)
+    refundable = checkin.refundable_amount
+    if refund_amount > refundable:
+        if socks_amount > 0:
+            return jsonify({
+                "error": (
+                    f"refundAmount cannot exceed {refundable:.0f} — socks "
+                    f"({socks_amount:.0f}) are not refundable once taken"
+                )
+            }), 400
+        return jsonify({"error": "refundAmount cannot exceed the session amount"}), 400
+
+    # How many of the package minutes this visit spent go back to the package
+    # — the manager's choice, like the refund: a kid who played most of the
+    # visit needn't get it all back. Whole 30-minute blocks, from 0 up to what
+    # the visit spent. Absent (an older client, or no package) gives back all
+    # of it, as cancelling always did.
+    returned_requested = None
+    if data.get("packageMinutesReturned") is not None:
+        raw = data.get("packageMinutesReturned")
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            return jsonify({"error": "packageMinutesReturned must be a whole number"}), 400
+        spent_now = checkin.package_minutes or 0
+        if raw < 0 or raw > spent_now or raw % packages.BLOCK_MINUTES:
+            return jsonify({
+                "error": f"packageMinutesReturned must be 0 to {spent_now}, in steps of {packages.BLOCK_MINUTES}"
+            }), 400
+        returned_requested = raw
+
+    admin = g.current_admin
+
+    # Same claim as checkout, from the other direction: only one of the two may
+    # move a session out of `checked_in`. Without it, a cancel arriving while a
+    # checkout was in flight wrote a Cancellation over a completed, invoiced
+    # sale — the money counted as both taken and refunded.
+    claim = {"won": False}
+    cancellation = None
+
+    def claim_and_refund():
+        nonlocal cancellation
+        claim["won"] = bool(
+            CheckinSession.query
+            .filter(CheckinSession.id == checkin.id, CheckinSession.status == "checked_in")
+            .update({"status": "cancelled"}, synchronize_session=False)
+        )
+        if not claim["won"]:
+            return
+        # The package minutes this visit spent go back to the package, in the
+        # same transaction as the cancel -- re-run with it on a retry.
+        #
+        # Read again under the row lock the claim just took, not off `checkin`:
+        # an extension from the package can commit between this request's first
+        # read and the claim, and MySQL's REPEATABLE READ would otherwise hand
+        # back the pre-extension figure -- returning 30 of the 60 minutes spent.
+        purchase_id, spent = (
+            db.session.query(CheckinSession.package_purchase_id, CheckinSession.package_minutes)
+            .filter(CheckinSession.id == checkin.id)
+            .with_for_update()
+            .one()
+        )
+        spent = spent or 0
+        # Never more than the visit spent, even if an extension changed it
+        # since the request was checked.
+        returned = spent if returned_requested is None else min(returned_requested, spent)
+        packages.give_back_minutes(purchase_id, returned)
+        cancellation = Cancellation(
+            firm_id=checkin.firm_id,
+            checkin_id=checkin.id,
+            bill_number=checkin.bill_number,
+            refund_number=_next_refund_number(datetime.utcnow(), firm),
+            customer_name=checkin.parent_name,
+            phone=checkin.phone,
+            child_name=checkin.child_name,
+            manager_id=admin.id,
+            manager_name=admin.name or admin.email,
+            refund_amount=refund_amount,
+            package_minutes_returned=returned if purchase_id else None,
+            reason=reason,
+        )
+        db.session.add(cancellation)
+
+    _commit_with_number_retry(claim_and_refund)
+    if not claim["won"]:
+        return jsonify({"error": "This session is no longer active and cannot be cancelled"}), 409
+
+    # The WhatsApp notice to the parent follows in the background
+    # (services.background): the cancellation is recorded, and reception
+    # shouldn't wait on Meta for it.
+    background.run_soon(_send_cancellation_notice_job, cancellation.id)
+    db.session.refresh(cancellation)
+    return jsonify(cancellation.to_dict())
+
+
+def _send_cancellation_notice_job(cancellation_id):
+    cancellation = db.session.get(Cancellation, cancellation_id)
+    if not cancellation or cancellation.whatsapp_message_id:
+        return
+    message_id = notifications.send_cancellation_notice(
+        cancellation.phone, cancellation.child_name, cancellation.reason, float(cancellation.refund_amount or 0)
+    )
+    cancellation.notified = bool(message_id)
+    cancellation.whatsapp_message_id = message_id
+    db.session.commit()
+
+
+@checkins_bp.route("/<int:checkin_id>/revert", methods=["POST"])
+@role_required("super_admin", "manager")
+def revert_cancellation(checkin_id):
+    """Reverts a previously cancelled session back to active checked_in status,
+    and removes its cancellation record so analytics and accounting stay accurate."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    if checkin.status != "cancelled":
+        return jsonify({"error": "This session is not cancelled"}), 400
+
+    # One-time, like checkout and cancel: two taps (or two managers) must not
+    # both un-cancel, or the package below would be spent twice for one visit.
+    claimed = (
+        CheckinSession.query
+        .filter(CheckinSession.id == checkin.id, CheckinSession.status == "cancelled")
+        .update({"status": "checked_in"}, synchronize_session=False)
+    )
+    if not claimed:
+        db.session.rollback()
+        return jsonify({"error": "This session is not cancelled"}), 409
+
+    cancellations = (
+        firm_scope(Cancellation.query, Cancellation)
+        .filter_by(checkin_id=checkin.id)
+        .all()
+    )
+
+    # The cancel gave some (or all) of this visit's package minutes back;
+    # un-cancelling takes exactly those again -- expired or not, since the
+    # visit happened before expiry -- or refuses if the package no longer has
+    # them. A cancellation from before the choice existed gave back all of them.
+    if checkin.package_purchase_id:
+        returned = sum(
+            (c.package_minutes_returned if c.package_minutes_returned is not None else (checkin.package_minutes or 0))
+            for c in cancellations
+        ) if cancellations else (checkin.package_minutes or 0)
+        try:
+            packages.spend_minutes(checkin.package_purchase_id, returned, allow_expired=True)
+        except packages.PackageBalanceChanged:
+            db.session.rollback()
+            return jsonify({"error": "The kid's package no longer has the hours this visit used"}), 409
+    for cancellation in cancellations:
+        db.session.delete(cancellation)
+    db.session.commit()
+    db.session.refresh(checkin)
+
+    return jsonify({
+        "success": True,
+        "message": "Cancellation reverted successfully",
+        "checkin": checkin.to_dict(),
+    })
+
+
+
+def _load_receipt_group(bill_number):
+    """Every session on one bill. Firm-scoped: a bill number is only unique
+    *within* a zone (see _next_bill_number), and an unscoped lookup here would
+    be the one place a caller could pull another zone's receipt by guessing a
+    number rather than an id."""
+    checkins = (
+        firm_scope(CheckinSession.query, CheckinSession)
+        .filter_by(bill_number=bill_number)
+        .order_by(CheckinSession.id)
+        .all()
+    )
+    if not checkins:
+        return None, None
+    customer = db.session.get(Customer, checkins[0].customer_id)
+    return checkins, customer
+
+
+def _receipt_response(checkins, customer, filename):
+    pdf_bytes = build_receipt_pdf(
+        checkins, customer, checkins[0].created_by_name, _firm_for(checkins[0])
+    )
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"inline; filename={filename}.pdf"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sending a receipt to the parent on WhatsApp
+# ---------------------------------------------------------------------------
+
+@checkins_bp.route("/<int:checkin_id>/send-receipt", methods=["POST"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def send_receipt(checkin_id):
+    """Sends this session's receipt to the parent on WhatsApp, on request.
+
+    Always available regardless of the zone's auto-send setting — a parent who
+    asks for their bill at the counter should get it whether or not the zone
+    has automatic sending switched on. Re-sending is allowed on purpose: the
+    usual reason anyone presses this twice is that the first one did not
+    arrive.
+    """
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+
+    ok, error = _send_receipt_on_whatsapp(checkin)
+    if not ok:
+        db.session.rollback()
+        return jsonify({"error": error}), 409
+    db.session.commit()
+    return jsonify(checkin.to_dict())
+
+
+@checkins_bp.route("/<int:checkin_id>/receipt.pdf", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+def receipt_pdf_for_child(checkin_id):
+    """Final receipt for a single child, available only once that child has
+    checked out — this is the only point a receipt is issued."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Receipt not found"}), 404
+    if checkin.status == "cancelled":
+        return jsonify({"error": CANCELLED_RECEIPT_ERROR}), 409
+    if checkin.status != "checked_out":
+        return jsonify({"error": "Receipt is available after check-out"}), 409
+
+    # No ownership check here: any of the three roles can list this checkin
+    # (Currently Playing / Checked Out) and check it out regardless of who
+    # created it (create_checkin/checkout_checkin have no such restriction),
+    # so gating the receipt to the original creator only broke a staff
+    # member's own just-completed checkout when someone else had checked
+    # that kid in — "My History"'s own scoping is enforced by its `mine=true`
+    # list filter, not by this endpoint. The *firm* boundary is enforced,
+    # though: get_scoped above is what keeps this to the caller's own zone.
+    customer = db.session.get(Customer, checkin.customer_id)
+    return _receipt_response([checkin], customer, checkin.bill_number)
+
+
+@checkins_bp.route("/receipt/<bill_number>.pdf", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+def receipt_pdf(bill_number):
+    checkins, customer = _load_receipt_group(bill_number)
+    if not checkins:
+        return jsonify({"error": "Receipt not found"}), 404
+
+    # A receipt only exists once a child has checked out. Show only the
+    # checked-out sessions on this bill; if none are out yet, there is no
+    # receipt to print.
+    checked_out = [c for c in checkins if c.status == "checked_out"]
+    if not checked_out:
+        # Every kid on this bill was cancelled — say so, rather than sending
+        # staff to a Check-Out list none of them can appear in.
+        if all(c.status == "cancelled" for c in checkins):
+            return jsonify({"error": CANCELLED_RECEIPT_ERROR}), 409
+        return jsonify({"error": "Receipt is available after check-out"}), 409
+
+    # See receipt_pdf_for_child above for why there's no ownership check here.
+    return _receipt_response(checked_out, customer, bill_number)
+
+
+@checkins_bp.route("/<int:checkin_id>/refund-slip.pdf", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+def refund_slip_pdf(checkin_id):
+    """Refund slip for a cancelled session — the document that stands in for a
+    receipt. A cancelled kid never checks out, so no receipt is ever issued for
+    them; this gives the parent (and the day's books) proof of the refund, with
+    the reason and who processed it."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    if checkin.status != "cancelled":
+        return jsonify({"error": "A refund slip only exists for a cancelled session"}), 409
+
+    # A session is cancelled once, but order by id anyway so the newest row
+    # wins if history ever holds more than one for the same check-in.
+    cancellation = (
+        Cancellation.query.filter_by(checkin_id=checkin.id)
+        .order_by(Cancellation.id.desc())
+        .first()
+    )
+    customer = db.session.get(Customer, checkin.customer_id)
+    pdf_bytes = build_refund_slip_pdf(checkin, cancellation, customer, _firm_for(checkin))
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=REFUND-{checkin.bill_number}.pdf"},
+    )

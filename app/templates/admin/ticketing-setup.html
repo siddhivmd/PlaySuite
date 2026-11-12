@@ -1,0 +1,240 @@
+{% extends "admin/base.html" %}
+{% block title %}Passes &amp; Waivers | Funkey Monkey{% endblock %}
+{% block description %}Play passes, waiver versions, signed waivers and gate rules.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Passes &amp; Waivers <div class="fm-page-sub">What the counter sells and what the gate checks</div></div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-tabs" role="tablist" id="tabs">
+      <button type="button" class="active" data-tab="passes" role="tab"><i class="bi bi-ticket-perforated"></i> Play passes</button>
+      <button type="button" data-tab="versions" role="tab"><i class="bi bi-file-earmark-text"></i> Waiver versions</button>
+      <button type="button" data-tab="signed" role="tab"><i class="bi bi-pen"></i> Signed waivers</button>
+      <button type="button" data-tab="rules" role="tab"><i class="bi bi-sliders"></i> Gate rules</button>
+    </div>
+
+    <section data-panel="passes">
+      <div class="fm-panel-head"><div class="adm-text-secondary">Prices are per kid and include GST. Inactive passes stay on old tickets but can't be sold.</div>
+        <button type="button" class="adm-btn adm-btn-primary" id="btnAddPass"><i class="bi bi-plus-lg"></i> Add pass</button></div>
+      <div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr><th>Pass</th><th>Play time</th><th>Price</th><th>GST</th><th>Min kids</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
+        <tbody id="passRows"></tbody></table></div>
+    </section>
+
+    <section data-panel="versions" hidden>
+      <div class="fm-panel-head"><div class="adm-text-secondary">Publishing new text creates a new version; parents must sign the active version. Earlier signatures stay linked to the version they saw.</div>
+        <button type="button" class="adm-btn adm-btn-primary" id="btnNewVersion"><i class="bi bi-file-earmark-plus"></i> Publish new version</button></div>
+      <div class="fm-grid" id="versionList"></div>
+    </section>
+
+    <section data-panel="signed" hidden>
+      <div class="fm-toolbar"><div class="fm-grow"><label class="adm-form-label" for="sigSearch">Search</label><input type="search" class="adm-form-control" id="sigSearch" placeholder="Parent, child or mobile"></div>
+        <div><a class="adm-btn adm-btn-secondary" href="/waiver" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open public waiver</a></div></div>
+      <div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr><th>Signed</th><th>Parent</th><th>Children</th><th>Version</th><th>Channel</th><th>Valid until</th><th class="adm-col-action">Record</th></tr></thead>
+        <tbody id="sigRows"></tbody></table></div>
+    </section>
+
+    <section data-panel="rules" hidden>
+      <form class="fm-panel" id="rulesForm" style="max-width:720px">
+        <div class="adm-form-stack">
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rWaiverRequired" style="width:20px;height:20px"> Signed waiver required for entry</label>
+          <div class="adm-form-pair">
+            <div><label class="adm-form-label" for="rWaiverDays">Waiver valid for (days)</label><input type="number" class="adm-form-control" id="rWaiverDays" min="1" max="3650"></div>
+            <div><label class="adm-form-label" for="rValidity">Unused ticket valid for (hours)</label><input type="number" class="adm-form-control" id="rValidity" min="1" max="72"></div>
+          </div>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rReentry" style="width:20px;height:20px"> Allow re-entry while play time is left</label>
+          <div class="adm-form-pair">
+            <div><label class="adm-form-label" for="rMaxReentries">Re-entries per ticket</label><input type="number" class="adm-form-control" id="rMaxReentries" min="0" max="20"></div>
+            <div><label class="adm-form-label" for="rCapacity">Play arena capacity (kids)</label><input type="number" class="adm-form-control" id="rCapacity" min="1" max="5000"></div>
+          </div>
+          <div><label class="adm-form-label" for="rDiscount">Most reception can discount without a manager (%)</label><input type="number" class="adm-form-control" id="rDiscount" min="0" max="100" style="max-width:200px"></div>
+        </div>
+        <div class="fm-error" id="rulesError"></div>
+        <button type="submit" class="adm-btn adm-btn-primary adm-mt"><i class="bi bi-check2"></i> Save rules</button>
+      </form>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="passModal" style="display:none;">
+  <form class="fm-modal" id="passForm" role="dialog" aria-modal="true" aria-labelledby="passTitle">
+    <div class="fm-modal-head"><span id="passTitle">Add pass</span><button type="button" class="fm-modal-close" data-close="passModal" aria-label="Close">×</button></div>
+    <div class="fm-modal-body adm-form-stack">
+      <div><label class="adm-form-label" for="pName">Name</label><input class="adm-form-control" id="pName" maxlength="60" required></div>
+      <div><label class="adm-form-label" for="pDesc">Short description</label><input class="adm-form-control" id="pDesc" maxlength="200"></div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="pMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="pMinutes" min="15" max="1440" required></div>
+        <div><label class="adm-form-label" for="pPrice">Price per kid (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
+      </div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="pGst">GST rate</label><select class="adm-form-control" id="pGst"><option>0</option><option>5</option><option>12</option><option selected>18</option><option>28</option></select></div>
+        <div><label class="adm-form-label" for="pMinKids">Minimum kids</label><input type="number" class="adm-form-control" id="pMinKids" min="1" max="100" value="1"></div>
+      </div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="pColor">Colour (tickets &amp; bands)</label><input type="color" class="adm-form-control" id="pColor" value="#0E7C66" style="height:44px;padding:4px"></div>
+        <div><label class="adm-form-label" for="pSort">Order on the counter</label><input type="number" class="adm-form-control" id="pSort" min="0" max="999" value="0"></div>
+      </div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="pActive" checked style="width:18px;height:18px"> On sale</label>
+      <div class="fm-error" id="passError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="passModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Save pass</button></div>
+  </form>
+</div>
+
+<div class="adm-overlay-modal" id="versionModal" style="display:none;">
+  <form class="fm-modal" id="versionForm" role="dialog" aria-modal="true" aria-labelledby="versionTitle" style="width:min(820px,calc(100vw - 32px))">
+    <div class="fm-modal-head"><span id="versionTitle">Publish a new waiver version</span><button type="button" class="fm-modal-close" data-close="versionModal" aria-label="Close">×</button></div>
+    <div class="fm-modal-body adm-form-stack">
+      <div class="adm-alert" style="background:var(--fm-banana-soft);padding:10px 12px;border-radius:10px;font-size:.9rem">Once published, every family must sign this new version before their next entry.</div>
+      <div><label class="adm-form-label" for="vTitle">Title</label><input class="adm-form-control" id="vTitle" maxlength="160" required></div>
+      <div><label class="adm-form-label" for="vBody">Waiver text</label><textarea class="adm-form-control" id="vBody" rows="16" required></textarea></div>
+      <div class="fm-error" id="versionError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="versionModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Publish</button></div>
+  </form>
+</div>
+
+<div class="adm-overlay-modal" id="sigModal" style="display:none;">
+  <div class="fm-modal" role="dialog" aria-modal="true" aria-labelledby="sigTitle">
+    <div class="fm-modal-head"><span id="sigTitle">Waiver record</span><button type="button" class="fm-modal-close" data-close="sigModal" aria-label="Close">×</button></div>
+    <div class="fm-modal-body" id="sigBody"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+let passes = [], versions = [], editingPass = null;
+
+document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs [data-tab]').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+  ({ passes: loadPasses, versions: loadVersions, signed: loadSignatures, rules: loadRules })[b.dataset.tab]();
+}));
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal(b.dataset.close)));
+
+// ── Passes ──
+async function loadPasses() {
+  passes = (await apiGet('/api/ticket-types?all=1')) || [];
+  $('passRows').innerHTML = passes.length ? passes.map((p) => `<tr>
+    <td class="adm-fw-600"><span class="su-swatch" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}<div class="adm-text-secondary" style="font-size:.82rem;font-weight:400">${escapeHtml(p.description)}</div></td>
+    <td>${fmMinutes(p.minutes)}</td><td class="fm-num">${fmMoney(p.price)}</td><td>${p.gstRate}%</td><td>${p.minKids}</td>
+    <td>${p.active ? '<span class="fm-tag fm-tag-green">On sale</span>' : '<span class="fm-tag fm-tag-muted">Inactive</span>'}</td>
+    <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${p.id}">Edit</button></td></tr>`).join('')
+    : '<tr><td colspan="7" class="adm-table-empty">No passes yet.</td></tr>';
+}
+$('passRows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) openPass(passes.find((p) => p.id === Number(b.dataset.edit))); });
+$('btnAddPass').addEventListener('click', () => openPass(null));
+function openPass(p) {
+  editingPass = p;
+  $('passTitle').textContent = p ? `Edit ${p.name}` : 'Add pass';
+  $('pName').value = p ? p.name : ''; $('pDesc').value = p ? p.description : '';
+  $('pMinutes').value = p ? p.minutes : 60; $('pPrice').value = p ? p.price : '';
+  $('pGst').value = String(p ? p.gstRate : 18); $('pMinKids').value = p ? p.minKids : 1;
+  $('pColor').value = p ? p.color : '#0E7C66'; $('pSort').value = p ? p.sortOrder : passes.length;
+  $('pActive').checked = p ? p.active : true; $('passError').textContent = '';
+  fmOpenModal('passModal'); $('pName').focus();
+}
+$('passForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { name: $('pName').value, description: $('pDesc').value, minutes: Number($('pMinutes').value),
+    price: Number($('pPrice').value), gstRate: Number($('pGst').value), minKids: Number($('pMinKids').value),
+    color: $('pColor').value.toUpperCase(), sortOrder: Number($('pSort').value || 0), active: $('pActive').checked };
+  try {
+    await fmSend(editingPass ? `/api/ticket-types/${editingPass.id}` : '/api/ticket-types', editingPass ? 'PATCH' : 'POST', body);
+    fmCloseModal('passModal'); showToast('Pass saved'); loadPasses();
+  } catch (err) { $('passError').textContent = err.message; }
+});
+
+// ── Waiver versions ──
+async function loadVersions() {
+  versions = (await apiGet('/api/waivers/versions')) || [];
+  $('versionList').innerHTML = versions.map((v) => `<div class="fm-panel">
+    <div class="fm-panel-head"><h2 class="fm-panel-title">Version ${v.version} · ${escapeHtml(v.title)} ${v.active ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Retired</span>'}</h2>
+      <div class="adm-text-secondary" style="font-size:.85rem">${v.signatures} signature${v.signatures === 1 ? '' : 's'} · published ${fmDate(v.createdAt)} by ${escapeHtml(v.createdByName || '')}
+      ${v.active ? '' : ` <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-activate="${v.id}">Make active</button>`}</div></div>
+    <div class="su-waiver-text">${escapeHtml(v.body)}</div></div>`).join('') || '<div class="fm-empty">No waiver published yet.</div>';
+}
+$('versionList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-activate]');
+  if (!b) return;
+  if (!confirm('Make this version active? Families will need to sign it before entry.')) return;
+  try { await fmSend(`/api/waivers/versions/${b.dataset.activate}/activate`, 'POST', {}); showToast('Version activated'); loadVersions(); }
+  catch (err) { showToast(err.message); }
+});
+$('btnNewVersion').addEventListener('click', () => {
+  const cur = versions.find((v) => v.active) || versions[0];
+  $('vTitle').value = cur ? cur.title : ''; $('vBody').value = cur ? cur.body : ''; $('versionError').textContent = '';
+  fmOpenModal('versionModal');
+});
+$('versionForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const v = await fmSend('/api/waivers/versions', 'POST', { title: $('vTitle').value, body: $('vBody').value });
+    fmCloseModal('versionModal'); showToast(`Version ${v.version} published`); loadVersions();
+  } catch (err) { $('versionError').textContent = err.message; }
+});
+
+// ── Signed waivers ──
+let sigTimer = null;
+$('sigSearch').addEventListener('input', () => { clearTimeout(sigTimer); sigTimer = setTimeout(loadSignatures, 250); });
+async function loadSignatures() {
+  const rows = (await apiGet(`/api/waivers/signatures?q=${encodeURIComponent($('sigSearch').value.trim())}`)) || [];
+  const now = Date.now();
+  $('sigRows').innerHTML = rows.length ? rows.map((s) => `<tr>
+    <td class="adm-nowrap">${fmDateTime(s.signedAt)}</td>
+    <td class="adm-fw-600">${escapeHtml(s.parentName)}<div class="adm-text-secondary" style="font-size:.82rem;font-weight:400">${escapeHtml(s.phone)}</div></td>
+    <td>${escapeHtml((s.children || []).join(', '))}</td><td>v${s.versionNumber}</td>
+    <td>${s.channel === 'counter' ? 'At counter' : 'Own phone'}</td>
+    <td>${parseUTCDate(s.expiresAt).getTime() > now ? fmDate(s.expiresAt) : '<span class="fm-tag fm-tag-red">Expired</span>'}</td>
+    <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-sig="${s.id}">View</button></td></tr>`).join('')
+    : '<tr><td colspan="7" class="adm-table-empty">No signed waivers found.</td></tr>';
+}
+$('sigRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sig]');
+  if (!b) return;
+  let s;
+  try { s = await fmGet(`/api/waivers/signatures/${b.dataset.sig}`); } catch (err) { showToast(err.message); return; }
+  $('sigTitle').textContent = `${s.parentName} · waiver v${s.versionNumber}`;
+  $('sigBody').innerHTML = `<dl class="fm-dl">
+    <dt>Mobile</dt><dd>${escapeHtml(s.phone)}</dd><dt>Email</dt><dd>${escapeHtml(s.email || '—')}</dd>
+    <dt>Children</dt><dd>${escapeHtml(s.children.join(', '))}</dd>
+    <dt>Emergency</dt><dd>${escapeHtml(s.emergencyName)} · ${escapeHtml(s.emergencyPhone)}</dd>
+    <dt>Medical / allergy</dt><dd>${escapeHtml(s.medicalNotes || 'None given')}</dd>
+    <dt>Accepted</dt><dd>${s.acceptedTerms ? 'Yes — terms and safety declaration' : 'No'}</dd>
+    <dt>Signed</dt><dd>${fmDateTime(s.signedAt)} (${s.channel === 'counter' ? 'at counter' : 'own phone'})</dd>
+    <dt>Valid until</dt><dd>${fmDate(s.expiresAt)}</dd><dt>IP address</dt><dd>${escapeHtml(s.ipAddress || '—')}</dd></dl>
+    ${s.signatureData ? `<div class="adm-form-label adm-mt">Signature</div><img class="su-sig-img" src="${s.signatureData}" alt="Parent's signature">` : ''}
+    <p class="adm-text-secondary" style="font-size:.8rem;margin-top:10px"><i class="bi bi-shield-lock"></i> Viewing this record is logged in the audit log.</p>`;
+  fmOpenModal('sigModal');
+});
+
+// ── Gate rules ──
+async function loadRules() {
+  const s = await apiGet('/api/fm/settings');
+  if (!s) return;
+  $('rWaiverRequired').checked = s.waiverRequired; $('rWaiverDays').value = s.waiverValidityDays;
+  $('rValidity').value = s.ticketValidityHours; $('rReentry').checked = s.reentryAllowed;
+  $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
+}
+$('rulesForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('rulesError').textContent = '';
+  try {
+    await fmSend('/api/fm/settings', 'PATCH', {
+      waiverRequired: $('rWaiverRequired').checked, waiverValidityDays: Number($('rWaiverDays').value),
+      ticketValidityHours: Number($('rValidity').value), reentryAllowed: $('rReentry').checked,
+      maxReentries: Number($('rMaxReentries').value), playCapacity: Number($('rCapacity').value),
+      staffDiscountLimitPercent: Number($('rDiscount').value),
+    });
+    showToast('Gate rules saved');
+  } catch (err) { $('rulesError').textContent = err.message; }
+});
+
+document.addEventListener('admin-session-ready', loadPasses, { once: true });
+</script>
+{% endblock %}

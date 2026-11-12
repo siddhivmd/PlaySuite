@@ -1,0 +1,86 @@
+<!-- Sidebar -->
+<aside class="adm-sidebar" id="admSidebar">
+  <div class="adm-sidebar-logo">
+    <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey" class="adm-logo-banner">
+  </div>
+  <!-- Which branch's books are on screen. Filled in by admin-role.js for every
+       role, not just the Admin who can switch — a manager on a shared machine
+       should be able to tell at a glance. Kept as a sibling of the logo rather
+       than inside it: .adm-sidebar-logo is a fixed 64px flex row. -->
+  <div class="adm-firm-block" id="admFirmBlock" hidden>
+    <div class="adm-firm-strip">
+      <i class="bi bi-shop"></i>
+      <span id="admFirmStripName"></span>
+    </div>
+  </div>
+  <nav class="adm-nav">
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager accountant">Overview</div>
+    <a href="/admin/overview" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'overview' }}" data-roles="super_admin manager accountant"><i class="bi bi-grid-1x2"></i><span>Overview</span></a>
+    <a href="/admin/reports" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'reports' }}" data-roles="super_admin manager accountant"><i class="bi bi-bar-chart-line"></i><span>Reports</span></a>
+    <a href="/admin/transactions" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'transactions' }}" data-roles="super_admin manager accountant"><i class="bi bi-journal-text"></i><span>Transactions</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff gate_operator">Gate &amp; Play</div>
+    <a href="/admin/ticket-counter" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticket-counter' }}" data-roles="super_admin manager staff"><i class="bi bi-ticket-perforated"></i><span>Ticket Counter</span></a>
+    <a href="/admin/gate" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'gate' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-qr-code-scan"></i><span>Gate Scanner</span></a>
+    <a href="/admin/entries" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'entries' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-people"></i><span>Play Sessions</span></a>
+    <a href="{{ url_for('pages.admin_playing') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'playing' }}" data-roles="super_admin manager staff"><i class="bi bi-controller"></i><span>Live Floor</span></a>
+    <a href="{{ url_for('pages.admin_register_kid') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'register-kid' }}" data-roles="super_admin manager staff"><i class="bi bi-person-plus"></i><span>Quick Check-in</span></a>
+    <a href="{{ url_for('pages.admin_checkin_requests') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checkin-requests' }}" data-roles="super_admin manager staff"><i class="bi bi-tablet"></i><span>Kiosk Requests</span><span class="adm-nav-badge" id="admRequestsBadge" hidden>0</span></a>
+    <a href="{{ url_for('pages.admin_checked_out') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checked-out' }}" data-roles="super_admin manager staff"><i class="bi bi-box-arrow-right"></i><span>Checked Out Today</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff party_manager">Parties</div>
+    <a href="/admin/parties" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'parties' }}" data-roles="super_admin manager staff party_manager"><i class="bi bi-balloon-heart"></i><span>Party Bookings</span></a>
+    <a href="/admin/party-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'party-setup' }}" data-roles="super_admin manager party_manager"><i class="bi bi-sliders"></i><span>Party Setup</span></a>
+    <a href="{{ url_for('pages.admin_events') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'events' }}" data-roles="super_admin manager staff"><i class="bi bi-calendar-event"></i><span>Events &amp; Birthdays</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff cafe_staff retail_staff">Café &amp; Retail</div>
+    <a href="/admin/pos" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'pos' }}" data-roles="super_admin manager staff cafe_staff retail_staff"><i class="bi bi-shop"></i><span>Point of Sale</span></a>
+    <a href="/admin/products" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'products' }}" data-roles="super_admin manager cafe_staff retail_staff"><i class="bi bi-box-seam"></i><span>Products &amp; Stock</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff accountant party_manager">Customers</div>
+    <a href="/admin/families" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'families' }}" data-roles="super_admin manager staff accountant party_manager"><i class="bi bi-person-hearts"></i><span>Families</span></a>
+    <a href="{{ url_for('pages.admin_frequent_customers') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'frequent-customers' }}" data-roles="super_admin"><i class="bi bi-star"></i><span>Frequent Visitors</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager">Back Office</div>
+    <a href="{{ url_for('pages.admin_manager_dashboard') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'daily-summary' }}" data-roles="super_admin manager"><i class="bi bi-graph-up"></i><span>Daily Play Summary</span></a>
+    <a href="{{ url_for('pages.admin_monthly_report') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'monthly-report' }}" data-roles="super_admin"><i class="bi bi-calendar3"></i><span>Monthly Play Report</span></a>
+    <a href="{{ url_for('pages.admin_cancellations') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'cancellations' }}" data-roles="super_admin manager"><i class="bi bi-x-circle"></i><span>Cancelled Bills</span></a>
+    <a href="{{ url_for('pages.admin_history') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'history' }}" data-roles="super_admin manager"><i class="bi bi-clock-history"></i><span>Visit History</span></a>
+    <a href="{{ url_for('pages.admin_packages') }}" data-feature="new" class="adm-nav-link adm-role-gate adm-feature-gate {{ 'active' if active_page == 'packages' }}" data-roles="super_admin manager staff"><i class="bi bi-hourglass-split"></i><span>Hour Packages</span></a>
+    <a href="{{ url_for('pages.admin_inventory') }}" data-feature="new" class="adm-nav-link adm-role-gate adm-feature-gate {{ 'active' if active_page == 'inventory' }}" data-roles="super_admin manager"><i class="bi bi-gift"></i><span>Gifts &amp; Socks</span></a>
+
+    <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager">Administration</div>
+    <a href="/admin/team" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'team' }}" data-roles="super_admin manager"><i class="bi bi-person-badge"></i><span>Team &amp; Roles</span></a>
+    <a href="/admin/ticketing-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticketing-setup' }}" data-roles="super_admin manager"><i class="bi bi-ui-checks"></i><span>Passes &amp; Waivers</span></a>
+    <a href="/admin/messages" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'messages' }}" data-roles="super_admin manager"><i class="bi bi-chat-dots"></i><span>Messages</span></a>
+    <a href="/admin/audit" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'audit' }}" data-roles="super_admin manager"><i class="bi bi-shield-check"></i><span>Audit Log</span></a>
+    <a href="{{ url_for('pages.admin_tablets') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'tablets' }}" data-roles="super_admin"><i class="bi bi-tablet-landscape"></i><span>Kiosk Tablets</span></a>
+    <a href="{{ url_for('pages.admin_settings') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'settings' }}" data-roles="super_admin"><i class="bi bi-gear"></i><span>Settings</span></a>
+    <a href="{{ url_for('pages.admin_my_history') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'my-history' }}" data-roles="super_admin manager staff"><i class="bi bi-receipt"></i><span>My Bills</span></a>
+
+    <a href="{{ url_for('pages.manual') }}" class="adm-nav-link" target="_blank" rel="noopener"><i class="bi bi-book"></i><span>User Manual</span></a>
+  </nav>
+  <div class="adm-sidebar-footer">
+    <!-- Placeholders are deliberately neutral. They used to read "AD" / "Admin",
+         which admin-role.js overwrites with the real account on
+         `admin-session-ready` -- but if that event never arrived (a slow or
+         failed /api/auth/me), the placeholder was what stayed on screen. A
+         Manager then saw an empty sidebar above the word "Admin" and reasonably
+         concluded they had been signed in as the Admin. Nothing here may name a
+         role the server has not confirmed. -->
+    <div class="adm-user-card">
+      <div class="adm-avatar" id="admAvatar"><i class="bi bi-person-fill"></i></div>
+      <div class="adm-user-info">
+        <div class="adm-user-name" id="admUserName">Signing in…</div>
+        <div class="adm-user-role" id="admUserRole">—</div>
+      </div>
+      <button class="adm-logout-btn" onclick="openChangePassword()" title="Change Password" aria-label="Change Password">
+        <i class="bi bi-key"></i>
+      </button>
+      <button class="adm-logout-btn" onclick="adminLogout()" title="Logout">
+        <i class="bi bi-box-arrow-right"></i>
+      </button>
+    </div>
+  </div>
+</aside>

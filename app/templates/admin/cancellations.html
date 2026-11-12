@@ -1,0 +1,117 @@
+{% extends "admin/base.html" %}
+{% block title %}Cancelled Bills | Funkey Monkey{% endblock %}
+{% block description %}Every cancellation and refund on record, or filter to one day.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title" id="cancellationsTitle">Cancelled Bills</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Date <input type="date" class="adm-form-control" id="cancellationsDate"></label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="cancellationsTable">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Time</th>
+            <th>Bill Number</th>
+            <th>Mobile Number</th>
+            <th>Kid Name</th>
+            <th>Cancelled By</th>
+            <th>Reason</th>
+            <th>Refund Amount</th>
+            <th>Parent Notified</th>
+            <th class="adm-col-action">Receipt</th>
+          </tr>
+        </thead>
+        <tbody id="cancellationsTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestCancellations = [];
+
+// Left blank on purpose — the default view is every cancellation on record,
+// not just today's. The date field is only for narrowing down to one day;
+// clearing it goes back to "every cancellation" rather than falling back to
+// today, since today is just one more day it can already be set to.
+const cancellationsDateInput = document.getElementById('cancellationsDate');
+cancellationsDateInput.addEventListener('change', loadCancellations);
+
+async function loadCancellations() {
+  const date = cancellationsDateInput.value;
+  const tbody = document.getElementById('cancellationsTableBody');
+  const query = date ? `date=${encodeURIComponent(date)}` : 'all=true';
+  const rows = (await apiGet(`/api/dashboard/cancellations-today?${query}`)) || [];
+  latestCancellations = rows;
+  tbody.innerHTML = '';
+
+  if (rows.length === 0) {
+    const emptyLabel = date ? `No cancellations on ${date}.` : 'No cancellations on record.';
+    tbody.innerHTML = `<tr><td colspan="10" class="adm-table-empty">${escapeHtml(emptyLabel)}</td></tr>`;
+    return;
+  }
+
+  rows.forEach((r) => {
+    const receiptBtn = r.checkinId
+      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openRefundSlipPdf(${r.checkinId})" title="View Refund Slip"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>`
+      : '—';
+
+    // Every day on record can show up here now, not just one selected day —
+    // the date has to be on the row itself so two cancellations at the same
+    // time of day on different dates don't read as the same event.
+    const cancelledAt = r.cancelledAt ? parseUTCDate(r.cancelledAt) : null;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${cancelledAt ? cancelledAt.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</td>
+      <td class="adm-nowrap">${cancelledAt ? cancelledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+      <td class="adm-doc-number">${escapeHtml(r.billNumber || '—')}</td>
+      <td>${escapeHtml(r.phone || '—')}</td>
+      <td>${escapeHtml(r.childName)}</td>
+      <td>${escapeHtml(r.managerName || '—')}</td>
+      <td>${escapeHtml(r.reason)}</td>
+      <td>₹${escapeHtml(r.refundAmount)}</td>
+      <td>${r.notified ? '<span class="adm-status-pill status-green">Sent</span>' : '<span class="adm-status-pill status-red">Failed</span>'}</td>
+      <td>${receiptBtn}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const date = cancellationsDateInput.value;
+  const rows = latestCancellations.map((r) => {
+    const cancelledAt = r.cancelledAt ? parseUTCDate(r.cancelledAt) : null;
+    return [
+      formatDateCsv(cancelledAt ? cancelledAt.toISOString().slice(0, 10) : ''),
+      formatTimeCsv(r.cancelledAt),
+      r.billNumber || '-',
+      formatPhoneCsv(r.phone),
+      r.childName,
+      r.managerName || '-',
+      r.reason,
+      r.refundAmount,
+      r.notified ? 'Sent' : 'Failed',
+    ];
+  });
+  downloadCsv(`cancelled-bills-${date || 'all'}.csv`, ['Date', 'Time', 'Bill Number', 'Mobile Number', 'Kid Name', 'Cancelled By', 'Reason', 'Refund Amount', 'Parent Notified'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Keeps a cancellation recorded by another login (same firm) from ever
+  // reading as stale here — matches the polling already used on the other
+  // live operational tables (Currently Playing, Today's Check-ins/Checked Out).
+  startPolling(loadCancellations, 15000);
+});
+document.addEventListener('admin-session-ready', loadCancellations);
+</script>
+{% endblock %}

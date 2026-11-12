@@ -1,0 +1,51 @@
+{% extends "admin/base.html" %}
+{% block title %}Tickets | Funkey Monkey{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">
+<style>@page { size: A4; margin: 10mm; }</style>
+{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main pr-page" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Tickets <div class="fm-page-sub">Print or show on screen — the QR is scanned at the gate</div></div>
+  </header>
+  <div class="adm-content">
+    <div class="pr-toolbar fm-panel">
+      <button type="button" class="adm-btn adm-btn-primary" onclick="window.print()"><i class="bi bi-printer"></i> Print tickets</button>
+      <a class="adm-btn adm-btn-secondary" id="toBands"><i class="bi bi-upc-scan"></i> Wristbands instead</a>
+    </div>
+    <div class="pr-tickets" id="tickets"><div class="fm-empty">Loading…</div></div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const params = new URLSearchParams(location.search);
+const q = params.get('order') ? `order=${encodeURIComponent(params.get('order'))}` : `ids=${encodeURIComponent(params.get('ids') || '')}`;
+document.getElementById('toBands').href = `/admin/print/wristbands?${q}`;
+async function load() {
+  const data = await apiGet(`/api/tickets/print-data?${q}`);
+  if (!data) return;
+  document.getElementById('tickets').innerHTML = data.tickets.length ? data.tickets.map((t) => `
+    <div class="pr-ticket" style="--pass-color:${escapeHtml(t.color)}">
+      <div class="pr-ticket-head"><strong>Funkey Monkey</strong><span>${escapeHtml(t.ticketTypeName)}</span></div>
+      <div class="pr-ticket-body">
+        <img class="qr" src="${t.qrUrl}" alt="QR code">
+        <div>
+          <div class="pr-ticket-kid">${escapeHtml(t.childName)}</div>
+          <div class="pr-ticket-meta">
+            Play time: <b>${escapeHtml(fmMinutes(t.minutes))}</b> (starts at the gate)<br>
+            Valid for entry until <b>${fmTime(t.validUntil)}</b>, ${fmDate(t.validUntil)}<br>
+            Ticket <b>${escapeHtml(t.ticketNumber)}</b><br>
+            Band ${escapeHtml(t.wristband ? t.wristband.bandCode : '—')} · Paid ${fmMoney(t.price)} (GST incl.)<br>
+            Parent ${escapeHtml(t.maskedPhone)}
+          </div>
+        </div>
+      </div>
+      <div class="pr-ticket-foot"><img src="${t.barcodeUrl}" alt="Barcode ${escapeHtml(t.ticketNumber)}"></div>
+    </div>`).join('') : '<div class="fm-empty">No tickets to print.</div>';
+}
+document.addEventListener('admin-session-ready', load, { once: true });
+</script>
+{% endblock %}

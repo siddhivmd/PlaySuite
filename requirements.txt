@@ -1,0 +1,12 @@
+Flask>=3.0
+Flask-SQLAlchemy>=3.1
+PyMySQL>=1.1
+python-dotenv>=1.0
+PyJWT>=2.8
+reportlab>=4.0
+svglib>=1.5
+requests>=2.31
+
+# Production WSGI server (platform-specific)
+waitress>=3.0; platform_system == "Windows"
+gunicorn>=21.2; platform_system != "Windows"

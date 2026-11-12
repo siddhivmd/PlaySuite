@@ -1,0 +1,48 @@
+{% extends "admin/base.html" %}
+{% block title %}Managers | Funkey Monkey{% endblock %}
+{% block description %}Manage manager login accounts.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Managers</div>
+    <div class="adm-topbar-actions">
+      <button class="adm-btn adm-btn-primary adm-btn-lg" data-bs-toggle="modal" data-bs-target="#addAccountModal"><i class="bi bi-person-plus"></i> Add Manager</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Name or email" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="accountsTable">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th class="adm-col-action">Action</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+{% include "admin/partials/account-modals.html" %}
+{% endblock %}
+{% block scripts_extra %}
+<script>
+document.addEventListener('DOMContentLoaded', () => initAccountsPage('manager'));
+</script>
+{% endblock %}

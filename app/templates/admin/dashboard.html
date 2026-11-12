@@ -1,0 +1,379 @@
+{% extends "admin/base.html" %}
+{% block title %}Dashboard | Funkey Monkey{% endblock %}
+{% block description %}Today's activity at a glance.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Dashboard</div>
+  </header>
+
+  <div class="adm-content">
+    <!-- Today's headline numbers — revenue/bill-count detail lives on Daily
+         Summary; this page's own count/summary tiles below cover "at a
+         glance" without repeating that same hero card. -->
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">30-Minute Plan Kids</div><div class="adm-summary-tile-value" id="statKids30">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">60-Minute Plan Kids</div><div class="adm-summary-tile-value" id="statKids60">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Currently Playing</div><div class="adm-summary-tile-value" id="statPlaying">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Checked Out Today</div><div class="adm-summary-tile-value" id="statCheckedOut">0</div></div>
+      <!-- Only where the zone has the new features (see applyFeatureUI). -->
+      <div class="adm-summary-tile adm-feature-gate" data-feature="new">
+        <div class="adm-summary-tile-label">Socks &amp; Gifts Today</div>
+        <div class="adm-summary-tile-value adm-summary-tile-value-split">
+          <div><i class="bi bi-bag"></i> <span id="statSocksLine">0 pairs</span></div>
+          <div><i class="bi bi-gift"></i> <span id="statGiftsLine">0 given</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="adm-count-grid adm-mt">
+      <a class="adm-count-tile adm-count-tile-link" href="{{ url_for('pages.admin_today_checkins') }}">
+        <div class="adm-count-value" id="countCheckinsToday">0</div>
+        <div class="adm-count-label">Today's Check-ins</div>
+      </a>
+      <a class="adm-count-tile adm-count-tile-link" href="{{ url_for('pages.admin_staff') }}">
+        <div class="adm-count-value" id="countStaff">0</div>
+        <div class="adm-count-label">Staff</div>
+      </a>
+      <a class="adm-count-tile adm-count-tile-link" href="{{ url_for('pages.admin_managers') }}">
+        <div class="adm-count-value" id="countManagers">0</div>
+        <div class="adm-count-label">Managers</div>
+      </a>
+      <a class="adm-count-tile adm-count-tile-link" href="{{ url_for('pages.admin_customers') }}">
+        <div class="adm-count-value" id="countCustomers">0</div>
+        <div class="adm-count-label">Customers</div>
+      </a>
+    </div>
+
+    <div class="adm-chart-grid adm-mt">
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Frequently Visited Customers</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Highest visit count first — your most loyal families.</div>
+        <div id="frequentCustomersList"></div>
+        <a class="adm-btn adm-btn-secondary adm-mt" href="{{ url_for('pages.admin_frequent_customers') }}" style="width:100%;">View All</a>
+      </div>
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Cancelled Bill</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Cancellations/refunds processed today.</div>
+        <div id="cancellationsList"></div>
+        <a class="adm-btn adm-btn-secondary adm-mt" href="{{ url_for('pages.admin_cancellations') }}" style="width:100%;">View All</a>
+      </div>
+    </div>
+
+    <div class="adm-chart-grid adm-mt">
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Check-ins — Last 14 Days</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Daily footfall, so you can spot busy days and staff accordingly.</div>
+        <div class="adm-chart-wrap"><canvas id="chartCheckinsTrend"></canvas></div>
+      </div>
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Revenue — Last 14 Days</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Completed billing amount per day, to track earning trends.</div>
+        <div class="adm-chart-wrap"><canvas id="chartRevenueTrend"></canvas></div>
+      </div>
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Payment Methods</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Share of completed revenue by payment method, for cash/digital reconciliation.</div>
+        <div class="adm-chart-wrap adm-chart-wrap-donut" id="paymentChartWrap"><canvas id="chartPaymentMix"></canvas></div>
+      </div>
+      <div class="adm-card adm-chart-card">
+        <div class="adm-card-title">Busiest Hours</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Check-ins by hour of day (all-time), to plan staffing at peak times.</div>
+        <div class="adm-chart-wrap"><canvas id="chartPeakHours"></canvas></div>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
+<script>
+function isToday(date) {
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+const CHART_INK_SECONDARY = '#4b5563';
+const CHART_INK_MUTED = '#9ca3af';
+const CHART_GRID = '#e5e9ee';
+
+Chart.defaults.font.family = "'Segoe UI', Inter, system-ui, sans-serif";
+Chart.defaults.color = CHART_INK_SECONDARY;
+
+async function loadDashboard() {
+  const [checkins, users, customers, invoices, todaySummary, frequent, cancellations] = await Promise.all([
+    apiGet('/api/checkins'), apiGet('/api/auth/users'), apiGet('/api/customers'), apiGet('/api/invoices'),
+    apiGet('/api/dashboard/super-admin-summary'), apiGet('/api/dashboard/frequent-customers'), apiGet('/api/dashboard/cancellations-today'),
+  ]);
+  const all = checkins || [];
+  const today = all.filter((c) => isToday(parseUTCDate(c.checkInTime)));
+  const playing = all.filter((c) => c.status === 'checked_in');
+  const checkedOutToday = all.filter((c) => c.checkOutTime && isToday(parseUTCDate(c.checkOutTime)));
+  const staff = (users || []).filter((u) => u.role === 'staff');
+  const managers = (users || []).filter((u) => u.role === 'manager');
+
+  document.getElementById('countCheckinsToday').textContent = today.length;
+  document.getElementById('statPlaying').textContent = playing.length;
+  document.getElementById('statCheckedOut').textContent = checkedOutToday.length;
+  document.getElementById('countStaff').textContent = staff.length;
+  document.getElementById('countManagers').textContent = managers.length;
+  document.getElementById('countCustomers').textContent = (customers || []).length;
+
+  if (todaySummary) {
+    document.getElementById('statKids30').textContent = todaySummary.kids30Min;
+    document.getElementById('statKids60').textContent = todaySummary.kids60Min;
+    const pairs = todaySummary.socksQuantity === 1 ? 'pair' : 'pairs';
+    document.getElementById('statSocksLine').textContent = `${todaySummary.socksQuantity} ${pairs} · ₹${(todaySummary.socksAmount || 0).toLocaleString()}`;
+    const giftDetail = (todaySummary.giftBreakdown || []).map((g) => `${g.name} ×${g.count}`).join(', ');
+    document.getElementById('statGiftsLine').textContent = giftDetail
+      ? `${todaySummary.giftsGiven} given (${giftDetail})`
+      : `${todaySummary.giftsGiven} given`;
+  }
+
+  renderFrequentCustomers(frequent || []);
+  renderCancellationsToday(cancellations || []);
+  renderCharts(all, invoices || []);
+}
+
+function renderFrequentCustomers(rows) {
+  const box = document.getElementById('frequentCustomersList');
+  const top3 = rows.slice(0, 3);
+  if (top3.length === 0) {
+    box.innerHTML = '<div class="adm-text-secondary">No visit history yet.</div>';
+    return;
+  }
+  box.innerHTML = top3.map((r) => `
+    <div class="adm-list-row">
+      <div><div class="adm-list-row-name">${escapeHtml(r.childName || r.customerName || '—')}</div><div class="adm-list-row-meta">${escapeHtml(r.phone)}</div></div>
+      <div class="adm-list-row-meta">${escapeHtml(r.totalVisits)} visit${r.totalVisits === 1 ? '' : 's'}</div>
+    </div>
+  `).join('');
+}
+
+let expandedDashboardCancelItems = new Set();
+
+function renderCancellationsToday(rows) {
+  const box = document.getElementById('cancellationsList');
+  if (rows.length === 0) {
+    box.innerHTML = '<div class="adm-text-secondary">No cancellations today.</div>';
+    return;
+  }
+  box.innerHTML = rows.slice(0, 3).map((r) => {
+    const isExpanded = expandedDashboardCancelItems.has(r.id);
+    const cancelledAt = r.cancelledAt ? parseUTCDate(r.cancelledAt) : null;
+    const cancelledAtStr = cancelledAt
+      ? `${cancelledAt.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })} at ${cancelledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : '—';
+    const safeChildName = (r.childName || '').replace(/'/g, "\\'");
+
+    return `
+      <div class="adm-cancel-item ${isExpanded ? 'expanded' : ''}" id="dashCancelItem_${r.id}">
+        <div class="adm-cancel-item-header" onclick="toggleDashboardCancelItem(${r.id})">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <i class="bi bi-chevron-down adm-cancel-item-chevron"></i>
+            <div>
+              <div class="adm-list-row-name">${escapeHtml(r.childName)}</div>
+              <div class="adm-list-row-meta">${escapeHtml(r.reason)} — by ${escapeHtml(r.managerName || '—')}</div>
+            </div>
+          </div>
+          <div class="adm-cancel-item-right">
+            <span class="adm-cancel-item-amount">₹${escapeHtml(r.refundAmount)}</span>
+          </div>
+        </div>
+        <div class="adm-cancel-item-body">
+          <div class="adm-cancel-item-grid">
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Customer / Parent</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.customerName || '—')} (${escapeHtml(r.phone || '—')})</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Bill Number</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.billNumber || '—')}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Refund Number</span>
+              <span class="adm-cancel-field-value">${escapeHtml(r.refundNumber || '—')}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Cancellation Time</span>
+              <span class="adm-cancel-field-value">${cancelledAtStr}</span>
+            </div>
+            <div class="adm-cancel-field">
+              <span class="adm-cancel-field-label">Parent Notified</span>
+              <span class="adm-cancel-field-value">${r.notified ? '<span class="adm-status-pill status-green">Sent</span>' : '<span class="adm-status-pill status-red">Failed</span>'}</span>
+            </div>
+          </div>
+          <div class="adm-cancel-item-actions">
+            ${r.checkinId ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="event.stopPropagation(); openRefundSlipPdf(${r.checkinId})" title="View Refund Slip"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleDashboardCancelItem(id) {
+  if (expandedDashboardCancelItems.has(id)) expandedDashboardCancelItems.delete(id);
+  else expandedDashboardCancelItems.add(id);
+  const el = document.getElementById(`dashCancelItem_${id}`);
+  if (el) el.classList.toggle('expanded', expandedDashboardCancelItems.has(id));
+}
+
+
+// Builds the last `days` calendar-day buckets (oldest first), keyed by a
+// plain "YYYY-MM-DD" local-date string so both checkInTime (a UTC instant)
+// and Invoice.date (already a plain local date string) can bucket into it.
+function buildLastDaysBuckets(days) {
+  const buckets = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    buckets.push({ key, label: d.toLocaleDateString([], { day: 'numeric', month: 'short' }), value: 0 });
+  }
+  return buckets;
+}
+
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function renderCharts(checkins, invoices) {
+  renderCheckinsTrend(checkins);
+  renderRevenueTrend(invoices);
+  renderPaymentMix(invoices);
+  renderPeakHours(checkins);
+}
+
+function renderCheckinsTrend(checkins) {
+  const buckets = buildLastDaysBuckets(14);
+  const byKey = new Map(buckets.map((b) => [b.key, b]));
+  checkins.forEach((c) => {
+    const bucket = byKey.get(localDateKey(parseUTCDate(c.checkInTime)));
+    if (bucket) bucket.value += 1;
+  });
+
+  new Chart(document.getElementById('chartCheckinsTrend'), {
+    type: 'bar',
+    data: {
+      labels: buckets.map((b) => b.label),
+      datasets: [{ label: 'Check-ins', data: buckets.map((b) => b.value), backgroundColor: '#2a78d6', borderRadius: 4, maxBarThickness: 26 }],
+    },
+    options: chartBarOptions((ctx) => `${ctx.parsed.y} check-in${ctx.parsed.y === 1 ? '' : 's'}`),
+  });
+}
+
+function renderRevenueTrend(invoices) {
+  const buckets = buildLastDaysBuckets(14);
+  const byKey = new Map(buckets.map((b) => [b.key, b]));
+  invoices.forEach((inv) => {
+    const bucket = byKey.get(inv.date);
+    if (bucket) bucket.value += Number(inv.amount) || 0;
+  });
+
+  new Chart(document.getElementById('chartRevenueTrend'), {
+    type: 'bar',
+    data: {
+      labels: buckets.map((b) => b.label),
+      datasets: [{ label: 'Revenue', data: buckets.map((b) => b.value), backgroundColor: '#15803d', borderRadius: 4, maxBarThickness: 26 }],
+    },
+    options: chartBarOptions((ctx) => `₹${Math.round(ctx.parsed.y).toLocaleString()}`),
+  });
+}
+
+const PAYMENT_CHART_COLORS = { cash: '#2a78d6', upi: '#eb6834' };
+const PAYMENT_CHART_LABELS = { cash: 'Cash', upi: 'UPI' };
+
+function renderPaymentMix(invoices) {
+  // Cash and UPI only — a Cash + UPI bill counts its part in each.
+  const totals = { cash: 0, upi: 0 };
+  invoices.forEach((inv) => {
+    const [cash, upi] = paymentParts(inv);
+    totals.cash += cash;
+    totals.upi += upi;
+  });
+  const grandTotal = Object.values(totals).reduce((sum, v) => sum + v, 0);
+
+  const wrap = document.getElementById('paymentChartWrap');
+  if (grandTotal <= 0) {
+    wrap.innerHTML = '<div class="adm-text-secondary adm-chart-empty">No completed payments yet.</div>';
+    return;
+  }
+
+  const keys = Object.keys(totals);
+  new Chart(document.getElementById('chartPaymentMix'), {
+    type: 'doughnut',
+    data: {
+      labels: keys.map((k) => PAYMENT_CHART_LABELS[k]),
+      datasets: [{
+        data: keys.map((k) => totals[k]),
+        backgroundColor: keys.map((k) => PAYMENT_CHART_COLORS[k]),
+        borderColor: '#ffffff',
+        borderWidth: 2,
+      }],
+    },
+    options: {
+      cutout: '62%',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { color: CHART_INK_SECONDARY, usePointStyle: true, boxWidth: 8, padding: 16, font: { weight: '600' } },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const pct = grandTotal ? Math.round((ctx.parsed / grandTotal) * 100) : 0;
+              return `${ctx.label}: ₹${Math.round(ctx.parsed).toLocaleString()} (${pct}%)`;
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+function renderPeakHours(checkins) {
+  const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, value: 0 }));
+  checkins.forEach((c) => {
+    buckets[parseUTCDate(c.checkInTime).getHours()].value += 1;
+  });
+
+  new Chart(document.getElementById('chartPeakHours'), {
+    type: 'bar',
+    data: {
+      labels: buckets.map((b) => formatHourLabel(b.hour)),
+      datasets: [{ label: 'Check-ins', data: buckets.map((b) => b.value), backgroundColor: '#4a3aa7', borderRadius: 4, maxBarThickness: 16 }],
+    },
+    options: chartBarOptions(
+      (ctx) => `${ctx.parsed.y} check-in${ctx.parsed.y === 1 ? '' : 's'}`,
+      { x: { ticks: { autoSkip: true, maxTicksLimit: 8 } } }
+    ),
+  });
+}
+
+function formatHourLabel(hour) {
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}${hour < 12 ? 'am' : 'pm'}`;
+}
+
+function chartBarOptions(tooltipLabel, scaleOverrides) {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: tooltipLabel } },
+    },
+    scales: Object.assign({
+      y: { beginAtZero: true, ticks: { precision: 0, color: CHART_INK_MUTED }, grid: { color: CHART_GRID } },
+      x: { grid: { display: false }, ticks: { color: CHART_INK_MUTED } },
+    }, scaleOverrides || {}),
+  };
+}
+
+document.addEventListener('DOMContentLoaded', loadDashboard);
+</script>
+{% endblock %}

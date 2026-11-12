@@ -1,0 +1,281 @@
+"""HTML page routes.
+
+The public marketing site (home, about, services, birthday, membership,
+gallery, contact) is served from Jinja templates that extend ``base.html``.
+It's purely informational — the birthday/membership "book now" forms just
+show a confirmation message client-side, they don't write to the database.
+
+The staff billing/check-in console lives under ``/admin`` and is a separate
+shell (``admin/base.html``) with its own CSS/JS. Its data comes from the
+JSON API via JavaScript. Role access is enforced twice: the sidebar only
+shows links a role is allowed to use, and each template's ``page_roles``
+block tells ``admin-auth-guard.js`` to redirect away anyone who reaches a
+URL their role isn't permitted to see.
+"""
+import os
+
+from flask import Blueprint, current_app, redirect, render_template, send_from_directory, url_for
+
+pages_bp = Blueprint("pages", __name__)
+
+MANUAL_FILENAME = "funkey-monkey-user-manual.pdf"
+
+
+# ---------- Public site ----------
+# Funkey Monkey's public pages: a landing page that lists the live play passes
+# and party packages, the self-service waiver and the party booking portal.
+# The module pages themselves (waiver, booking portal) are built by their
+# blueprints' templates; these routes only render them.
+
+@pages_bp.route("/")
+def index():
+    from ..fm_models import PartyPackage, TicketType
+    from ..services.fm_common import default_firm
+
+    firm = default_firm()
+    passes = packages = []
+    if firm:
+        passes = (TicketType.query.filter_by(firm_id=firm.id, active=True)
+                  .order_by(TicketType.sort_order, TicketType.price).all())
+        packages = (PartyPackage.query.filter_by(firm_id=firm.id, active=True)
+                    .order_by(PartyPackage.sort_order, PartyPackage.price).all())
+    return render_template("public/index.html", active_page="home", firm=firm,
+                           passes=passes, packages=packages)
+
+
+# The old marketing pages are gone; their addresses still land somewhere useful.
+for _old, _target in (("/about", "/"), ("/services", "/"), ("/membership", "/"),
+                      ("/gallery", "/"), ("/contact", "/"), ("/birthday", "/party/book")):
+    pages_bp.add_url_rule(_old, endpoint="old_" + _old.strip("/"),
+                          view_func=(lambda target=_target: redirect(target)))
+
+
+@pages_bp.route("/waiver")
+def waiver():
+    """Self-service safety waiver (gate ticketing module)."""
+    return render_template("public/waiver.html", active_page="waiver")
+
+
+@pages_bp.route("/party/book")
+def party_book():
+    """The 24/7 birthday party booking portal (party module)."""
+    return render_template("public/party_book.html", active_page="party")
+
+
+@pages_bp.route("/party/booking/<token>")
+def party_booking(token):
+    """A booking's confirmation / status page, by its unguessable token."""
+    return render_template("public/party_booking.html", active_page="party", token=token)
+
+
+@pages_bp.route("/pay/checkout/<order_ref>")
+def pay_checkout(order_ref):
+    """The simulated payment gateway's checkout screen (test mode)."""
+    return render_template("public/checkout.html", order_ref=order_ref)
+
+
+@pages_bp.route("/privacy")
+def privacy():
+    """Public privacy policy. Google Play requires this to be reachable without
+    signing in -- it is linked from the Play Store listing for the staff app."""
+    return render_template("public/privacy.html", active_page="privacy")
+
+
+@pages_bp.route("/manual")
+def manual():
+    """The staff & admin user manual, as a PDF.
+
+    Given a short, stable URL of its own rather than being linked as a raw
+    /static path: it is written on the counter notice board, sent to new joiners
+    over WhatsApp, and linked from the public footer, the login page and the
+    admin sidebar -- none of which should have to change if the file is ever
+    renamed. The PDF itself is built by scripts/build_user_manual.py."""
+    return send_from_directory(
+        os.path.join(current_app.static_folder, "docs"),
+        MANUAL_FILENAME,
+        mimetype="application/pdf",
+    )
+
+
+@pages_bp.route("/login")
+def login():
+    return render_template("login.html")
+
+
+# ---------- Staff & Manager (also reachable by Super Admin) ----------
+
+@pages_bp.route("/admin/register-kid")
+def admin_register_kid():
+    return render_template("admin/register-kid.html", active_page="register-kid")
+
+
+@pages_bp.route("/admin/playing")
+def admin_playing():
+    return render_template("admin/playing.html", active_page="playing")
+
+
+@pages_bp.route("/admin/checked-out")
+def admin_checked_out():
+    return render_template("admin/checked-out.html", active_page="checked-out")
+
+
+@pages_bp.route("/admin/my-history")
+def admin_my_history():
+    return render_template("admin/my-history.html", active_page="my-history")
+
+
+# ---------- Manager & Super Admin ----------
+
+@pages_bp.route("/admin/today-checkins")
+def admin_today_checkins():
+    return render_template("admin/today-checkins.html", active_page="today-checkins")
+
+
+@pages_bp.route("/admin/daily-summary")
+def admin_manager_dashboard():
+    return render_template("admin/manager-dashboard.html", active_page="daily-summary")
+
+
+@pages_bp.route("/admin/cancellations")
+def admin_cancellations():
+    """Today's cancelled/refunded bills — Manager sees only their own,
+    Super Admin sees the full day (scoped server-side by the API)."""
+    return render_template("admin/cancellations.html", active_page="cancellations")
+
+
+@pages_bp.route("/admin/inventory")
+def admin_inventory():
+    """Gift and socks stock for the active zone, with the low-stock alert
+    card. Manager and Super Admin only — staff don't get a sidebar link to
+    this, even though they can read the gift catalog itself (the checkout
+    autosuggest needs it)."""
+    return render_template("admin/inventory.html", active_page="inventory")
+
+
+@pages_bp.route("/admin/packages")
+def admin_packages():
+    """Hour-based Package Plans, the Sell Package flow and purchase history.
+    Every role: Staff sell packages and look up purchases; adding and
+    editing plans and the revenue figures are the Admin's and Manager's."""
+    return render_template("admin/packages.html", active_page="packages")
+
+
+# ---------- Super Admin only ----------
+
+@pages_bp.route("/admin/dashboard")
+def admin_dashboard():
+    return render_template("admin/dashboard.html", active_page="dashboard")
+
+
+@pages_bp.route("/admin/frequent-customers")
+def admin_frequent_customers():
+    return render_template("admin/frequent-customers.html", active_page="frequent-customers")
+
+
+@pages_bp.route("/admin/monthly-report")
+def admin_monthly_report():
+    return render_template("admin/monthly-report.html", active_page="monthly-report")
+
+
+@pages_bp.route("/admin/staff")
+def admin_staff():
+    return render_template("admin/staff.html", active_page="staff")
+
+
+@pages_bp.route("/admin/managers")
+def admin_managers():
+    return render_template("admin/managers.html", active_page="managers")
+
+
+@pages_bp.route("/admin/tablets")
+def admin_tablets():
+    return render_template("admin/tablets.html", active_page="tablets")
+
+
+@pages_bp.route("/admin/customers")
+def admin_customers():
+    return render_template("admin/customers.html", active_page="customers")
+
+
+@pages_bp.route("/admin/history")
+def admin_history():
+    return render_template("admin/history.html", active_page="history")
+
+
+@pages_bp.route("/admin/checkin-requests")
+def admin_checkin_requests():
+    return render_template("admin/checkin-requests.html", active_page="checkin-requests")
+
+
+@pages_bp.route("/admin/events")
+def admin_events():
+    return render_template("admin/events.html", active_page="events")
+
+
+@pages_bp.route("/kiosk")
+def kiosk():
+    """The tablet at the entrance: parents register themselves and ask to be
+    checked in (services.checkin_requests). Its own page, outside the staff
+    portal: no sidebar, no logout, its own sign-in."""
+    return render_template("kiosk.html")
+
+
+@pages_bp.route("/admin/overview")
+def admin_overview():
+    """Central dashboard across play, parties, café and retail."""
+    return render_template("admin/overview.html", active_page="overview")
+
+
+@pages_bp.route("/admin/families")
+def admin_families():
+    return render_template("admin/families.html", active_page="families")
+
+
+@pages_bp.route("/admin/families/<int:customer_id>")
+def admin_family(customer_id):
+    return render_template("admin/family.html", active_page="families", customer_id=customer_id)
+
+
+@pages_bp.route("/admin/transactions")
+def admin_transactions():
+    return render_template("admin/transactions.html", active_page="transactions")
+
+
+@pages_bp.route("/admin/reports")
+def admin_reports():
+    return render_template("admin/reports.html", active_page="reports")
+
+
+@pages_bp.route("/admin/team")
+def admin_team():
+    return render_template("admin/team.html", active_page="team")
+
+
+@pages_bp.route("/admin/messages")
+def admin_messages():
+    return render_template("admin/messages.html", active_page="messages")
+
+
+@pages_bp.route("/admin/audit")
+def admin_audit():
+    return render_template("admin/audit.html", active_page="audit")
+
+
+@pages_bp.route("/admin/settings")
+def admin_settings():
+    return render_template("admin/settings.html", active_page="settings")
+
+
+@pages_bp.route("/admin/select-firm")
+def admin_select_firm():
+    """Where a Super Admin picks which branch they're working in — the first
+    thing they see after signing in, and where "Switch Branch" returns them.
+
+    Deliberately its own shell rather than the usual admin layout: until a zone
+    is chosen there is nothing for the sidebar's links to be scoped to."""
+    return render_template("admin/select-firm.html")
+
+
+@pages_bp.route("/admin")
+def admin_home_redirect():
+    return redirect(url_for("pages.admin_register_kid"))

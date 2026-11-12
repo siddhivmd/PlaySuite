@@ -1,0 +1,145 @@
+{% extends "admin/base.html" %}
+{% block title %}Reports | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'accountant'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Reports</div>
+    <div class="adm-topbar-actions">
+      <div class="adm-choice-group" id="rpPresets"></div>
+    </div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-toolbar">
+      <div><label class="adm-form-label" for="rpFrom">From</label><input type="date" class="adm-form-control" id="rpFrom"></div>
+      <div><label class="adm-form-label" for="rpTo">To</label><input type="date" class="adm-form-control" id="rpTo"></div>
+      <div class="fm-page-sub" style="align-self:center" id="rpCaption"></div>
+    </div>
+
+    <div class="fm-kpis">
+      <div class="fm-kpi fm-kpi-accent"><div class="fm-kpi-label">Net revenue</div><div class="fm-kpi-value" id="rNet">—</div><div class="fm-kpi-note" id="rNetNote"></div></div>
+      <div class="fm-kpi fm-kpi-green"><div class="fm-kpi-label">Play tickets</div><div class="fm-kpi-value" id="rPlay">—</div></div>
+      <div class="fm-kpi fm-kpi-violet"><div class="fm-kpi-label">Parties</div><div class="fm-kpi-value" id="rParty">—</div></div>
+      <div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label">Café</div><div class="fm-kpi-value" id="rCafe">—</div></div>
+      <div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Retail</div><div class="fm-kpi-value" id="rRetail">—</div></div>
+      <div class="fm-kpi"><div class="fm-kpi-label">Refunds</div><div class="fm-kpi-value" id="rRefunds">—</div></div>
+    </div>
+
+    <div class="fm-tabs" id="rpTabs">
+      <button class="active" data-tab="revenue" type="button">Revenue</button>
+      <button data-tab="tickets" type="button">Tickets &amp; entries</button>
+      <button data-tab="parties" type="button">Parties</button>
+      <button data-tab="pos" type="button">Café &amp; retail</button>
+      <button data-tab="inventory" type="button">Inventory</button>
+      <button data-tab="payments" type="button">Payments &amp; refunds</button>
+      <button data-tab="customers" type="button">Customers</button>
+    </div>
+    <div id="rpBody"></div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const COLORS = { play: '#0e7c66', party: '#6d4ad6', cafe: '#f5b301', retail: '#e8553d', package: '#2f6fde', event: '#94a3b8' };
+const NAMES = { play: 'Play', party: 'Parties', cafe: 'Café', retail: 'Retail', package: 'Packages', event: 'Events' };
+let data = null, tab = 'revenue', chart = null, chart2 = null;
+const today = fmTodayIso();
+$('rpFrom').max = $('rpTo').max = today;
+
+function isoMinus(days) { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() - days); return d.toLocaleDateString('en-CA'); }
+const PRESETS = [
+  { value: 'today', label: 'Today', from: () => today },
+  { value: '7', label: '7 days', from: () => isoMinus(6) },
+  { value: '30', label: '30 days', from: () => isoMinus(29) },
+  { value: 'month', label: 'This month', from: () => today.slice(0, 8) + '01' },
+];
+renderChoiceButtons($('rpPresets'), PRESETS, '7', (v) => {
+  $('rpFrom').value = PRESETS.find((p) => p.value === v).from(); $('rpTo').value = today; load();
+});
+$('rpFrom').value = isoMinus(6); $('rpTo').value = today;
+
+function table(headers, body, csvName, csvRows) {
+  const id = 'csv' + Math.random().toString(36).slice(2);
+  setTimeout(() => { const b = $(id); if (b) b.onclick = () => downloadCsv(csvName, headers.map((h) => h.replace(/<[^>]+>/g, '')), csvRows); });
+  return `<div class="fm-panel" style="margin-bottom:16px"><div class="fm-panel-head"><span></span><button class="adm-btn adm-btn-secondary adm-btn-sm" id="${id}" type="button"><i class="bi bi-download"></i> CSV</button></div>
+    <div class="adm-table-wrap"><table class="adm-table adm-table-simple"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="adm-table-empty">No data for this period.</td></tr>`}</tbody></table></div></div>`;
+}
+function chartPanel(title, id) { return `<div class="fm-panel" style="margin-bottom:16px"><div class="fm-panel-head"><h2 class="fm-panel-title">${title}</h2></div><div class="fm-chart"><canvas id="${id}"></canvas></div></div>`; }
+function destroyCharts() { [chart, chart2].forEach((c) => c && c.destroy()); chart = chart2 = null; }
+const money = (v) => fmMoney(v);
+const short = (iso) => fmDate(iso, { year: undefined });
+
+function renderTab() {
+  destroyCharts();
+  const d = data, body = $('rpBody');
+  if (!d) return;
+  if (tab === 'revenue') {
+    body.innerHTML = chartPanel('Revenue by day', 'c1') + table(['Date', 'Play', 'Parties', 'Café', 'Retail', 'Packages', 'Events', 'Net'],
+      d.daily.map((r) => `<tr><td>${short(r.date)}</td>${['play', 'party', 'cafe', 'retail', 'package', 'event', 'net'].map((k) => `<td class="fm-num ${k === 'net' ? 'adm-fw-600' : ''}">${money(r[k])}</td>`).join('')}</tr>`).join(''),
+      'revenue-by-day.csv', d.daily.map((r) => [r.date, r.play, r.party, r.cafe, r.retail, r.package, r.event, r.net]));
+    chart = new Chart($('c1'), { type: 'bar', data: { labels: d.daily.map((r) => short(r.date)), datasets: Object.keys(NAMES).map((k) => ({ label: NAMES[k], data: d.daily.map((r) => r[k]), backgroundColor: COLORS[k], stack: 's', borderRadius: 3 })) },
+      options: { maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true } } } });
+  } else if (tab === 'tickets') {
+    const hours = [...Array(24).keys()].slice(9, 23);
+    body.innerHTML = `<div class="fm-grid fm-grid-2">${chartPanel('Gate entries by hour', 'c1')}${chartPanel('Tickets sold per day', 'c2')}</div>`
+      + `<div class="fm-panel" style="margin-bottom:16px"><strong>Active play sessions right now:</strong> ${d.activeSessions}</div>`
+      + table(['Pass', 'Tickets sold', 'Revenue'], d.passes.map((p) => `<tr><td class="adm-fw-600">${escapeHtml(p.name)}</td><td>${p.count}</td><td class="fm-num">${money(p.revenue)}</td></tr>`).join(''),
+        'pass-popularity.csv', d.passes.map((p) => [p.name, p.count, p.revenue]));
+    chart = new Chart($('c1'), { type: 'bar', data: { labels: hours.map((h) => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`), datasets: [{ label: 'Entries', data: hours.map((h) => d.hourlyEntries[h]), backgroundColor: '#0e7c66', borderRadius: 4 }] }, options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+    chart2 = new Chart($('c2'), { type: 'line', data: { labels: d.daily.map((r) => short(r.date)), datasets: [{ label: 'Tickets', data: d.daily.map((r) => r.tickets), borderColor: '#6d4ad6', backgroundColor: 'rgba(109,74,214,.12)', fill: true, tension: .3 }] }, options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  } else if (tab === 'parties') {
+    const p = d.parties;
+    body.innerHTML = `<div class="fm-kpis">${Object.entries(p.byStatus).map(([s, n]) => `<div class="fm-kpi"><div class="fm-kpi-label">${fmTag(s)}</div><div class="fm-kpi-value">${n}</div></div>`).join('') || '<div class="fm-page-sub">No parties in this period.</div>'}</div>`
+      + table(['Package', 'Bookings', 'Booked value'], p.byPackage.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.count}</td><td class="fm-num">${money(r.value)}</td></tr>`).join(''), 'party-packages.csv', p.byPackage.map((r) => [r.name, r.count, r.value]))
+      + `<div class="fm-grid fm-grid-2">` + table(['Theme', 'Bookings'], p.themes.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-themes.csv', p.themes)
+      + table(['Add-on', 'Bookings'], p.addons.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-addons.csv', p.addons) + `</div>`;
+  } else if (tab === 'pos') {
+    body.innerHTML = `<div class="fm-kpis"><div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label">Café sales</div><div class="fm-kpi-value">${money(d.cafeSales)}</div></div><div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Retail sales</div><div class="fm-kpi-value">${money(d.retailSales)}</div></div></div>`
+      + table(['Product', 'Type', 'Qty sold', 'Sales'], d.products.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.kind === 'cafe' ? 'Café' : 'Retail'}</td><td>${r.qty}</td><td class="fm-num">${money(r.revenue)}</td></tr>`).join(''), 'top-products.csv', d.products.map((r) => [r.name, r.kind, r.qty, r.revenue]));
+  } else if (tab === 'inventory') {
+    const cost = d.inventory.reduce((s, r) => s + r.costValue, 0), sell = d.inventory.reduce((s, r) => s + r.sellValue, 0);
+    body.innerHTML = `<div class="fm-kpis"><div class="fm-kpi"><div class="fm-kpi-label">Stock at cost</div><div class="fm-kpi-value">${money(cost)}</div></div><div class="fm-kpi"><div class="fm-kpi-label">Stock at selling price</div><div class="fm-kpi-value">${money(sell)}</div></div><div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Low stock items</div><div class="fm-kpi-value">${d.inventory.filter((r) => r.low).length}</div></div></div>`
+      + table(['Product', 'SKU', 'Category', 'In stock', 'Reorder at', 'Cost value', 'Sell value'], d.inventory.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${escapeHtml(r.sku)}</td><td>${escapeHtml(r.category)}</td><td>${r.low ? `<span class="fm-tag fm-tag-red">${r.stock}</span>` : r.stock}</td><td>${r.lowStockLevel}</td><td class="fm-num">${money(r.costValue)}</td><td class="fm-num">${money(r.sellValue)}</td></tr>`).join(''),
+        'inventory.csv', d.inventory.map((r) => [r.name, r.sku, r.category, r.stock, r.lowStockLevel, r.costValue, r.sellValue]));
+  } else if (tab === 'payments') {
+    const m = d.totals.byMethod;
+    body.innerHTML = `<div class="fm-grid fm-grid-2">${chartPanel('Payment methods (net)', 'c1')}<div class="fm-panel" style="margin-bottom:16px"><dl class="fm-dl">${Object.entries(m).map(([k, v]) => `<dt>${fmMethod(k)}</dt><dd class="fm-num">${money(v)}</dd>`).join('')}<dt>Refunds</dt><dd class="fm-num fm-neg">${money(d.totals.refunds)}</dd></dl></div></div>`
+      + table(['Date', 'Module', 'Reference', 'Customer', 'Method', 'Amount'], d.refunds.map((r) => `<tr><td>${fmDateTime(r.at)}</td><td>${escapeHtml(r.moduleLabel)}</td><td>${escapeHtml(r.reference)}</td><td>${escapeHtml(r.customerName || r.phone || '—')}</td><td>${fmMethod(r.method)}</td><td class="fm-num fm-neg">${money(r.amount)}</td></tr>`).join(''), 'refunds.csv', d.refunds.map((r) => [r.at, r.moduleLabel, r.reference, r.customerName, r.method, r.amount]));
+    chart = new Chart($('c1'), { type: 'doughnut', data: { labels: Object.keys(m).map(fmMethod), datasets: [{ data: Object.values(m).map((v) => Math.max(0, v)), backgroundColor: ['#0e7c66', '#2f6fde', '#6d4ad6', '#f5b301'], borderWidth: 0 }] }, options: { maintainAspectRatio: false, animation: false, cutout: '60%', plugins: { legend: { position: 'right' } } } });
+  } else {
+    body.innerHTML = table(['Family', 'Mobile', 'Transactions', 'Spent (net)'], d.topCustomers.map((c) => `<tr><td class="adm-fw-600"><a href="/admin/families/${c.customerId}">${escapeHtml(formatParentName(c.name, c.phone, 'Parent'))}</a></td><td>${escapeHtml(c.phone)}</td><td>${c.visits}</td><td class="fm-num">${money(c.amount)}</td></tr>`).join(''),
+      'customer-spending.csv', d.topCustomers.map((c) => [c.name, formatPhoneCsv(c.phone), c.visits, c.amount]));
+  }
+}
+
+$('rpTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  document.querySelectorAll('#rpTabs button').forEach((x) => x.classList.toggle('active', x === b));
+  renderTab();
+});
+
+async function load() {
+  try {
+    data = await fmGet(`/api/fm/reports?from=${$('rpFrom').value}&to=${$('rpTo').value}`);
+    const t = data.totals;
+    const whole = (v) => fmMoney(v, { decimals: 0 });
+    $('rNet').textContent = whole(t.net);
+    $('rNetNote').textContent = `${whole(t.gross)} taken`;
+    $('rPlay').textContent = whole(t.byModule.play);
+    $('rParty').textContent = whole(t.byModule.party);
+    $('rCafe').textContent = whole(t.byModule.cafe);
+    $('rRetail').textContent = whole(t.byModule.retail);
+    $('rRefunds').textContent = whole(t.refunds);
+    $('rpCaption').textContent = `${fmDate(data.from)} – ${fmDate(data.to)}`;
+    renderTab();
+  } catch (e) { showToast(e.message); }
+}
+$('rpFrom').addEventListener('change', load);
+$('rpTo').addEventListener('change', load);
+document.addEventListener('admin-session-ready', load);
+</script>
+{% endblock %}

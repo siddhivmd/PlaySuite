@@ -1,0 +1,347 @@
+{% extends "admin/base.html" %}
+{% block title %}Today's Checked Out | Funkey Monkey{% endblock %}
+{% block description %}Kids checked out of the play zone today.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Today's Checked Out</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row" id="filterRow">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <label class="adm-inline-label adm-role-gate" data-roles="super_admin manager">Payment
+        <div class="adm-choice-group" id="filterPayment"></div>
+      </label>
+      <label class="adm-inline-label adm-role-gate" data-roles="super_admin manager">Staff
+        <select class="adm-form-select" id="filterStaff">
+          <option value="">All Staff</option>
+        </select>
+      </label>
+      <label class="adm-inline-label adm-feature-gate" data-feature="new">Offline
+        <select class="adm-form-select" id="filterSync">
+          <option value="">All visits</option>
+          <option value="1">Offline / Flagged only</option>
+        </select>
+      </label>
+      <span class="adm-filter-spacer adm-role-gate" data-roles="super_admin manager"></span>
+      <button type="button" class="adm-btn adm-btn-secondary adm-role-gate" data-roles="super_admin manager" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="checkedOutTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Parent</th>
+            <th>Check In</th>
+            <th>Check Out</th>
+            <th>Duration</th>
+            <th>Amount Paid</th>
+            <th>Return Gift</th>
+            <th class="adm-role-gate" data-roles="super_admin manager">Payment Method</th>
+            <th class="adm-role-gate" data-roles="super_admin manager">Checked In By</th>
+            <th class="adm-col-action">Receipt</th>
+          </tr>
+        </thead>
+        <tbody id="checkedOutTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<!-- Correcting the return-gift answer after the fact — reception forgot to
+     type it in the checkout popup, or typed the wrong one. Only the gift's
+     name is asked: "Change" means a gift was already given (fix its name),
+     "Add" means none was recorded (saving a name records it as given). The
+     rare "nothing was actually given" correction is the small link under the
+     field, behind a confirm. -->
+<div class="adm-overlay-modal" id="changeGiftOverlay" style="display:none;">
+  <div class="adm-confirm-card adm-gift-card" role="dialog" aria-modal="true" aria-labelledby="cgTitle">
+    <div class="adm-confirm-title" id="cgTitle">Change Return Gift</div>
+    <div class="adm-confirm-row"><span>Kid Name</span><strong id="cgKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>At Check-out</span><strong id="cgCurrentStatus">—</strong></div>
+
+    <div class="adm-gift-field">
+      <label class="adm-form-label" for="cgNameInput" id="cgNameLabel">Gift name</label>
+      <div class="adm-search-wrap">
+        <input type="text" class="adm-form-control" id="cgNameInput" maxlength="120" placeholder="e.g. Key chain, Ball" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+        <div class="adm-search-suggestions" id="cgNameSuggestions" style="display:none;"></div>
+      </div>
+      <div class="adm-field-error" id="cgNameError"></div>
+      <button type="button" class="adm-link-btn adm-gift-not-given" id="btnGiftNotGiven" hidden>Gift was not given</button>
+    </div>
+
+    <div class="adm-confirm-actions">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" id="btnChangeGiftClose">Cancel</button>
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnChangeGiftSave">Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+function isToday(date) {
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+let latestCheckedOutToday = [];
+let filteredCheckedOutToday = [];
+
+async function renderCheckedOutTable() {
+  const checkins = (await apiGet('/api/checkins?status=checked_out&date=today')) || [];
+  latestCheckedOutToday = checkins.filter((c) => c.checkOutTime && isToday(parseUTCDate(c.checkOutTime)));
+  if (canSeeStaffFilters()) {
+    populateStaffFilterOptions(document.getElementById('filterStaff'), latestCheckedOutToday);
+    const paymentGroup = document.getElementById('filterPayment');
+    if (paymentGroup && !paymentGroup.children.length) {
+      renderChoiceButtons(paymentGroup, [
+        { value: '', label: 'All' },
+        { value: 'cash', label: 'Cash' },
+        { value: 'upi', label: 'UPI' },
+        { value: 'split', label: 'Cash + UPI' },
+      ], '', renderFilteredCheckedOut);
+    }
+  }
+  renderFilteredCheckedOut();
+}
+
+function renderFilteredCheckedOut() {
+  const tbody = document.getElementById('checkedOutTableBody');
+  const showExtra = canSeeStaffFilters();
+
+  const paymentValue = showExtra ? choiceGroupValue(document.getElementById('filterPayment')) : '';
+  const staffValue = showExtra ? document.getElementById('filterStaff').value : '';
+  const searchValue = document.getElementById('filterSearch').value;
+
+  let todays = applyPaymentAndStaffFilters(latestCheckedOutToday, paymentValue, staffValue);
+  todays = applySearchFilter(todays, searchValue, ['childName', 'parentName', 'phone', 'billNumber']);
+  todays = applySyncFilter(todays, document.getElementById('filterSync'));
+  filteredCheckedOutToday = todays;
+  tbody.innerHTML = '';
+
+  if (todays.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${showExtra ? 11 : 9}" class="adm-table-empty">No kids have checked out today yet.</td></tr>`;
+    return;
+  }
+
+  todays.forEach((item) => {
+    const timeIn = parseUTCDate(item.checkInTime);
+    const timeOut = parseUTCDate(item.checkOutTime);
+    const extraCells = showExtra
+      ? `<td>${escapeHtml(paymentText(item))}</td><td>${escapeHtml(item.createdByName || '—')}</td>`
+      : '';
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(item.childName)}${socksLineHtml(item)}${sessionNoteHtml(item.notes)}</td>
+      <td>${escapeHtml(formatParentName(item.parentName, item.phone))}<div class="adm-text-secondary">${phoneCellHtml(item)}</div></td>
+      <td class="adm-nowrap">${timeIn.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td class="adm-nowrap">${timeOut.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td>${formatDuration(item.actualDuration)}</td>
+      <td>₹${escapeHtml(item.totalAmount != null ? item.totalAmount : item.paidAmount)}${packageVisitPillHtml(item)}${syncBadgesHtml(item)}${syncNoteHtml(item)}</td>
+      <td>${escapeHtml(returnGiftLabel(item.returnGift, item.returnGiftName))}${item.extraGiftName ? `<div class="adm-text-secondary">+ ${escapeHtml(extraGiftText(item))}</div>` : ''}${autoCheckoutBadgeHtml(item)}</td>
+      ${extraCells}
+      <td class="adm-action-stack">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openChildReceiptPdf(${item.id})"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>
+        ${whatsAppButtonHtml(item)}
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm ${admFeatureGateClass()}" data-feature="new" onclick="openChangeGift(${item.id})"><i class="bi bi-gift"></i> ${item.returnGift ? 'Change' : 'Add'} Return Gift</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+// "Send on WhatsApp", plus what happened last time it was pressed.
+//
+// A booking with no number on file gets a disabled button saying so, rather
+// than a live one that fails at the counter — the number is the thing that has
+// to be fixed, and reception can see that without pressing anything.
+function whatsAppButtonHtml(item) {
+  if (!item.phone) {
+    return '<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" disabled title="No mobile number on file"><i class="bi bi-whatsapp"></i> No number</button>';
+  }
+  const label = item.receiptSent ? 'Sent ✓' : 'WhatsApp';
+  return `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-send-receipt="${item.id}"><i class="bi bi-whatsapp"></i> ${label}</button>`;
+}
+
+// Delegated, because the table is re-rendered by the 15s refresh and a handler
+// bound to a row would be thrown away with it.
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-send-receipt]');
+  if (!button) return;
+  const id = button.getAttribute('data-send-receipt');
+
+  // Sending costs money per message and takes a second or two, so the button
+  // locks immediately: a double-tap must not send the parent two receipts.
+  button.disabled = true;
+  const original = button.innerHTML;
+  button.innerHTML = '<i class="bi bi-hourglass-split"></i> Sending…';
+
+  const { ok, data } = await apiSend(`/api/checkins/${id}/send-receipt`, 'POST', {});
+  if (!ok) {
+    button.disabled = false;
+    button.innerHTML = original;
+    alert(data.error || 'Could not send the receipt on WhatsApp.');
+    return;
+  }
+  button.innerHTML = '<i class="bi bi-whatsapp"></i> Sent ✓';
+  showToast('Receipt sent on WhatsApp.');
+  renderCheckedOutTable();
+});
+
+// Live for every role — Search/Payment/Staff (where visible) all re-filter immediately.
+document.getElementById('filterSearch').addEventListener('input', renderFilteredCheckedOut);
+document.getElementById('filterStaff').addEventListener('change', renderFilteredCheckedOut);
+document.getElementById('filterSync').addEventListener('change', renderFilteredCheckedOut);
+
+wireSearchSuggestions(
+  document.getElementById('filterSearch'),
+  document.getElementById('filterSearchSuggestions'),
+  (query) => {
+    const q = query.toLowerCase();
+    const names = new Set();
+    latestCheckedOutToday.forEach((c) => {
+      if ((c.childName || '').toLowerCase().includes(q)) names.add(c.childName);
+      const pName = formatParentName(c.parentName, c.phone);
+      if (pName !== '—' && pName.toLowerCase().includes(q)) names.add(pName);
+      if ((c.phone || '').toLowerCase().includes(q)) names.add(c.phone);
+      if ((c.billNumber || '').toLowerCase().includes(q)) names.add(c.billNumber);
+    });
+    return Array.from(names);
+  },
+  renderFilteredCheckedOut
+);
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const rows = filteredCheckedOutToday.map((item) => [
+    item.childName,
+    formatParentName(item.parentName, item.phone, '-'),
+    formatPhoneCsv(item.phone),
+    formatTimeCsv(item.checkInTime),
+    formatTimeCsv(item.checkOutTime),
+    formatDuration(item.actualDuration),
+    item.totalAmount != null ? item.totalAmount : item.paidAmount,
+    returnGiftLabel(item.returnGift, item.returnGiftName, ''),
+    item.paymentMethod ? paymentText(item) : '',
+    item.createdByName || '',
+  ]);
+  downloadCsv('todays-checked-out.csv', ['Kid Name', 'Parent', 'Mobile', 'Check In', 'Check Out', 'Duration', 'Amount Paid', 'Return Gift', 'Payment Method', 'Checked In By'], rows);
+});
+
+// ── Change / Add Return Gift (correcting the checkout popup's answer) ────
+// Asks only for the gift's name. A visit that already has a gift is a name
+// fix ("Change"); one without ("Add") becomes Given once a name is saved. The
+// server contract is unchanged: PATCH /return-gift with returnGift and
+// returnGiftName (see update_return_gift).
+let pendingChangeGift = null;  // full check-in row awaiting the gift correction
+
+function setChangeGiftNameError(message) {
+  const input = document.getElementById('cgNameInput');
+  const errorEl = document.getElementById('cgNameError');
+  input.classList.toggle('adm-input-invalid', !!message);
+  errorEl.textContent = message || '';
+  errorEl.classList.toggle('visible', !!message);
+}
+
+function closeChangeGift() {
+  pendingChangeGift = null;
+  document.getElementById('changeGiftOverlay').style.display = 'none';
+}
+
+function openChangeGift(id) {
+  if (!admFeatureEnabled()) return;
+  const item = latestCheckedOutToday.find((c) => c.id === id);
+  if (!item) return;
+  pendingChangeGift = item;
+  const hasGift = item.returnGift === true;
+  document.getElementById('cgKidName').textContent = item.childName;
+  // What was actually answered at checkout, before anything here is touched.
+  document.getElementById('cgCurrentStatus').textContent = returnGiftLabel(item.returnGift, item.returnGiftName, 'Not asked');
+  document.getElementById('cgTitle').textContent = hasGift ? 'Change Return Gift' : 'Add Return Gift';
+  document.getElementById('cgNameLabel').textContent = hasGift ? 'Gift name' : 'Which gift was given?';
+  document.getElementById('cgNameInput').value = hasGift ? (item.returnGiftName || '') : '';
+  // Only a visit marked Given has a "Given" to take back.
+  document.getElementById('btnGiftNotGiven').hidden = !hasGift;
+  setChangeGiftNameError(null);
+  document.getElementById('changeGiftOverlay').style.display = 'flex';
+}
+
+async function saveReturnGift(payload) {
+  const btn = document.getElementById('btnChangeGiftSave');
+  const notGivenBtn = document.getElementById('btnGiftNotGiven');
+  btn.disabled = true;
+  notGivenBtn.disabled = true;
+  try {
+    const { ok, data } = await apiSend(`/api/checkins/${pendingChangeGift.id}/return-gift`, 'PATCH', payload);
+    if (!ok) {
+      alert(data.error || 'Could not update the return gift.');
+      return;
+    }
+    closeChangeGift();
+    renderCheckedOutTable();
+    // Stock moved (restocked the old gift, took one of the new): refresh it.
+    syncGiftCatalog();
+  } finally {
+    btn.disabled = false;
+    notGivenBtn.disabled = false;
+  }
+}
+
+wireGiftNameSuggestions(
+  document.getElementById('cgNameInput'),
+  document.getElementById('cgNameSuggestions')
+);
+
+document.getElementById('btnChangeGiftClose').addEventListener('click', closeChangeGift);
+
+document.getElementById('cgNameInput').addEventListener('input', () => setChangeGiftNameError(null));
+// Enter saves — unless it just picked a highlighted suggestion (that keydown
+// is marked handled by the suggestion list, which runs first).
+document.getElementById('cgNameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.defaultPrevented) {
+    e.preventDefault();
+    document.getElementById('btnChangeGiftSave').click();
+  }
+});
+
+document.getElementById('btnChangeGiftSave').addEventListener('click', async () => {
+  if (!pendingChangeGift) return;
+  const name = document.getElementById('cgNameInput').value.trim();
+  if (!name) {
+    setChangeGiftNameError('Enter which gift was given.');
+    document.getElementById('cgNameInput').focus();
+    return;
+  }
+  const problem = giftStockProblem(name, pendingChangeGift.returnGift ? pendingChangeGift.returnGiftName : null);
+  if (problem) {
+    setChangeGiftNameError(problem);
+    document.getElementById('cgNameInput').focus();
+    return;
+  }
+  await saveReturnGift({ returnGift: true, returnGiftName: canonicalGiftName(name) });
+});
+
+// Correcting a wrong "Given": nothing was handed over after all.
+document.getElementById('btnGiftNotGiven').addEventListener('click', async () => {
+  if (!pendingChangeGift) return;
+  const was = returnGiftLabel(true, pendingChangeGift.returnGiftName);
+  if (!confirm(`Mark ${pendingChangeGift.childName} as no return gift given? This replaces "${was}".`)) return;
+  await saveReturnGift({ returnGift: false, returnGiftName: '' });
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  startPolling(renderCheckedOutTable, 15000);
+});
+document.addEventListener('admin-session-ready', renderCheckedOutTable);
+// Needed for the Change Gift autosuggest — on session-ready, not page load,
+// because only the session says whether this zone has the gift catalog.
+document.addEventListener('admin-session-ready', syncGiftCatalog);
+</script>
+{% endblock %}

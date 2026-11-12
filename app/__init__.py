@@ -1,0 +1,484 @@
+"""Application factory for Funkey Monkey.
+
+Usage:
+    from app import create_app
+    app = create_app()            # DevelopmentConfig by default
+
+``wsgi.py`` selects the config via the ``APP_ENV`` environment variable for
+production servers (gunicorn / waitress).
+"""
+import click
+from flask import Flask, render_template
+from werkzeug.security import generate_password_hash
+
+from .config import DevelopmentConfig
+from .extensions import db
+from . import models  # noqa: F401  (import so tables register on db.metadata)
+from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
+
+
+def create_app(config_class=DevelopmentConfig):
+    app = Flask(__name__)
+    app.config.from_object(config_class)
+
+    db.init_app(app)
+
+    _ensure_schema(app)
+    _ensure_firms(app)
+    _register_blueprints(app)
+    _register_error_handlers(app)
+    _register_cli(app)
+
+    from .security import add_renewed_token_header
+    app.after_request(add_renewed_token_header)
+
+    from .services.scheduler import start_with_first_request
+    start_with_first_request(app)
+    app.after_request(_conditional_api_reads)
+
+    return app
+
+
+def _ensure_schema(app):
+    """Lightweight, idempotent column adds for tables that already exist —
+    this project has no migration framework, and ``db.create_all()`` never
+    alters an existing table. Each entry is guarded by an inspector check so
+    it runs at most once and is a no-op on fresh installs (table not created
+    yet) and on already-migrated databases. Kept deliberately small; anything
+    more involved than an additive nullable column should use real migrations.
+    """
+    from sqlalchemy import inspect, text
+
+    # (table, column, DDL type) — additive, nullable columns only.
+    pending = [
+        ("checkin_sessions", "overtime_payment_method", "VARCHAR(20)"),
+        ("checkin_sessions", "extended", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "extension_amount", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "extension_payment_method", "VARCHAR(20)"),
+        # Cash + UPI (services.payments): the UPI part of a split payment.
+        ("checkin_sessions", "upi_amount", "DECIMAL(10,2) NULL"),
+        ("checkin_sessions", "extension_upi_amount", "DECIMAL(10,2) NULL"),
+        ("invoices", "upi_amount", "DECIMAL(10,2) NULL"),
+        ("package_purchases", "upi_amount", "DECIMAL(10,2) NULL"),
+        ("system_config", "plan_30_price", "INT NOT NULL DEFAULT 250"),
+        ("system_config", "plan_60_price", "INT NOT NULL DEFAULT 300"),
+        ("system_config", "extension_price", "INT NOT NULL DEFAULT 50"),
+        ("cancellations", "whatsapp_message_id", "VARCHAR(64)"),
+        ("cancellations", "refund_number", "VARCHAR(30)"),
+        # Multi-firm. Added nullable because these tables already hold rows and
+        # MySQL can't add a NOT NULL column to them without a default; the
+        # backfill in _ensure_firms below is what actually populates them.
+        ("admin_users", "firm_id", "INT NULL"),
+        ("checkin_sessions", "firm_id", "INT NULL"),
+        ("invoices", "firm_id", "INT NULL"),
+        ("cancellations", "firm_id", "INT NULL"),
+        ("system_config", "firm_id", "INT NULL"),
+        # The zone a super admin's login is currently working in. Nullable and
+        # never backfilled: NULL means "not chosen yet", which is the correct
+        # state for every session that predates this column.
+        ("auth_tokens", "active_firm_id", "INT NULL"),
+        # Socks sold with a booking. All three carry a constant DEFAULT, so
+        # every row that predates them reads as "no socks were sold" and every
+        # existing bill, receipt and revenue total is unchanged — which is the
+        # only acceptable outcome for a column added to a live billing table.
+        # The 30 default also means all three branches start priced the same
+        # without anyone having to visit Settings.
+        ("system_config", "socks_price", "INT NOT NULL DEFAULT 30"),
+        ("checkin_sessions", "socks_quantity", "INT NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "socks_amount", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
+        # WhatsApp receipts. The flag defaults to 0 on every existing firm, so
+        # deploying this messages nobody and costs nothing until an admin turns
+        # it on; the session columns default to "no receipt was sent", which is
+        # true of every visit already on record.
+        ("system_config", "whatsapp_receipts", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "receipt_whatsapp_message_id", "VARCHAR(64)"),
+        ("checkin_sessions", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "receipt_sent_at", "DATETIME NULL"),
+        # Whether a return gift was handed over at check-out. Nullable with no
+        # default on purpose: NULL means "nobody was asked", which is the truth
+        # for every visit already on record and for every check-out made from an
+        # app version that predates the question. Backfilling 0 would claim that
+        # reception said "no" on thousands of visits where nobody said anything.
+        ("checkin_sessions", "return_gift", "TINYINT(1) NULL"),
+        # What was actually handed over, when return_gift is True. Nullable with
+        # no backfill, same reasoning as return_gift itself.
+        ("checkin_sessions", "return_gift_name", "VARCHAR(120) NULL"),
+        # How much of socks_quantity was sold after check-in rather than at
+        # it. A constant 0 default is correct for every existing row: every
+        # pair on record so far was sold at check-in, since add-socks did not
+        # exist yet.
+        ("checkin_sessions", "socks_added_after_checkin", "INT NOT NULL DEFAULT 0"),
+        # Live stock on the shelf, not a sales total — 0 is the only honest
+        # default for a column with no prior concept to backfill from; an
+        # admin fills in the real count from the Inventory page once it ships.
+        ("system_config", "socks_stock", "INT NOT NULL DEFAULT 0"),
+        # Whether socks were actually taken at check-out. Nullable with no
+        # backfill, same reasoning as return_gift: NULL means "nobody was
+        # asked", true of every visit already on record.
+        ("checkin_sessions", "socks_taken", "TINYINT(1) NULL"),
+        # The trial switch for this week's features (services.features). Off
+        # for every zone; the one-off statement below turns it on for the pilot.
+        ("system_config", "new_features", "TINYINT(1) NOT NULL DEFAULT 0"),
+        # Packages spent at check-in (services.packages). Purchases sold before
+        # this have no kid and are never spent; every existing visit reads as
+        # "paid in money", which is what happened.
+        ("package_purchases", "child_id", "INT NULL"),
+        ("package_purchases", "child_name", "VARCHAR(255) NULL"),
+        ("package_purchases", "minutes_used", "INT NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "package_purchase_id", "INT NULL"),
+        ("checkin_sessions", "package_minutes", "INT NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "package_name", "VARCHAR(60) NULL"),
+        ("checkin_sessions", "package_number", "VARCHAR(30) NULL"),
+        # Offline mode (blueprints.sync). Every existing visit was made online
+        # with nothing flagged, which is exactly what NULL / 0 say.
+        ("checkin_sessions", "package_shortfall_minutes", "INT NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "client_id", "VARCHAR(64) NULL"),
+        ("checkin_sessions", "offline", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "synced_at", "DATETIME NULL"),
+        ("checkin_sessions", "device_id", "VARCHAR(64) NULL"),
+        ("checkin_sessions", "sync_note", "VARCHAR(500) NULL"),
+        # How many package minutes a cancellation gave back (the manager's
+        # choice). NULL for every existing row is the truth: those gave back
+        # all the minutes their visit had spent.
+        ("cancellations", "package_minutes_returned", "INT NULL"),
+        # Package receipts on WhatsApp. "Not sent" is the truth for every
+        # purchase on record: none was ever sent.
+        ("package_purchases", "receipt_whatsapp_message_id", "VARCHAR(64)"),
+        ("package_purchases", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("package_purchases", "receipt_sent_at", "DATETIME NULL"),
+        # Oct 2026 batch. All nullable or 0 by default, which is the truth for
+        # every row already on record: no alternate number, no socks sizes, no
+        # extra gift sold.
+        ("customers", "alt_phone", "VARCHAR(30) NULL"),
+        ("checkin_sessions", "socks_sizes", "VARCHAR(255) NULL"),
+        ("checkin_sessions", "extra_gift_name", "VARCHAR(120) NULL"),
+        ("checkin_sessions", "extra_gift_price", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
+        ("checkin_sessions", "extra_gift_payment_method", "VARCHAR(20) NULL"),
+        ("checkin_sessions", "extra_gift_upi_amount", "DECIMAL(10,2) NULL"),
+        ("checkin_sessions", "auto_checked_out", "TINYINT(1) NOT NULL DEFAULT 0"),
+        # Off for every zone until the Admin turns them on in Settings.
+        ("system_config", "auto_checkout", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("system_config", "auto_checkout_grace_minutes", "INT NOT NULL DEFAULT 60"),
+        ("system_config", "birthday_messages", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("system_config", "birthday_template", "VARCHAR(60) NOT NULL DEFAULT 'birthday_wish'"),
+        ("system_config", "birthday_contact", "VARCHAR(30) NOT NULL DEFAULT '9000012345'"),
+        ("system_config", "birthday_website", "VARCHAR(200) NOT NULL DEFAULT 'Funkey Monkey Play Arena, Demo Branch'"),
+        ("system_config", "birthday_days_ahead", "INT NOT NULL DEFAULT 15"),
+        ("events", "payment_method", "VARCHAR(20) NOT NULL DEFAULT 'cash'"),
+        ("events", "upi_amount", "DECIMAL(10,2) NULL"),
+        ("events", "receipt_number", "VARCHAR(30) NULL"),
+        ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
+        ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("events", "receipt_sent_at", "DATETIME NULL"),
+    ]
+    # Indexes on tables that already exist.
+    # create_all builds them on a fresh database (the model declares them);
+    # an existing table only gets one here. Every value in these columns is
+    # NULL until the new code writes one, and a unique index allows any
+    # number of NULLs, so creating it can't fail on existing rows.
+    pending_indexes = [
+        # (table, index name, columns, unique)
+        ("checkin_sessions", "uq_checkins_client_id", ("client_id",), True),
+        # A kid's packages at a zone (services.packages.usable_package) --
+        # without it a locked read of them would lock the zone's whole table.
+        ("package_purchases", "ix_package_purchases_firm_child", ("firm_id", "child_id"), False),
+        # Reception finds a family by its alternate number too.
+        ("customers", "ix_customers_alt_phone", ("alt_phone",), False),
+    ]
+    # Run once, only by the startup that actually adds the column -- never
+    # again afterwards, so switching a zone off (or on) later is not undone by
+    # the next restart. The pilot zone is matched by its immutable code.
+    after_add = {
+        ("system_config", "new_features"): (
+            "UPDATE system_config SET new_features = 1 "
+            "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
+        ),
+    }
+    try:
+        with app.app_context():
+            # Additive-only: creates tables missing from the DB (e.g. the
+            # "cancellations" table) without touching any existing table.
+            db.create_all()
+            inspector = inspect(db.engine)
+            existing_tables = set(inspector.get_table_names())
+            for table, column, ddl_type in pending:
+                if table not in existing_tables:
+                    continue
+                columns = {c["name"] for c in inspector.get_columns(table)}
+                if column in columns:
+                    continue
+                # Quoted only where the dialect needs it (a reserved word);
+                # every name that was here before reads exactly as it did.
+                quoted = db.engine.dialect.identifier_preparer.quote(column)
+                with db.engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {quoted} {ddl_type}"))
+                followup = after_add.get((table, column))
+                if followup:
+                    with db.engine.begin() as conn:
+                        conn.execute(text(followup))
+            for table, index_name, index_columns, unique in pending_indexes:
+                if table not in existing_tables:
+                    continue
+                # Each guarded on its own: two workers starting together can
+                # both see the index missing, and the loser's CREATE failing
+                # must not skip anything else here.
+                try:
+                    inspector = inspect(db.engine)
+                    if not set(index_columns) <= {c["name"] for c in inspector.get_columns(table)}:
+                        continue
+                    if index_name in {i["name"] for i in inspector.get_indexes(table)}:
+                        continue
+                    kind = "UNIQUE INDEX" if unique else "INDEX"
+                    with db.engine.begin() as conn:
+                        conn.execute(text(
+                            f"CREATE {kind} {index_name} ON {table} ({', '.join(index_columns)})"
+                        ))
+                except Exception as exc:  # noqa: BLE001
+                    app.logger.warning("Index %s not created: %s", index_name, exc)
+    except Exception as exc:  # never let a schema check block app startup
+        app.logger.warning("Schema auto-migration skipped: %s", exc)
+
+
+def _ensure_firms(app):
+    """Seeds the three branches and attributes any pre-multi-firm rows to the
+    first of them.
+
+    This deliberately goes further than ``_ensure_schema`` — it writes data, not
+    just schema — and it earns the exception because the alternative is worse.
+    Deploying this code without the firms existing leaves every list empty and
+    every check-in refused, and deploying is a submodule bump plus a restart
+    with no migration step in between. Self-healing on startup removes that
+    window entirely.
+
+    Everything here is idempotent and cheap after the first run: the seed
+    matches on ``code``, and each backfill is an ``UPDATE ... WHERE firm_id IS
+    NULL`` that matches nothing once it has run.
+
+    ``scripts/migrate_multi_firm.py`` remains the explicit path, and is still
+    the only thing that adds the composite indexes and tightens the columns to
+    NOT NULL.
+    """
+    from sqlalchemy import inspect, text
+
+    from .models import Firm
+    from .services.defaults import get_or_create_firms
+
+    # Attributed to the first seeded firm — Funkey Monkey. Every session,
+    # invoice and cancellation that predates multi-firm was rung up there.
+    backfills = [
+        "UPDATE checkin_sessions SET firm_id = :firm_id WHERE firm_id IS NULL",
+        "UPDATE invoices SET firm_id = :firm_id WHERE firm_id IS NULL",
+        "UPDATE cancellations SET firm_id = :firm_id WHERE firm_id IS NULL",
+        "UPDATE system_config SET firm_id = :firm_id WHERE firm_id IS NULL",
+        # Managers and staff created before this change belonged to the only
+        # firm there was. Super admins are chain-wide and must stay NULL —
+        # security.resolve_firm_id reads that as "every firm".
+        "UPDATE admin_users SET firm_id = :firm_id "
+        "WHERE firm_id IS NULL AND role <> 'super_admin'",
+        "UPDATE admin_users SET firm_id = NULL WHERE role = 'super_admin'",
+    ]
+
+    try:
+        with app.app_context():
+            inspector = inspect(db.engine)
+            if "firms" not in set(inspector.get_table_names()):
+                return  # Fresh install mid-create_all; nothing to attribute yet.
+
+            get_or_create_firms()
+
+            first_firm = Firm.query.order_by(Firm.id).first()
+            if not first_firm:
+                return
+
+            existing_tables = set(inspect(db.engine).get_table_names())
+            with db.engine.begin() as conn:
+                for statement in backfills:
+                    table = statement.split()[1]
+                    if table not in existing_tables:
+                        continue
+                    conn.execute(text(statement), {"firm_id": first_firm.id})
+
+            # The backfill above ran on its own connection, but db.session already
+            # has an open transaction from the seeding queries -- and under MySQL's
+            # REPEATABLE READ its snapshot predates those UPDATEs. Without this
+            # reset, _ensure_firm_configs still sees firm_id as NULL on the existing
+            # pricing row, concludes the first firm has none, and creates a
+            # *duplicate* from model defaults -- losing the live prices and blocking
+            # the unique index on system_config.firm_id. SQLite does not reproduce
+            # this, which is why the upgrade test did not catch it.
+            #
+            # commit() and not remove(): committing ends the transaction so the
+            # next read gets a fresh snapshot, while keeping first_firm attached.
+            # remove() detaches it, and the very next attribute access then raises
+            # "not bound to a Session" -- which the except below swallows as
+            # "Firm bootstrap skipped", silently skipping the whole thing.
+            db.session.commit()
+
+            _ensure_firm_configs(first_firm)
+
+            # Funkey Monkey modules: each branch gets its default catalogue
+            # (passes, waiver, party rooms/packages, café & retail products)
+            # the first time it starts; later edits are never overwritten.
+            from .services.fm_seed import ensure_catalog
+            for firm in Firm.query.order_by(Firm.id).all():
+                ensure_catalog(firm)
+    except Exception as exc:  # never let this block app startup
+        app.logger.warning("Firm bootstrap skipped: %s", exc)
+
+
+def _ensure_firm_configs(source_firm):
+    """Gives every firm a pricing row, seeded from ``source_firm``'s prices
+    rather than the model defaults — a second branch opening should start from
+    what the first one charges, not silently revert to 250/300/50."""
+    from .models import Firm, SystemConfig
+
+    # Lowest id wins, for the same reason as services.defaults -- see there.
+    template = (
+        SystemConfig.query.filter_by(firm_id=source_firm.id)
+        .order_by(SystemConfig.id)
+        .first()
+    )
+    for firm in Firm.query.order_by(Firm.id).all():
+        if SystemConfig.query.filter_by(firm_id=firm.id).first():
+            continue
+        config = SystemConfig(firm_id=firm.id)
+        if template:
+            config.plan_30_price = template.plan_30_price
+            config.plan_60_price = template.plan_60_price
+            config.extension_price = template.extension_price
+        db.session.add(config)
+    db.session.commit()
+
+
+def _register_blueprints(app):
+    from .blueprints.auth import auth_bp
+    from .blueprints.checkin_requests import checkin_requests_bp, kiosk_bp
+    from .blueprints.checkins import checkins_bp
+    from .blueprints.events import events_bp
+    from .blueprints.held_entries import held_entries_bp
+    from .blueprints.children import children_bp
+    from .blueprints.customers import customers_bp
+    from .blueprints.dashboard import dashboard_bp
+    from .blueprints.firms import firms_bp
+    from .blueprints.inventory import inventory_bp
+    from .blueprints.invoices import invoices_bp
+    from .blueprints.packages import packages_bp
+    from .blueprints.pages import pages_bp
+    from .blueprints.sync import sync_bp
+    from .blueprints.system_config import system_config_bp
+    from .blueprints.webhooks import webhooks_bp
+    from .blueprints.fm_core import core_bp
+    from .blueprints.fm_gate import gate_bp
+    from .blueprints.fm_party import party_bp
+    from .blueprints.fm_payments import payments_bp
+    from .blueprints.fm_pos import pos_bp
+
+    for blueprint in (
+        pages_bp,
+        auth_bp,
+        firms_bp,
+        customers_bp,
+        children_bp,
+        checkins_bp,
+        invoices_bp,
+        inventory_bp,
+        packages_bp,
+        system_config_bp,
+        sync_bp,
+        dashboard_bp,
+        webhooks_bp,
+        held_entries_bp,
+        events_bp,
+        kiosk_bp,
+        checkin_requests_bp,
+        core_bp,
+        gate_bp,
+        party_bp,
+        payments_bp,
+        pos_bp,
+    ):
+        app.register_blueprint(blueprint)
+
+
+def _register_error_handlers(app):
+    @app.errorhandler(404)
+    def not_found(_error):
+        return render_template("404.html"), 404
+
+
+def _register_cli(app):
+    @app.cli.command("run-scheduled")
+    def run_scheduled():
+        """One round of the server's timed work by hand (services.scheduler):
+        automatic check-outs, expired held entries and stale tablet requests,
+        and birthday wishes once a day. The app already runs these every
+        minute on its own; this is for checking them, or for a server where
+        the in-app scheduler is switched off."""
+        from .services.scheduler import run_once
+
+        for label, result in run_once().items():
+            click.echo(f"[{label}] {result}")
+
+    @app.cli.command("init-db")
+    def init_db():
+        """Create tables and seed the branches, default super-admin and each
+        zone's settings row."""
+        from .models import Firm
+        from .services.defaults import get_or_create_firms
+
+        db.create_all()
+        get_or_create_firms()
+        for firm in Firm.query.order_by(Firm.id).all():
+            click.echo(f"[seed] Branch: {firm.code} — {firm.name}")
+
+        _seed_super_admin(app)
+
+        first_firm = Firm.query.order_by(Firm.id).first()
+        if first_firm:
+            _ensure_firm_configs(first_firm)
+        click.echo("Database initialized.")
+
+
+def _seed_super_admin(app):
+    from .models import AdminUser
+
+    if AdminUser.query.count() == 0:
+        admin = AdminUser(
+            email=app.config["ADMIN_EMAIL"].strip().lower(),
+            password_hash=generate_password_hash(app.config["ADMIN_PASSWORD"]),
+            name="Admin",
+            role="super_admin",
+            active=True,
+        )
+        db.session.add(admin)
+        db.session.commit()
+        click.echo(f"[seed] Created super admin: {admin.email} (change the password after logging in)")
+
+def _conditional_api_reads(response):
+    """``after_request``: an unchanged API read answers 304 with no body.
+
+    The live screens poll their lists every 15 seconds and most polls find
+    nothing new, yet each one used to download the whole list again. Every
+    successful JSON GET under /api/ now carries an ETag (a fingerprint of the
+    body); a client that sends it back in If-None-Match gets 304 and keeps what
+    it has. Browsers do this by themselves for fetch() — ``no-cache`` makes
+    them ask every time, so nothing stale is ever shown — and ``private`` plus
+    ``Vary`` keep the answer to one login and one zone.
+
+    Skipped when the request renewed the session token: that header has to
+    reach the client, and a browser folds a 304 into its cached copy."""
+    from flask import g, request
+
+    if (
+        request.method != "GET"
+        or not request.path.startswith("/api/")
+        or response.status_code != 200
+        or response.mimetype != "application/json"
+        or response.direct_passthrough
+        or g.get("renewed_token")
+    ):
+        return response
+    response.headers["Cache-Control"] = "private, no-cache"
+    response.vary.update(("Authorization", "X-Firm-Id"))
+    response.add_etag()
+    return response.make_conditional(request)

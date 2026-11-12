@@ -1,0 +1,908 @@
+{% extends "admin/base.html" %}
+{% block title %}Currently Playing | Funkey Monkey{% endblock %}
+{% block description %}Kids currently inside the play zone, with live remaining time.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Currently Playing</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row" id="filterRow">
+      <label class="adm-inline-label">Search<input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no"></label>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="playingTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Parent Name</th>
+            <th>Mobile</th>
+            <th>Remaining Time</th>
+            <th>Status</th>
+            <th class="adm-role-gate" data-roles="super_admin">Checked In By</th>
+            <th class="adm-col-actions-wide">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="playingTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+
+<!-- Checkout asks one question: was a return gift given? No checks the kid out
+     immediately; Yes asks which gift before doing the same. Cancel leaves them
+     playing throughout. -->
+<div class="adm-overlay-modal" id="checkoutConfirmOverlay" style="display:none;">
+  <div class="adm-confirm-card">
+    <div class="adm-confirm-title">Checkout</div>
+    <div class="adm-confirm-row"><span>Kid Name</span><strong id="ccKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Time</span><strong id="ccTime">—</strong></div>
+
+    <!-- An extra gift sold at check-out, on top of the free return gift.
+         Optional; once ticked, its name and price (₹0 allowed) are required
+         and it goes on the bill. -->
+    <div class="adm-package-box adm-mt">
+      <label class="adm-check-label" for="extraGiftOn"><input type="checkbox" id="extraGiftOn"> <i class="bi bi-gift-fill"></i> Give Extra Gift</label>
+      <div id="extraGiftFields" class="adm-form-stack adm-mt" hidden>
+        <div>
+          <label class="adm-form-label" for="extraGiftName">Gift Name</label>
+          <input type="text" class="adm-form-control" id="extraGiftName" maxlength="120" placeholder="Gift Name" autocomplete="off">
+        </div>
+        <div>
+          <label class="adm-form-label" for="extraGiftPrice">Gift Price (₹)</label>
+          <input type="number" class="adm-form-control" id="extraGiftPrice" min="0" step="1" inputmode="decimal" placeholder="0">
+        </div>
+        <div>
+          <label class="adm-form-label">Paid Via</label>
+          <div class="adm-choice-group" id="extraGiftMethod"></div>
+        </div>
+        <div class="adm-field-error" id="extraGiftError"></div>
+      </div>
+    </div>
+
+    <div id="returnGiftChoiceStep">
+      <div class="adm-confirm-question"><i class="bi bi-gift"></i> Give a return gift?</div>
+      <!-- A package allows one return gift per hour; past that only No is offered. -->
+      <div class="adm-info-line adm-text-secondary" id="packageGiftLimitNote" hidden>
+        <i class="bi bi-info-circle"></i> <span>This kid's package has had all its return gifts (one per hour).</span>
+      </div>
+      <div class="adm-confirm-actions">
+        <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnReturnGiftNo">No</button>
+        <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnReturnGiftYes">Yes</button>
+      </div>
+    </div>
+
+    <div id="returnGiftNameStep" style="display:none;">
+      <label class="adm-form-label adm-mt" for="returnGiftNameInput">Which gift was given?</label>
+      <div class="adm-search-wrap">
+        <input type="text" class="adm-form-control" id="returnGiftNameInput" maxlength="120" placeholder="e.g. Key chain, Ball" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+        <div class="adm-search-suggestions" id="returnGiftNameSuggestions" style="display:none;"></div>
+      </div>
+      <div class="adm-field-error" id="returnGiftNameError"></div>
+      <div class="adm-confirm-actions adm-mt">
+        <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnReturnGiftNameBack">Back</button>
+        <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnReturnGiftConfirm">Confirm</button>
+      </div>
+    </div>
+
+    <button class="adm-btn adm-btn-link adm-mt" id="btnCheckoutCancel" style="width:100%;">Cancel</button>
+  </div>
+</div>
+
+<!-- Post-checkout: receipt is now generated and can be downloaded -->
+<div class="adm-overlay-modal" id="checkoutDoneOverlay" style="display:none;">
+  <div class="adm-receipt-card">
+    <div class="adm-receipt-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-success,#22c55e);"></i> Checkout Complete</div>
+    <div class="adm-receipt-row"><span>Kid</span><strong id="cdKidName">—</strong></div>
+    <div class="adm-receipt-row"><span>Play time</span><strong id="cdDuration">—</strong></div>
+    <div class="adm-receipt-row"><span>Base</span><strong id="cdBase">—</strong></div>
+    <div class="adm-receipt-row" id="cdExtensionRow" style="display:none;"><span>Extension (+30 min)</span><strong id="cdExtension" style="color:#b45309;">—</strong></div>
+    <div class="adm-receipt-row" id="cdSocksRow" style="display:none;"><span id="cdSocksLabel">Socks</span><strong id="cdSocks" style="color:#b45309;">—</strong></div>
+    <div class="adm-receipt-row" id="cdExtraGiftRow" style="display:none;"><span id="cdExtraGiftLabel">Extra gift</span><strong id="cdExtraGift" style="color:#b45309;">—</strong></div>
+    <div class="adm-receipt-row"><span>Total</span><strong id="cdTotal">—</strong></div>
+    <div class="adm-receipt-row" id="cdSocksTakenRow" style="display:none;"><span>Socks</span><strong id="cdSocksTaken">—</strong></div>
+    <div class="adm-receipt-row" id="cdReturnGiftRow" style="display:none;"><span>Return gift</span><strong id="cdReturnGift">—</strong></div>
+    <button class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCheckoutDoneReceipt" style="width:100%;"><i class="bi bi-receipt"></i> View Receipt</button>
+    <!-- Hidden when the zone sends receipts automatically (it has already gone)
+         or when there is no number on file. Set up in showCheckoutDone. -->
+    <button class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCheckoutDoneWhatsApp" style="width:100%;display:none;"><i class="bi bi-whatsapp"></i> Send on WhatsApp</button>
+    <button class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnCheckoutDoneClose" style="width:100%;">Done</button>
+  </div>
+</div>
+
+<!-- Extend Play Time (all roles) -->
+<div class="adm-overlay-modal" id="extendOverlay" style="display:none;">
+  <div class="adm-confirm-card">
+    <div class="adm-confirm-title">Extend Play Time (+30 min)</div>
+    <div class="adm-confirm-row"><span>Kid Name</span><strong id="exKidName">—</strong></div>
+    <div class="adm-confirm-row"><span id="exFeeLabel">Extension Fee</span><strong id="exFee">—</strong></div>
+
+    <!-- Hidden when the extra 30 minutes come out of the kid's package: there
+         is nothing to pay, so nothing to pay it with. -->
+    <div id="exPaymentWrap">
+      <label class="adm-form-label adm-mt">Extension Paid Via</label>
+      <div class="adm-choice-group" id="exPaymentMethod"></div>
+    </div>
+
+    <div class="adm-confirm-actions adm-mt">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnExtendClose">Cancel</button>
+      <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnExtendConfirm">Confirm Extension</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Socks (all roles) — sells more socks to a kid already on the floor,
+     on top of whatever was bought at check-in. -->
+<div class="adm-overlay-modal" id="addSocksOverlay" style="display:none;">
+  <div class="adm-confirm-card">
+    <div class="adm-confirm-title">Add Socks</div>
+    <div class="adm-confirm-row"><span>Kid Name</span><strong id="asKidName">—</strong></div>
+
+    <!-- Only shown once this kid already has socks on the bill — an ordinary
+         first-time add looks exactly as it did before this reminder existed. -->
+    <div class="adm-refund-note adm-mt" id="asExistingNote" hidden></div>
+
+    <div class="adm-addon-row adm-mt">
+      <div class="adm-addon-info">
+        <div class="adm-addon-name"><i class="bi bi-bag"></i> Socks</div>
+        <div class="adm-addon-meta"><span id="asUnitPrice">₹30</span> per pair</div>
+        <!-- How many are on the shelf; out of stock disables Add Socks. -->
+        <div class="adm-addon-meta" id="asStockNote" hidden></div>
+      </div>
+      <div class="adm-qty">
+        <button type="button" class="adm-qty-btn" id="asSocksMinus" aria-label="One pair fewer">&minus;</button>
+        <input type="text" class="adm-qty-input" id="asSocksQty" value="1"
+               inputmode="numeric" autocomplete="off" aria-label="Pairs of socks">
+        <button type="button" class="adm-qty-btn" id="asSocksPlus" aria-label="One pair more">+</button>
+      </div>
+      <div class="adm-addon-amount" id="asSocksAmount">₹30</div>
+    </div>
+    <!-- A size per pair being added, optional. -->
+    <div class="adm-socks-sizes" id="asSocksSizes"></div>
+
+    <div class="adm-confirm-actions adm-mt">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnAddSocksClose">Cancel</button>
+      <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnAddSocksConfirm">Add Socks</button>
+    </div>
+  </div>
+</div>
+
+<!-- Cancel / Refund (Manager & Super Admin only) -->
+<div class="adm-overlay-modal" id="cancelRefundOverlay" style="display:none;">
+  <div class="adm-confirm-card">
+    <div class="adm-confirm-title">Cancel &amp; Refund</div>
+    <div class="adm-confirm-row"><span>Kid Name</span><strong id="crKidName">—</strong></div>
+
+    <label class="adm-form-label adm-mt">Reason</label>
+    <div class="adm-choice-group" id="crReason"></div>
+
+    <div id="crEmergencyWrapper" style="display:none;">
+      <label class="adm-form-label adm-mt" for="crReasonEmergency">Emergency Details <span class="adm-text-secondary" style="font-weight:400;">(optional)</span></label>
+      <input type="text" class="adm-form-control" id="crReasonEmergency" maxlength="50" placeholder="Specify emergency reason..." autocomplete="off">
+    </div>
+
+    <div id="crOtherWrapper" style="display:none;">
+      <label class="adm-form-label adm-mt" for="crReasonOther">Reason Details <span class="adm-text-secondary" style="font-weight:400;">(optional)</span></label>
+      <input type="text" class="adm-form-control" id="crReasonOther" maxlength="50" placeholder="Specify reason..." autocomplete="off">
+    </div>
+
+    <label class="adm-form-label adm-mt" for="crRefundAmount">Refund Amount</label>
+    <input type="number" class="adm-form-control" id="crRefundAmount" min="0" step="0.01">
+    <!-- Only filled in when socks are on the bill, so an ordinary cancellation
+         looks exactly as it did before. -->
+    <div class="adm-refund-note" id="crRefundNote" hidden></div>
+
+    <!-- Only for a visit paid from a package: how much of it goes back. -->
+    <div id="crPackageWrapper" hidden>
+      <label class="adm-form-label adm-mt">Package Hours to Return</label>
+      <div class="adm-choice-group" id="crPackageReturn"></div>
+      <div class="adm-refund-note" id="crPackageNote"></div>
+    </div>
+
+    <div class="adm-confirm-actions adm-mt">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnCancelRefundClose">Close</button>
+      <button class="adm-btn adm-btn-solid-danger adm-btn-lg" id="btnCancelRefundConfirm">Confirm Cancellation</button>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let pendingCheckout = null;  // full check-in row awaiting checkout confirmation
+let pendingExtend = null;    // full check-in row awaiting extend confirmation
+let pendingCancel = null;    // full check-in row awaiting cancel/refund confirmation
+let latestPlaying = [];
+let extendPicker = null;  // Cash / UPI / Cash + UPI for the extension fee
+const CANCEL_REASONS = [
+  { value: 'Kid injured', label: 'Kid injured' },
+  { value: 'Kid crying', label: 'Kid crying' },
+  { value: 'Emergency', label: 'Emergency' },
+  { value: 'Parent request', label: 'Parent request' },
+  { value: 'Other', label: 'Other' },
+];
+
+async function renderPlayingTable() {
+  latestPlaying = (await apiGet('/api/checkins?status=checked_in')) || [];
+  renderFilteredPlaying();
+}
+
+function renderFilteredPlaying() {
+  const tbody = document.getElementById('playingTableBody');
+  // "Checked In By" column is Super Admin-only; Search is live for every role.
+  const showStaffColumn = getAdminRole() === 'super_admin';
+  const canManage = getAdminRole() === 'super_admin' || getAdminRole() === 'manager';
+
+  // This is a live, real-time view of who's on the floor right now — it
+  // always shows immediately. Filters narrow it live as they're changed;
+  // there's no separate "Display Data" step here (that pattern is for
+  // historical report pages, not this one).
+  const searchValue = document.getElementById('filterSearch').value;
+  const checkins = applySearchFilter(latestPlaying, searchValue, ['childName', 'parentName', 'phone', 'billNumber']);
+  tbody.innerHTML = '';
+
+  if (checkins.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${showStaffColumn ? 7 : 6}" class="adm-table-empty">No kids are currently playing.</td></tr>`;
+    return;
+  }
+
+  checkins.forEach((item) => {
+    const timeIn = parseUTCDate(item.checkInTime);
+    const expectedEnd = new Date(timeIn.getTime() + item.plannedDuration * 60000);
+    const remainingMs = expectedEnd - getServerNow();
+
+    let statusClass, statusLabel, remainingLabel;
+    if (remainingMs <= 0) {
+      statusClass = 'status-red';
+      statusLabel = 'Time Over';
+      remainingLabel = `Over by ${formatMinSec(remainingMs)}`;
+    } else if (remainingMs <= 15 * 60000) {
+      statusClass = 'status-yellow';
+      statusLabel = 'Ending Soon';
+      remainingLabel = formatMinSec(remainingMs);
+    } else {
+      statusClass = 'status-green';
+      statusLabel = 'Playing';
+      remainingLabel = formatMinSec(remainingMs);
+    }
+
+    const staffCell = showStaffColumn ? `<td>${escapeHtml(item.createdByName || '—')}</td>` : '';
+    const canExtend = item.plannedDuration === 30 && !item.extended;
+    const extendBtn = canExtend
+      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askExtend(${item.id})"><i class="bi bi-clock-history"></i> Extend +30min</button>`
+      : '';
+    const cancelBtn = (canManage && remainingMs > 0)
+      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askCancel(${item.id})"><i class="bi bi-x-circle"></i> Cancel/Refund</button>`
+      : '';
+    const tr = document.createElement('tr');
+    tr.className = statusClass;
+    tr.innerHTML = `
+      <td class="adm-fw-600">${escapeHtml(item.childName)}${packageVisitPillHtml(item)}${socksLineHtml(item)}${sessionNoteHtml(item.notes)}</td>
+      <td>${escapeHtml(formatParentName(item.parentName, item.phone))}</td>
+      <td>${phoneCellHtml(item)}</td>
+      <td>${escapeHtml(remainingLabel)}</td>
+      <td><span class="adm-status-pill ${statusClass}">${statusLabel}</span></td>
+      ${staffCell}
+      <td class="adm-action-stack">
+        ${extendBtn}
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm ${admFeatureGateClass()}" data-feature="new" onclick="askAddSocks(${item.id})"><i class="bi bi-bag"></i> Add Socks</button>
+        ${cancelBtn}
+        <button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function setReturnGiftNameError(message) {
+  const input = document.getElementById('returnGiftNameInput');
+  const errorEl = document.getElementById('returnGiftNameError');
+  input.classList.toggle('adm-input-invalid', !!message);
+  errorEl.textContent = message || '';
+  errorEl.classList.toggle('visible', !!message);
+}
+
+function resetReturnGiftStep() {
+  document.getElementById('returnGiftChoiceStep').style.display = 'block';
+  document.getElementById('returnGiftNameStep').style.display = 'none';
+  document.getElementById('returnGiftNameInput').value = '';
+  setReturnGiftNameError(null);
+}
+
+function askCheckout(id) {
+  const item = latestPlaying.find((c) => c.id === id);
+  if (!item) return;
+  pendingCheckout = item;
+  document.getElementById('ccKidName').textContent = item.childName;
+  document.getElementById('ccTime').textContent = parseUTCDate(item.checkInTime)
+    .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  resetReturnGiftStep();
+  resetExtraGift();
+  const giftsUsedUp = item.packageGiftsLeft === 0;
+  document.getElementById('btnReturnGiftYes').hidden = giftsUsedUp;
+  document.getElementById('packageGiftLimitNote').hidden = !giftsUsedUp;
+  // Socks are not asked about: a kid who bought them takes them home.
+  document.getElementById('returnGiftChoiceStep').style.display = 'block';
+  document.getElementById('checkoutConfirmOverlay').style.display = 'flex';
+}
+
+document.getElementById('btnCheckoutCancel').addEventListener('click', () => {
+  pendingCheckout = null;
+  document.getElementById('checkoutConfirmOverlay').style.display = 'none';
+});
+
+// ── Extra gift ──────────────────────────────────────────────────────────
+let extraGiftPicker = null;
+
+function resetExtraGift() {
+  document.getElementById('extraGiftOn').checked = false;
+  document.getElementById('extraGiftFields').hidden = true;
+  document.getElementById('extraGiftName').value = '';
+  document.getElementById('extraGiftPrice').value = '';
+  setExtraGiftError(null);
+  extraGiftPicker = mountPaymentPicker(document.getElementById('extraGiftMethod'), 0);
+}
+
+function setExtraGiftError(message) {
+  const el = document.getElementById('extraGiftError');
+  el.textContent = message || '';
+  el.classList.toggle('visible', !!message);
+}
+
+document.getElementById('extraGiftOn').addEventListener('change', (e) => {
+  document.getElementById('extraGiftFields').hidden = !e.target.checked;
+  setExtraGiftError(null);
+  if (e.target.checked) document.getElementById('extraGiftName').focus();
+});
+document.getElementById('extraGiftPrice').addEventListener('input', (e) => {
+  if (extraGiftPicker) extraGiftPicker.setTotal(Number(e.target.value) || 0);
+  setExtraGiftError(null);
+});
+document.getElementById('extraGiftName').addEventListener('input', () => setExtraGiftError(null));
+enableEnterToNext(document.getElementById('extraGiftFields'));
+
+// The extraGift field of the checkout request: undefined when not ticked,
+// null (with the error shown) when ticked but incomplete.
+function extraGiftPayload() {
+  if (!document.getElementById('extraGiftOn').checked) return undefined;
+  const name = document.getElementById('extraGiftName').value.trim();
+  const rawPrice = document.getElementById('extraGiftPrice').value.trim();
+  const price = Number(rawPrice);
+  if (!name) { setExtraGiftError('Enter the extra gift\'s name.'); return null; }
+  if (/[<>]/.test(name)) { setExtraGiftError('Gift name cannot contain < or >.'); return null; }
+  if (rawPrice === '' || !Number.isFinite(price) || price < 0) {
+    setExtraGiftError('Enter the extra gift\'s price (₹0 is allowed).');
+    return null;
+  }
+  const splitError = extraGiftPicker.error();
+  if (splitError) { setExtraGiftError(splitError); return null; }
+  return { name, price, ...extraGiftPicker.payload() };
+}
+
+// Both answers check the kid out; the answer (and, for Yes, the gift's name)
+// goes on the bill.
+async function checkoutWithReturnGift(returnGift, returnGiftName) {
+  if (!pendingCheckout) return;
+  const extraGift = extraGiftPayload();
+  if (extraGift === null) return;
+  // Locked for the round trip: a double-tap must not send a second checkout,
+  // and a Yes followed by a quick No must not race each other.
+  const buttons = ['btnReturnGiftYes', 'btnReturnGiftNo', 'btnReturnGiftConfirm', 'btnCheckoutCancel']
+    .map((id) => document.getElementById(id));
+  buttons.forEach((b) => { b.disabled = true; });
+  // Says the press was taken, so nobody presses again while the bill is saved.
+  const confirmBtn = document.getElementById('btnReturnGiftConfirm');
+  const confirmLabel = confirmBtn.innerHTML;
+  confirmBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Checking out…';
+  try {
+    const payload = { returnGift };
+    if (returnGift && returnGiftName) payload.returnGiftName = returnGiftName;
+    if (extraGift) payload.extraGift = extraGift;
+    const { ok, data } = await apiSend(`/api/checkins/${pendingCheckout.id}`, 'PATCH', payload);
+    document.getElementById('checkoutConfirmOverlay').style.display = 'none';
+    if (!ok) {
+      pendingCheckout = null;
+      alert(data.error || 'Could not check out this kid.');
+      return;
+    }
+    showCheckoutDone(data);
+    renderPlayingTable();
+    // One fewer on the shelf: the next checkout's suggestions and check use it.
+    if (returnGift || extraGift) syncGiftCatalog();
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    confirmBtn.innerHTML = confirmLabel;
+  }
+}
+
+document.getElementById('btnReturnGiftNo').addEventListener('click', () => checkoutWithReturnGift(false));
+
+// Yes doesn't check out yet — it opens the one more thing the bill needs
+// before it can.
+document.getElementById('btnReturnGiftYes').addEventListener('click', () => {
+  // A zone without the new features checks out on Yes straight away, as it
+  // always did: no gift-name step, no returnGiftName on the request.
+  if (!admFeatureEnabled()) {
+    checkoutWithReturnGift(true);
+    return;
+  }
+  document.getElementById('returnGiftChoiceStep').style.display = 'none';
+  document.getElementById('returnGiftNameStep').style.display = 'block';
+  document.getElementById('returnGiftNameInput').focus();
+});
+document.getElementById('btnReturnGiftNameBack').addEventListener('click', resetReturnGiftStep);
+document.getElementById('btnReturnGiftConfirm').addEventListener('click', () => {
+  const name = document.getElementById('returnGiftNameInput').value.trim();
+  if (!name) {
+    setReturnGiftNameError('Enter which gift was given.');
+    document.getElementById('returnGiftNameInput').focus();
+    return;
+  }
+  const problem = giftStockProblem(name);
+  if (problem) {
+    setReturnGiftNameError(problem);
+    document.getElementById('returnGiftNameInput').focus();
+    return;
+  }
+  checkoutWithReturnGift(true, canonicalGiftName(name));
+});
+document.getElementById('returnGiftNameInput').addEventListener('input', () => setReturnGiftNameError(null));
+wireGiftNameSuggestions(
+  document.getElementById('returnGiftNameInput'),
+  document.getElementById('returnGiftNameSuggestions')
+);
+// Enter confirms — unless it just picked a highlighted suggestion (the list
+// marks that keydown handled, and it is wired first).
+document.getElementById('returnGiftNameInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.defaultPrevented) {
+    e.preventDefault();
+    document.getElementById('btnReturnGiftConfirm').click();
+  }
+});
+
+// After checkout the receipt exists — show a confirmation with a download link.
+function showCheckoutDone(s) {
+  document.getElementById('cdKidName').textContent = s.childName;
+  document.getElementById('cdDuration').textContent = formatDuration(s.actualDuration);
+  document.getElementById('cdBase').textContent = (s.packageMinutes || 0) > 0
+    ? `₹${s.baseAmount} · Package ${formatPackageHours(s.packageMinutes)}`
+    : `₹${s.baseAmount}`;
+  const extRow = document.getElementById('cdExtensionRow');
+  if (s.extended && s.extensionAmount > 0) {
+    document.getElementById('cdExtension').textContent = `₹${s.extensionAmount}`;
+    extRow.style.display = 'flex';
+  } else {
+    extRow.style.display = 'none';
+  }
+  const socksRow = document.getElementById('cdSocksRow');
+  if (s.socksQuantity > 0 && s.socksAmount > 0) {
+    document.getElementById('cdSocksLabel').textContent =
+      `Socks (${s.socksQuantity} ${s.socksQuantity === 1 ? 'pair' : 'pairs'}${socksSizesText(s) ? `, ${socksSizesText(s)}` : ''})`;
+    document.getElementById('cdSocks').textContent = `₹${s.socksAmount}`;
+    socksRow.style.display = 'flex';
+  } else {
+    socksRow.style.display = 'none';
+  }
+  const extraGiftRow = document.getElementById('cdExtraGiftRow');
+  if (s.extraGiftName) {
+    document.getElementById('cdExtraGiftLabel').textContent = `Extra gift (${s.extraGiftName})`;
+    document.getElementById('cdExtraGift').textContent = `₹${s.extraGiftPrice || 0}`;
+    extraGiftRow.style.display = 'flex';
+  } else {
+    extraGiftRow.style.display = 'none';
+  }
+  // paidAmount, not baseAmount, as the fallback: totalAmount is only written at
+  // check-out, and baseAmount is the play fee alone — it would understate a
+  // booking that had socks or an extension on it.
+  document.getElementById('cdTotal').textContent =
+    `₹${s.totalAmount != null ? s.totalAmount : s.paidAmount}`;
+  // Hidden rather than "No" if the server did not record an answer.
+  const giftRow = document.getElementById('cdReturnGiftRow');
+  if (s.returnGift === true || s.returnGift === false) {
+    document.getElementById('cdReturnGift').textContent = returnGiftLabel(s.returnGift, s.returnGiftName);
+    giftRow.style.display = 'flex';
+  } else {
+    giftRow.style.display = 'none';
+  }
+  const socksTakenRow = document.getElementById('cdSocksTakenRow');
+  if (s.socksTaken === true || s.socksTaken === false) {
+    document.getElementById('cdSocksTaken').textContent = s.socksTaken ? 'Taken' : 'Not taken';
+    socksTakenRow.style.display = 'flex';
+  } else {
+    socksTakenRow.style.display = 'none';
+  }
+  document.getElementById('btnCheckoutDoneReceipt').onclick = () => openChildReceiptPdf(s.id);
+
+  // Offered here so the parent can be sent their bill while they are still at
+  // the counter. Already sent (this zone auto-sends) or no number on file —
+  // either way there is nothing useful to press, so it is not shown.
+  const waBtn = document.getElementById('btnCheckoutDoneWhatsApp');
+  if (s.receiptSent || !s.phone) {
+    waBtn.style.display = 'none';
+  } else if (s.receiptQueued) {
+    // This zone sends receipts automatically and this one is on its way:
+    // a second, paid send is not offered.
+    waBtn.style.display = '';
+    waBtn.disabled = true;
+    waBtn.onclick = null;
+    waBtn.innerHTML = '<i class="bi bi-whatsapp"></i> Sending on WhatsApp…';
+  } else {
+    waBtn.style.display = '';
+    waBtn.disabled = false;
+    waBtn.innerHTML = '<i class="bi bi-whatsapp"></i> Send on WhatsApp';
+    waBtn.onclick = async () => {
+      waBtn.disabled = true;
+      waBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Sending…';
+      const { ok, data } = await apiSend(`/api/checkins/${s.id}/send-receipt`, 'POST', {});
+      if (!ok) {
+        waBtn.disabled = false;
+        waBtn.innerHTML = '<i class="bi bi-whatsapp"></i> Send on WhatsApp';
+        alert(data.error || 'Could not send the receipt on WhatsApp.');
+        return;
+      }
+      waBtn.innerHTML = '<i class="bi bi-check-circle"></i> Sent ✓';
+    };
+  }
+  pendingCheckout = null;
+  document.getElementById('checkoutDoneOverlay').style.display = 'flex';
+}
+
+document.getElementById('btnCheckoutDoneClose').addEventListener('click', () => {
+  document.getElementById('checkoutDoneOverlay').style.display = 'none';
+});
+
+let pendingExtendFromPackage = false;  // the open extend dialog takes 30 min from the package
+let extendLookupSeq = 0;
+
+// A visit paid from a package takes its extra 30 minutes from that same
+// package while it still has them (the server decides; this only asks what it
+// will decide). The balance endpoint names the package the kid's *next* visit
+// would use, so it only counts when that is this visit's package.
+async function packageForExtension(item) {
+  if (!admFeatureEnabled() || !item.packagePurchaseId) return null;
+  const balances = await fetchPackageBalances([item.childId]);
+  const balance = balances && balances[item.childId];
+  if (!balance || balance.purchaseId !== item.packagePurchaseId) return null;
+  return balance.minutesLeft >= PACKAGE_BLOCK_MINUTES ? balance : null;
+}
+
+async function askExtend(id) {
+  const item = latestPlaying.find((c) => c.id === id);
+  if (!item) return;
+  const seq = ++extendLookupSeq;
+  const balance = await packageForExtension(item);
+  if (seq !== extendLookupSeq) return;
+  pendingExtend = item;
+  pendingExtendFromPackage = !!balance;
+  document.getElementById('exKidName').textContent = item.childName;
+  if (balance) {
+    document.getElementById('exFeeLabel').textContent = 'From Package';
+    document.getElementById('exFee').textContent =
+      `Use 0.5 h from ${balance.planName} (${formatPackageHours(balance.minutesLeft)} left) — no charge`;
+    document.getElementById('exPaymentWrap').style.display = 'none';
+  } else {
+    document.getElementById('exFeeLabel').textContent = 'Extension Fee';
+    document.getElementById('exFee').textContent = `₹${SYSTEM_CONFIG.extensionPrice}`;
+    document.getElementById('exPaymentWrap').style.display = '';
+    extendPicker = mountPaymentPicker(document.getElementById('exPaymentMethod'), SYSTEM_CONFIG.extensionPrice);
+  }
+  document.getElementById('btnExtendConfirm').disabled = false;
+  document.getElementById('extendOverlay').style.display = 'flex';
+}
+
+document.getElementById('btnExtendClose').addEventListener('click', () => {
+  pendingExtend = null;
+  pendingExtendFromPackage = false;
+  document.getElementById('extendOverlay').style.display = 'none';
+});
+
+document.getElementById('btnExtendConfirm').addEventListener('click', async () => {
+  if (!pendingExtend) return;
+  const btn = document.getElementById('btnExtendConfirm');
+  if (btn.disabled) return;
+  // From the package: no payment method, so the server can't mistake it for
+  // a paid extension. Otherwise exactly the request it always was.
+  if (!pendingExtendFromPackage && extendPicker) {
+    const splitError = extendPicker.error();
+    if (splitError) {
+      alert(splitError);
+      return;
+    }
+  }
+  const payload = pendingExtendFromPackage ? {} : (extendPicker ? extendPicker.payload() : { paymentMethod: 'cash' });
+  btn.disabled = true;
+  let result;
+  try {
+    result = await apiSend(`/api/checkins/${pendingExtend.id}/extend`, 'PATCH', payload);
+  } finally {
+    btn.disabled = false;
+  }
+  const { ok, data } = result;
+  document.getElementById('extendOverlay').style.display = 'none';
+  pendingExtend = null;
+  pendingExtendFromPackage = false;
+  if (!ok) {
+    // e.g. the package was spent at another counter in between: the server
+    // then wants a payment method, and says so — reopening Extend shows the fee.
+    alert(data.error || 'Could not extend this session.');
+    renderPlayingTable();
+    return;
+  }
+  if (admFeatureEnabled() && data && data.extensionAmount === 0 && (data.packageMinutes || 0) > 0) {
+    showToast('Extended — 0.5 h taken from the package.');
+  }
+  renderPlayingTable();
+});
+
+// ── Add Socks (mid-play top-up) ─────────────────────────────────────────
+const ADD_SOCKS_MAX_QTY = 50;
+let pendingAddSocks = null;  // full check-in row awaiting the add-socks confirmation
+
+// The most that can be added: the server's ceiling, and no more than the pairs
+// on the shelf (Add Socks only exists where the zone has Inventory).
+function addSocksMaxQty() {
+  const left = socksInStock();
+  return left == null ? ADD_SOCKS_MAX_QTY : Math.min(ADD_SOCKS_MAX_QTY, left);
+}
+
+function addSocksQuantity() {
+  const raw = parseInt(document.getElementById('asSocksQty').value, 10);
+  const max = Math.max(1, addSocksMaxQty());
+  return Number.isFinite(raw) ? Math.max(1, Math.min(raw, max)) : 1;
+}
+
+function setAddSocksQuantity(next) {
+  document.getElementById('asSocksQty').value = String(Math.max(1, Math.min(next, Math.max(1, addSocksMaxQty()))));
+  updateAddSocksAmount();
+}
+
+function updateAddSocksAmount() {
+  const unit = getSocksPrice();
+  const qty = addSocksQuantity();
+  const max = addSocksMaxQty();
+  document.getElementById('asUnitPrice').textContent = `₹${unit}`;
+  document.getElementById('asSocksAmount').textContent = `₹${unit * qty}`;
+  renderSocksSizePickers(document.getElementById('asSocksSizes'), qty);
+  document.getElementById('asSocksMinus').disabled = qty <= 1;
+  document.getElementById('asSocksPlus').disabled = qty >= max;
+  // None on the shelf: nothing to sell, so nothing to confirm.
+  document.getElementById('btnAddSocksConfirm').disabled = max <= 0;
+  const stockNote = document.getElementById('asStockNote');
+  stockNote.textContent = socksStockNote(socksInStock());
+  stockNote.hidden = !stockNote.textContent;
+}
+
+function askAddSocks(id) {
+  if (!admFeatureEnabled()) return;
+  const item = latestPlaying.find((c) => c.id === id);
+  if (!item) return;
+  pendingAddSocks = item;
+  document.getElementById('asKidName').textContent = item.childName;
+  document.getElementById('asSocksQty').value = '1';
+  document.getElementById('asSocksSizes').innerHTML = '';
+  updateAddSocksAmount();
+
+  // Reminds reception what's already on the bill — from check-in and from
+  // any earlier Add Socks — so a second top-up isn't guesswork about how
+  // many pairs this kid already has.
+  const note = document.getElementById('asExistingNote');
+  const atCheckin = item.socksCheckedInQuantity || 0;
+  const addedSince = item.socksAddedAfterCheckin || 0;
+  if (atCheckin > 0 || addedSince > 0) {
+    const parts = [];
+    if (atCheckin > 0) parts.push(`${atCheckin} ${atCheckin === 1 ? 'pair' : 'pairs'} at check-in`);
+    if (addedSince > 0) parts.push(`${addedSince} ${addedSince === 1 ? 'pair' : 'pairs'} added since`);
+    note.textContent = `Already has ${item.socksQuantity} ${item.socksQuantity === 1 ? 'pair' : 'pairs'} (${parts.join(', ')}).`;
+    note.hidden = false;
+  } else {
+    note.textContent = '';
+    note.hidden = true;
+  }
+
+  document.getElementById('addSocksOverlay').style.display = 'flex';
+  // The stock may have moved since the page loaded (another counter): re-read it.
+  syncSystemConfigForPricing().then(() => setAddSocksQuantity(addSocksQuantity()));
+}
+
+document.getElementById('asSocksMinus').addEventListener('click', () => setAddSocksQuantity(addSocksQuantity() - 1));
+document.getElementById('asSocksPlus').addEventListener('click', () => setAddSocksQuantity(addSocksQuantity() + 1));
+document.getElementById('asSocksQty').addEventListener('input', updateAddSocksAmount);
+document.getElementById('asSocksQty').addEventListener('blur', () => setAddSocksQuantity(addSocksQuantity()));
+
+document.getElementById('btnAddSocksClose').addEventListener('click', () => {
+  pendingAddSocks = null;
+  document.getElementById('addSocksOverlay').style.display = 'none';
+});
+
+document.getElementById('btnAddSocksConfirm').addEventListener('click', async () => {
+  if (!pendingAddSocks) return;
+  const quantity = addSocksQuantity();
+  const btn = document.getElementById('btnAddSocksConfirm');
+  btn.disabled = true;
+  try {
+    const { ok, data } = await apiSend(`/api/checkins/${pendingAddSocks.id}/add-socks`, 'PATCH', {
+      quantity, sizes: socksSizesFrom(document.getElementById('asSocksSizes')),
+    });
+    if (!ok) {
+      alert(data.error || 'Could not add socks to this session.');
+      await syncSystemConfigForPricing();  // e.g. they ran out meanwhile
+      setAddSocksQuantity(addSocksQuantity());
+      return;
+    }
+    document.getElementById('addSocksOverlay').style.display = 'none';
+    pendingAddSocks = null;
+    renderPlayingTable();
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function onCancelReasonChange(val) {
+  const emWrap = document.getElementById('crEmergencyWrapper');
+  const emInput = document.getElementById('crReasonEmergency');
+  const otherWrap = document.getElementById('crOtherWrapper');
+  const otherInput = document.getElementById('crReasonOther');
+
+  if (val === 'Emergency') {
+    emWrap.style.display = 'block';
+    emInput.focus();
+  } else {
+    emWrap.style.display = 'none';
+    emInput.value = '';
+  }
+
+  if (val === 'Other') {
+    otherWrap.style.display = 'block';
+    otherInput.focus();
+  } else {
+    otherWrap.style.display = 'none';
+    otherInput.value = '';
+  }
+}
+
+function askCancel(id) {
+  const item = latestPlaying.find((c) => c.id === id);
+  if (!item) return;
+  pendingCancel = item;
+  document.getElementById('crKidName').textContent = item.childName;
+  // refundableAmount, not paidAmount: socks leave the building on the kid's
+  // feet, so that money cannot come back and the server refuses a refund which
+  // includes it (see cancel_checkin). The server computes this figure and
+  // serves it, so this box can never offer a number the server would reject.
+  // The fallback covers a cached copy of this page talking to a newer server.
+  const refundInput = document.getElementById('crRefundAmount');
+  const refundable = item.refundableAmount != null
+    ? item.refundableAmount
+    : Math.max(0, item.paidAmount - (item.socksAmount || 0));
+  refundInput.value = refundable;
+  refundInput.max = refundable;
+
+  // Says why the offer is less than what the parent paid. Left unexplained,
+  // this is the sort of gap that gets argued about at the counter.
+  const refundNote = document.getElementById('crRefundNote');
+  const notes = [];
+  if (item.socksAmount > 0) {
+    const pairs = item.socksQuantity === 1 ? 'pair' : 'pairs';
+    notes.push(
+      `Paid ₹${item.paidAmount}. Socks (${item.socksQuantity} ${pairs}, ₹${item.socksAmount}) `
+      + `are not refundable once taken, so at most ₹${refundable} can be returned.`
+    );
+  }
+  refundNote.textContent = notes.join(' ');
+  refundNote.hidden = notes.length === 0;
+
+  // A package visit: the manager picks how many of its minutes go back, in
+  // half hours from none to all of them (a kid who played most of it needn't
+  // get it all back). Starts on all of them, as cancelling always did.
+  const packageWrap = document.getElementById('crPackageWrapper');
+  const spent = admFeatureEnabled() ? (item.packageMinutes || 0) : 0;
+  packageWrap.hidden = spent <= 0;
+  if (spent > 0) {
+    const options = [];
+    for (let m = 0; m <= spent; m += PACKAGE_BLOCK_MINUTES) {
+      options.push({ value: String(m), label: m === 0 ? 'None' : formatPackageHours(m) });
+    }
+    renderChoiceButtons(document.getElementById('crPackageReturn'), options, String(spent));
+    document.getElementById('crPackageNote').textContent =
+      `${formatPackageHours(spent)} was taken from ${item.packageName || 'the package'}. `
+      + 'Choose how much goes back to it, for example less if the kid played most of the time.';
+  }
+  renderChoiceButtons(document.getElementById('crReason'), CANCEL_REASONS, 'Kid injured', onCancelReasonChange);
+  document.getElementById('crEmergencyWrapper').style.display = 'none';
+  document.getElementById('crReasonEmergency').value = '';
+  document.getElementById('crOtherWrapper').style.display = 'none';
+  document.getElementById('crReasonOther').value = '';
+  document.getElementById('cancelRefundOverlay').style.display = 'flex';
+}
+
+function cancelReasonValue() {
+  const selected = choiceGroupValue(document.getElementById('crReason')) || 'Kid injured';
+  if (selected === 'Emergency') {
+    const details = document.getElementById('crReasonEmergency').value.trim();
+    if (details) {
+      return (details.toLowerCase().startsWith('emergency') ? details : `Emergency: ${details}`).substring(0, 50);
+    }
+    return 'Emergency';
+  }
+  if (selected === 'Other') {
+    const details = document.getElementById('crReasonOther').value.trim();
+    if (details) {
+      return details.substring(0, 50);
+    }
+    return 'Other';
+  }
+  return selected;
+}
+
+document.getElementById('btnCancelRefundClose').addEventListener('click', () => {
+  pendingCancel = null;
+  document.getElementById('cancelRefundOverlay').style.display = 'none';
+});
+
+document.getElementById('btnCancelRefundConfirm').addEventListener('click', async () => {
+  if (!pendingCancel) return;
+  const reason = cancelReasonValue();
+  if (!reason) {
+    alert('Please choose a reason for this cancellation.');
+    return;
+  }
+  const refundAmount = parseFloat(document.getElementById('crRefundAmount').value);
+  if (Number.isNaN(refundAmount) || refundAmount < 0) {
+    alert('Enter a valid refund amount.');
+    return;
+  }
+  const refundableCap = pendingCancel.refundableAmount != null
+    ? pendingCancel.refundableAmount
+    : Math.max(0, pendingCancel.paidAmount - (pendingCancel.socksAmount || 0));
+  if (refundAmount > refundableCap) {
+    alert(
+      pendingCancel.socksAmount > 0
+        ? `Refund amount cannot exceed ₹${refundableCap} — socks (₹${pendingCancel.socksAmount}) are not refundable once taken.`
+        : `Refund amount cannot exceed ₹${refundableCap}.`
+    );
+    return;
+  }
+  const body = { reason, refundAmount };
+  if (!document.getElementById('crPackageWrapper').hidden) {
+    body.packageMinutesReturned = parseInt(choiceGroupValue(document.getElementById('crPackageReturn')), 10) || 0;
+  }
+  const { ok, data } = await apiSend(`/api/checkins/${pendingCancel.id}/cancel`, 'POST', body);
+  if (!ok) {
+    alert(data.error || 'Could not cancel this session.');
+    return;
+  }
+  document.getElementById('cancelRefundOverlay').style.display = 'none';
+  pendingCancel = null;
+  renderPlayingTable();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  syncSystemConfigForPricing();  // needed for the extension fee prompt
+  document.getElementById('filterSearch').addEventListener('input', renderFilteredPlaying);
+  // Two clocks, deliberately.
+  //
+  // The countdown badges have to repaint every second, but that is pure local
+  // arithmetic over `latestPlaying` (see renderFilteredPlaying) — it needs no
+  // network at all. Re-fetching on the same 1s beat meant 60 requests a minute
+  // from every till left on this screen, for a list that changes a handful of
+  // times an hour. On gunicorn's default sync worker, which serves one request
+  // at a time, that queue delayed every other request — including the
+  // /api/auth/me the auth guard needs before it can draw the sidebar, which is
+  // how the sidebar ended up blank.
+  //
+  // So: fetch every 5s (a new check-in from another till still appears
+  // effectively at once, and Today's Check-ins has always run at 15s), repaint
+  // every 1s. The badges tick exactly as before at a twelfth of the traffic.
+  startPolling(renderPlayingTable, 5000);
+  setInterval(renderFilteredPlaying, 1000);
+});
+document.addEventListener('admin-session-ready', renderPlayingTable);
+// Needed for the return-gift autosuggest — on session-ready, not page load,
+// because only the session says whether this zone has the gift catalog.
+document.addEventListener('admin-session-ready', syncGiftCatalog);
+</script>
+{% endblock %}

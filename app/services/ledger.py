@@ -1,0 +1,240 @@
+"""The unified ledger: every rupee that came in or went out, from every module.
+
+One function, ``entries``, turns the branch's money records into a single
+list of signed ledger lines. Every dashboard, report and family profile reads
+money from here, which is what keeps them agreeing with each other.
+
+Sources, and the rule that stops anything being counted twice:
+
+* ``payments`` (new modules: gate tickets, party bookings, café & retail).
+  The only money source for those modules. Orders on a tab are *owed*, not
+  revenue, until a payment row settles them.
+* Play visits rung up through the original check-in screens. A visit that
+  was created by a gate ticket is skipped here — the ticket order's payment
+  row already carries that money. Cancellation refunds of the remaining
+  visits are refund lines.
+* Prepaid hour packages and staff-entered events from the original console.
+
+Amounts are signed: payments positive, refunds negative.
+"""
+from collections import defaultdict
+from datetime import datetime, timedelta
+
+from ..extensions import db
+from ..fm_models import GateTicket, PartyBooking, Payment, PosOrder, TicketOrder
+from ..models import Cancellation, CheckinSession, Customer, Event, PackagePurchase, to_iso_utc
+from .payments import cash_upi, purchase_cash_upi
+
+IST_OFFSET = timedelta(hours=5, minutes=30)
+METHODS = ("cash", "upi", "card", "online")
+MODULES = ("play", "party", "cafe", "retail", "package", "event")
+MODULE_LABELS = {
+    "play": "Play tickets", "party": "Birthday parties", "cafe": "Café", "retail": "Retail",
+    "package": "Hour packages", "event": "Events",
+}
+
+
+def _f(value):
+    return round(float(value or 0), 2)
+
+
+def _split(method, amount, cash=None, upi=None):
+    out = {m: 0.0 for m in METHODS}
+    if cash is not None or upi is not None:
+        out["cash"], out["upi"] = _f(cash), _f(upi)
+        other = round(amount - out["cash"] - out["upi"], 2)
+        if abs(other) > 0.009:
+            out["card"] += other
+        return out
+    out[method if method in METHODS else "cash"] = amount
+    return out
+
+
+def _pos_module_shares(order_ids):
+    """For each POS order: (cafe share, retail share) of its line totals, so a
+    mixed order's money is reported under the right module."""
+    from ..fm_models import PosOrderLine
+
+    shares = {}
+    if not order_ids:
+        return shares
+    totals = defaultdict(lambda: [0.0, 0.0])
+    for line in PosOrderLine.query.filter(PosOrderLine.order_id.in_(order_ids)):
+        totals[line.order_id][0 if line.kind == "cafe" else 1] += _f(line.line_total)
+    for oid, (cafe, retail) in totals.items():
+        whole = cafe + retail
+        shares[oid] = (cafe / whole, retail / whole) if whole else (1.0, 0.0)
+    return shares
+
+
+def entries(firm_id, start=None, end=None, customer_id=None):
+    """Ledger lines for ``firm_id`` in the UTC window [start, end), optionally
+    for one family. Newest first."""
+    rows = []
+    customers = {}
+
+    def cust(cid):
+        if cid is None:
+            return None
+        if cid not in customers:
+            customers[cid] = db.session.get(Customer, cid)
+        return customers[cid]
+
+    def add(at, kind, module, ref, description, customer_id_, method, amount, split=None, source=None):
+        c = cust(customer_id_)
+        amount = _f(amount)
+        signed = amount if kind == "payment" else -amount
+        parts = split or _split(method, amount)
+        sign = 1 if kind == "payment" else -1
+        rows.append({
+            "at": to_iso_utc(at), "_at": at, "kind": kind, "module": module,
+            "moduleLabel": MODULE_LABELS.get(module, module), "reference": ref,
+            "description": description, "customerId": customer_id_,
+            "customerName": (c.name if c else "") or "", "phone": c.phone if c else "",
+            "method": method, "amount": signed,
+            "byMethod": {m: round(sign * v, 2) for m, v in parts.items()},
+            "source": source or {},
+        })
+
+    def window(query, column):
+        if start is not None:
+            query = query.filter(column >= start)
+        if end is not None:
+            query = query.filter(column < end)
+        return query
+
+    # 1. Payment rows (new modules)
+    q = window(Payment.query.filter_by(firm_id=firm_id, status="success"), Payment.created_at)
+    if customer_id is not None:
+        q = q.filter(Payment.customer_id == customer_id)
+    payments = q.all()
+    pos_ids = [p.source_id for p in payments if p.source_type == "pos_order"]
+    shares = _pos_module_shares(pos_ids)
+    ref_cache = {}
+
+    def source_ref(p):
+        key = (p.source_type, p.source_id)
+        if key not in ref_cache:
+            ref = ""
+            if p.source_type == "ticket_order":
+                o = db.session.get(TicketOrder, p.source_id)
+                ref = (o.order_number, f"{o.ticket_type_name} × {o.kids_count}") if o else ("", "Play tickets")
+            elif p.source_type == "party_booking":
+                b = db.session.get(PartyBooking, p.source_id)
+                ref = (b.booking_number, f"Party · {b.birthday_child or b.parent_name} · {b.party_date.strftime('%d %b %Y')}") if b else ("", "Party")
+            elif p.source_type == "pos_order":
+                o = db.session.get(PosOrder, p.source_id)
+                ref = (o.order_number, "Café & retail" if o and o.channel == "mixed" else
+                       ("Café order" if o and o.channel == "cafe" else "Retail sale")) if o else ("", "POS")
+            ref_cache[key] = ref or ("", p.source_type)
+        return ref_cache[key]
+
+    for p in payments:
+        number, desc = source_ref(p)
+        if p.kind == "refund":
+            desc = "Refund · " + desc
+        source = {"type": p.source_type, "id": p.source_id, "paymentNumber": p.payment_number}
+        if p.source_type == "pos_order":
+            cafe_share, retail_share = shares.get(p.source_id, (1.0, 0.0))
+            amount = _f(p.amount)
+            cafe_amt = round(amount * cafe_share, 2)
+            if cafe_amt:
+                add(p.created_at, p.kind, "cafe", number, desc, p.customer_id, p.method, cafe_amt, source=source)
+            if round(amount - cafe_amt, 2):
+                add(p.created_at, p.kind, "retail", number, desc, p.customer_id, p.method,
+                    round(amount - cafe_amt, 2), source=source)
+            continue
+        module = "play" if p.source_type == "ticket_order" else "party"
+        add(p.created_at, p.kind, module, number, desc, p.customer_id, p.method, p.amount, source=source)
+
+    # 2. Play visits from the original check-in screens (not ticket-created)
+    ticketed = db.session.query(GateTicket.checkin_id).filter(
+        GateTicket.firm_id == firm_id, GateTicket.checkin_id.isnot(None))
+    q = window(CheckinSession.query.filter(CheckinSession.firm_id == firm_id,
+                                           ~CheckinSession.id.in_(ticketed)), CheckinSession.check_in_time)
+    if customer_id is not None:
+        q = q.filter(CheckinSession.customer_id == customer_id)
+    for c in q.all():
+        paid = _f(c.paid_amount)
+        if paid <= 0:
+            continue
+        cash, upi = cash_upi(c)
+        add(c.check_in_time, "payment", "play", c.bill_number, f"Play visit · {c.child_name} · {c.planned_duration} min",
+            c.customer_id, c.payment_method, paid, split=_split(c.payment_method, paid, cash, upi),
+            source={"type": "checkin", "id": c.id})
+    # Every cancellation refund, ticketed visits included: a gate ticket's
+    # money arrived through its payment row, but if staff cancel its visit
+    # from the Live Floor, the refund they hand back is recorded here (the
+    # gate's own void path writes a refund payment row instead, never both).
+    q = window(Cancellation.query.filter(Cancellation.firm_id == firm_id), Cancellation.cancelled_at)
+    for row in q.all():
+        refund = _f(row.refund_amount)
+        if refund <= 0:
+            continue
+        checkin = db.session.get(CheckinSession, row.checkin_id)
+        if customer_id is not None and (not checkin or checkin.customer_id != customer_id):
+            continue
+        add(row.cancelled_at, "refund", "play", row.refund_number or row.bill_number,
+            f"Refund · {row.child_name} · {row.reason}", checkin.customer_id if checkin else None,
+            checkin.payment_method if checkin else "cash", refund, source={"type": "cancellation", "id": row.id})
+
+    # 3. Hour packages and staff-entered events (original console)
+    q = window(PackagePurchase.query.filter_by(firm_id=firm_id), PackagePurchase.purchased_at)
+    if customer_id is not None:
+        q = q.filter(PackagePurchase.customer_id == customer_id)
+    for p in q.all():
+        price = _f(p.price_paid)
+        if price > 0:
+            cash, upi = purchase_cash_upi(p)
+            add(p.purchased_at, "payment", "package", p.purchase_number, f"Hour package · {p.plan_name}",
+                p.customer_id, p.payment_method, price, split=_split(p.payment_method, price, cash, upi),
+                source={"type": "package", "id": p.id})
+    if customer_id is None:
+        q = window(Event.query.filter_by(firm_id=firm_id), Event.created_at)
+        for e in q.all():
+            amount = _f(e.amount)
+            if amount > 0:
+                upi = _f(e.upi_amount) if e.payment_method == "split" else (amount if e.payment_method == "upi" else 0)
+                add(e.created_at, "payment", "event", e.receipt_number or "", f"Event · {e.title}", None,
+                    e.payment_method, amount, split=_split(e.payment_method, amount, amount - upi, upi),
+                    source={"type": "event", "id": e.id})
+
+    rows.sort(key=lambda r: r["_at"] or datetime.min, reverse=True)
+    for r in rows:
+        r.pop("_at", None)
+    return rows
+
+
+def totals(rows):
+    """Gross takings, refunds and net — overall, per module, per method."""
+    out = {
+        "gross": 0.0, "refunds": 0.0, "net": 0.0, "count": len(rows),
+        "byModule": {m: 0.0 for m in MODULES}, "byMethod": {m: 0.0 for m in METHODS},
+    }
+    for r in rows:
+        if r["kind"] == "payment":
+            out["gross"] += r["amount"]
+        else:
+            out["refunds"] += -r["amount"]
+        out["byModule"][r["module"]] = out["byModule"].get(r["module"], 0.0) + r["amount"]
+        for m, v in r["byMethod"].items():
+            out["byMethod"][m] = out["byMethod"].get(m, 0.0) + v
+    out["net"] = out["gross"] - out["refunds"]
+    for key in ("gross", "refunds", "net"):
+        out[key] = round(out[key], 2)
+    out["byModule"] = {k: round(v, 2) for k, v in out["byModule"].items()}
+    out["byMethod"] = {k: round(v, 2) for k, v in out["byMethod"].items()}
+    return out
+
+
+def ist_bounds(day_from, day_to):
+    """UTC [start, end) covering IST calendar days day_from..day_to inclusive."""
+    start = datetime(day_from.year, day_from.month, day_from.day) - IST_OFFSET
+    end = datetime(day_to.year, day_to.month, day_to.day) - IST_OFFSET + timedelta(days=1)
+    return start, end
+
+
+def ist_day_of(iso_or_dt):
+    if isinstance(iso_or_dt, str):
+        iso_or_dt = datetime.fromisoformat(iso_or_dt.replace("Z", ""))
+    return (iso_or_dt + IST_OFFSET).date()

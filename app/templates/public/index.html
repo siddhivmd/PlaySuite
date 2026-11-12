@@ -1,0 +1,111 @@
+{% extends "public/base.html" %}
+{% block title %}Funkey Monkey — Play Arena, Birthday Parties & Café{% endblock %}
+{% block description %}Funkey Monkey is an indoor play arena with skip-the-queue play passes, birthday parties you can book online 24/7, and a family café.{% endblock %}
+{% block content %}
+<section class="fm-hero">
+  <div class="fm-container fm-hero-grid">
+    <div>
+      <span class="fm-eyebrow">Indoor play arena · Parties · Café</span>
+      <h1>Where little monkeys go <span style="color:var(--fm-brand)">wild</span>, safely.</h1>
+      <p class="fm-lead">Climb, slide, bounce and explore across our jungle play zones. Sign the safety waiver from your phone, grab a wristband at the counter and walk straight in.</p>
+      <div class="fm-hero-actions">
+        <a class="fm-btn fm-btn-primary fm-btn-lg" href="{{ url_for('pages.party_book') }}">Book a birthday party</a>
+        <a class="fm-btn fm-btn-outline fm-btn-lg" href="{{ url_for('pages.waiver') }}">Sign the safety waiver</a>
+      </div>
+      <div class="fm-stat-row">
+        <div><strong>{{ passes|length }}</strong><span>play passes</span></div>
+        <div><strong>24/7</strong><span>online party booking</span></div>
+        <div><strong>1 scan</strong><span>at the gate</span></div>
+      </div>
+    </div>
+    <div class="fm-hero-art" aria-hidden="true">
+      <span class="fm-blob" style="width:70%;height:70%;left:-18%;top:-14%;background:#12957b"></span>
+      <span class="fm-blob" style="width:46%;height:46%;right:-10%;bottom:-8%;background:var(--fm-banana)"></span>
+      <span class="fm-blob" style="width:18%;height:18%;right:16%;top:12%;background:#ffd95a"></span>
+      <img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt="">
+    </div>
+  </div>
+</section>
+
+<section class="fm-section" id="play">
+  <div class="fm-container">
+    <span class="fm-eyebrow">Play passes</span>
+    <h2>Pick a pass, play all the zones</h2>
+    <p class="fm-lead">Prices are per child and include GST. Grip socks are required on the play floor.</p>
+    {% if passes %}
+    <div class="fm-grid fm-grid-3" style="margin-top:20px">
+      {% for p in passes %}
+      <div class="fm-card">
+        <div class="fm-feature-icon" style="background:{{ p.color }}22;color:{{ p.color }}">🎟️</div>
+        <h3>{{ p.name }}</h3>
+        <p class="fm-muted fm-small">{{ p.description }}</p>
+        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(p.price|float) }} <small>/ child{% if p.min_kids > 1 %} · min {{ p.min_kids }}{% endif %}</small></div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="fm-muted">Passes are being set up — please check back soon.</p>
+    {% endif %}
+    <div class="fm-alert" style="margin-top:20px">
+      <strong>Skip the queue:</strong> sign the safety waiver on your phone before you arrive. At the counter we print a wristband with a QR code — one scan and you're in.
+    </div>
+  </div>
+</section>
+
+<section class="fm-section" style="background:var(--fm-sunk)" id="parties">
+  <div class="fm-container">
+    <span class="fm-eyebrow">Birthday parties</span>
+    <h2>Book the party. We'll handle the chaos.</h2>
+    <p class="fm-lead">Choose a date, see live availability, pick your theme and pay a deposit online — any time, day or night.</p>
+    <div class="fm-grid fm-grid-3" style="margin-top:20px">
+      {% for pkg in packages %}
+      <div class="fm-card" {% if pkg.popular %}style="border:2px solid var(--fm-brand)"{% endif %}>
+        {% if pkg.popular %}<span class="fm-badge fm-badge-brand" style="margin-bottom:8px">Most booked</span>{% endif %}
+        <h3>{{ pkg.name }} party</h3>
+        <p class="fm-muted fm-small">{{ pkg.tagline }}</p>
+        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(pkg.price|float) }} <small>weekdays · up to {{ pkg.included_kids }} kids</small></div>
+        <ul class="fm-list-check" style="margin:12px 0 16px">
+          {% for line in pkg.inclusions.splitlines() if line.strip() %}{% if loop.index <= 4 %}<li>{{ line }}</li>{% endif %}{% endfor %}
+        </ul>
+        <a class="fm-btn {{ 'fm-btn-primary' if pkg.popular else 'fm-btn-outline' }} fm-btn-block" href="{{ url_for('pages.party_book') }}?package={{ pkg.id }}">Check dates</a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="fm-section" id="cafe">
+  <div class="fm-container">
+    <div class="fm-grid fm-grid-2" style="align-items:center">
+      <div>
+        <span class="fm-eyebrow">Café &amp; shop</span>
+        <h2>Pizza for them. Coffee for you.</h2>
+        <p class="fm-lead">Order at the café while the kids play. Running a tab? Staff scan your child's wristband and you settle everything once, on the way out.</p>
+        <ul class="fm-list-check">
+          <li>Fresh pizzas, burgers, shakes and snacks</li>
+          <li>Toys, gifts and Funkey Monkey merchandise</li>
+          <li>One bill for play, café and shop</li>
+        </ul>
+      </div>
+      <div class="fm-grid fm-grid-2">
+        <div class="fm-card fm-center"><div style="font-size:2.4rem">🍕</div><strong>Pizza &amp; burgers</strong></div>
+        <div class="fm-card fm-center"><div style="font-size:2.4rem">🥤</div><strong>Shakes &amp; juices</strong></div>
+        <div class="fm-card fm-center"><div style="font-size:2.4rem">🧸</div><strong>Toys &amp; gifts</strong></div>
+        <div class="fm-card fm-center"><div style="font-size:2.4rem">👕</div><strong>Merchandise</strong></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="fm-section">
+  <div class="fm-container">
+    <div class="fm-band">
+      <div>
+        <h2 style="color:#fff;margin-bottom:6px">Planning a celebration?</h2>
+        <p>Live slot availability, themes, add-ons and instant confirmation.</p>
+      </div>
+      <a class="fm-btn fm-btn-banana fm-btn-lg" href="{{ url_for('pages.party_book') }}">Start booking</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,239 @@
+{% extends "admin/base.html" %}
+{% block title %}Check-in Requests | Funkey Monkey{% endblock %}
+{% block description %}Parents' self check-in requests from the tablet, waiting for payment.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Check-in Requests</div>
+  </header>
+
+  <div class="adm-content">
+    <p class="adm-text-secondary">
+      Parents fill these in on the tablet at the entrance. Take the payment, then
+      <strong>Approve</strong>: the kids are checked in at that moment and their play
+      time starts. Until then nobody is checked in.
+    </p>
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Show
+        <select class="adm-form-select" id="filterStatus">
+          <option value="pending">Waiting for payment</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+      </label>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="requestsTable">
+        <thead>
+          <tr>
+            <th>Submitted</th>
+            <th>Parent</th>
+            <th>Mobile</th>
+            <th>Kids &amp; Play Time</th>
+            <th>Amount</th>
+            <th>Status</th>
+            <th class="adm-col-action">Action</th>
+          </tr>
+        </thead>
+        <tbody id="requestsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<!-- Approve: payment taken, check the kids in. -->
+<div class="adm-overlay-modal" id="approveOverlay" style="display:none;">
+  <div class="adm-confirm-card adm-sheet">
+    <div class="adm-confirm-title">Approve &amp; Check In</div>
+    <div class="adm-sheet-body">
+    <div class="adm-confirm-row"><span>Parent</span><strong id="apParent">—</strong></div>
+    <div id="apKids"></div>
+    <!-- Socks are reception's to add here: the parent does not pick them on
+         the tablet. Optional, with an optional size per pair. -->
+    <div class="adm-addon-row adm-mt">
+      <div class="adm-addon-info">
+        <div class="adm-addon-name"><i class="bi bi-bag"></i> Socks</div>
+        <div class="adm-addon-meta"><span id="apSocksUnit">₹30</span> per pair</div>
+      </div>
+      <div class="adm-qty">
+        <button type="button" class="adm-qty-btn" id="apSocksMinus" aria-label="One pair fewer">&minus;</button>
+        <input type="text" class="adm-qty-input" id="apSocksQty" value="0" inputmode="numeric" autocomplete="off" aria-label="Pairs of socks">
+        <button type="button" class="adm-qty-btn" id="apSocksPlus" aria-label="One pair more">+</button>
+      </div>
+      <div class="adm-addon-amount" id="apSocksAmount">₹0</div>
+    </div>
+    <div class="adm-socks-sizes" id="apSocksSizes" hidden></div>
+    <div class="adm-confirm-row"><span>Amount to collect</span><strong id="apTotal">—</strong></div>
+    <label class="adm-form-label adm-mt">Payment received via</label>
+    <div class="adm-choice-group" id="apMethod"></div>
+    </div>
+    <div class="adm-confirm-actions">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnApproveCancel">Cancel</button>
+      <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnApproveConfirm"><i class="bi bi-check2-circle"></i> Paid · Check In</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestRequests = [];
+let pendingApprove = null;
+let approvePicker = null;
+
+function kidPrice(kid) {
+  return getSessionPrice(kid.plannedDuration);
+}
+
+function requestTotal(r) {
+  return r.kids.reduce((sum, k) => sum + kidPrice(k), 0) + getSocksPrice() * approveSocks();
+}
+
+function approveSocks() {
+  const raw = parseInt(document.getElementById('apSocksQty').value, 10);
+  const left = socksInStock();
+  const max = left == null ? 50 : Math.min(50, left);
+  return Number.isFinite(raw) ? Math.max(0, Math.min(raw, max)) : 0;
+}
+
+function updateApproveTotal() {
+  const qty = approveSocks();
+  document.getElementById('apSocksUnit').textContent = formatRupees(getSocksPrice());
+  document.getElementById('apSocksAmount').textContent = formatRupees(getSocksPrice() * qty);
+  document.getElementById('apSocksMinus').disabled = qty <= 0;
+  renderSocksSizePickers(document.getElementById('apSocksSizes'), qty);
+  if (!pendingApprove) return;
+  const total = requestTotal(pendingApprove);
+  document.getElementById('apTotal').textContent = formatRupees(total);
+  if (approvePicker) approvePicker.setTotal(total);
+}
+
+function setApproveSocks(next) {
+  document.getElementById('apSocksQty').value = String(Math.max(0, next));
+  document.getElementById('apSocksQty').value = String(approveSocks());
+  updateApproveTotal();
+}
+document.getElementById('apSocksMinus').addEventListener('click', () => setApproveSocks(approveSocks() - 1));
+document.getElementById('apSocksPlus').addEventListener('click', () => setApproveSocks(approveSocks() + 1));
+document.getElementById('apSocksQty').addEventListener('input', updateApproveTotal);
+document.getElementById('apSocksQty').addEventListener('blur', () => setApproveSocks(approveSocks()));
+
+const STATUS_PILLS = {
+  pending: '<span class="adm-status-pill status-yellow">Waiting</span>',
+  approved: '<span class="adm-status-pill status-green">Approved</span>',
+  rejected: '<span class="adm-status-pill status-red">Rejected</span>',
+};
+
+async function loadRequests() {
+  const status = document.getElementById('filterStatus').value;
+  latestRequests = (await apiGet(`/api/checkin-requests?status=${status}`)) || [];
+  renderRequests();
+}
+
+function renderRequests() {
+  const body = document.getElementById('requestsBody');
+  if (latestRequests.length === 0) {
+    body.innerHTML = '<tr><td colspan="7" class="adm-table-empty">No requests here.</td></tr>';
+    return;
+  }
+  body.innerHTML = latestRequests.map((r) => {
+    const kids = r.kids.map((k) => `${escapeHtml(k.name)} — ${escapeHtml(formatDuration(k.plannedDuration))}`).join('<br>');
+    const decided = r.status === 'pending' ? '' : `<div class="adm-text-secondary">${escapeHtml(r.decidedByName || '')}${r.rejectReason ? ` · ${escapeHtml(r.rejectReason)}` : ''}</div>`;
+    const actions = r.status === 'pending'
+      ? `<button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-approve="${r.id}"><i class="bi bi-check2"></i> Approve</button>
+         <button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" data-reject="${r.id}"><i class="bi bi-x"></i> Reject</button>`
+      : '—';
+    return `<tr>
+      <td class="adm-nowrap">${parseUTCDate(r.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td class="adm-fw-600">${escapeHtml(r.parentName)}</td>
+      <td>${escapeHtml(r.phone)}${r.altPhone ? `<div class="adm-text-secondary">Alt ${escapeHtml(r.altPhone)}</div>` : ''}</td>
+      <td>${kids}</td>
+      <td>${formatRupees(requestTotal(r))}</td>
+      <td>${STATUS_PILLS[r.status] || escapeHtml(r.status)}${decided}</td>
+      <td class="adm-action-stack">${actions}</td>
+    </tr>`;
+  }).join('');
+}
+
+document.getElementById('requestsBody').addEventListener('click', async (e) => {
+  const approve = e.target.closest('[data-approve]');
+  const reject = e.target.closest('[data-reject]');
+  if (approve) openApprove(latestRequests.find((r) => r.id === Number(approve.dataset.approve)));
+  if (reject) {
+    const r = latestRequests.find((x) => x.id === Number(reject.dataset.reject));
+    if (!r) return;
+    const reason = prompt(`Reject ${r.parentName}'s request? Reason (optional):`, '');
+    if (reason === null) return;
+    const { ok, data } = await apiSend(`/api/checkin-requests/${r.id}/reject`, 'POST', { reason });
+    if (!ok) alert(data.error || 'Could not reject this request.');
+    loadRequests();
+    refreshCheckinRequestBadge();
+  }
+});
+
+function openApprove(r) {
+  if (!r) return;
+  pendingApprove = r;
+  document.getElementById('apParent').textContent = `${r.parentName} (${r.phone})`;
+  document.getElementById('apKids').innerHTML = r.kids.map((k) =>
+    `<div class="adm-confirm-row"><span>${escapeHtml(k.name)} · ${escapeHtml(formatDuration(k.plannedDuration))}</span><strong>${formatRupees(kidPrice(k))}</strong></div>`
+  ).join('');
+  document.getElementById('apSocksQty').value = '0';
+  document.getElementById('apSocksSizes').innerHTML = '';
+  const total = requestTotal(r);
+  document.getElementById('apTotal').textContent = formatRupees(total);
+  approvePicker = mountPaymentPicker(document.getElementById('apMethod'), total);
+  updateApproveTotal();
+  document.getElementById('approveOverlay').style.display = 'flex';
+}
+
+document.getElementById('btnApproveCancel').addEventListener('click', () => {
+  pendingApprove = null;
+  document.getElementById('approveOverlay').style.display = 'none';
+});
+
+document.getElementById('btnApproveConfirm').addEventListener('click', async () => {
+  if (!pendingApprove) return;
+  const splitError = approvePicker.error();
+  if (splitError) {
+    alert(splitError);
+    return;
+  }
+  const btn = document.getElementById('btnApproveConfirm');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  let result;
+  try {
+    // The amount on screen: a price changed since is refused, not billed.
+    result = await apiSend(`/api/checkin-requests/${pendingApprove.id}/approve`, 'POST', {
+      ...approvePicker.payload(), expectedAmount: requestTotal(pendingApprove),
+      socksQuantity: approveSocks(),
+      socksSizes: socksSizesFrom(document.getElementById('apSocksSizes')),
+    });
+  } finally {
+    btn.disabled = false;
+  }
+  document.getElementById('approveOverlay').style.display = 'none';
+  if (!result.ok) {
+    alert(result.data.error || 'Could not check these kids in.');
+    await syncSystemConfigForPricing();
+  } else {
+    const names = result.data.checkins.map((c) => `${c.childName} (${c.billNumber})`).join(', ');
+    showToast(`Checked in: ${names}`);
+  }
+  pendingApprove = null;
+  loadRequests();
+  refreshCheckinRequestBadge();
+});
+
+document.getElementById('filterStatus').addEventListener('change', loadRequests);
+// A new request on the tablet shows up here without a refresh.
+document.addEventListener('checkin-requests-count', () => {
+  if (document.getElementById('filterStatus').value === 'pending') loadRequests();
+});
+document.addEventListener('DOMContentLoaded', () => {
+  syncSystemConfigForPricing().then(loadRequests);
+});
+</script>
+{% endblock %}

@@ -1,0 +1,536 @@
+{% extends "public/base.html" %}
+{% block title %}Book a Birthday Party | Funkey Monkey{% endblock %}
+{% block description %}Book your child's birthday party at Funkey Monkey online — live availability, packages, themes and add-ons.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261112a">{% endblock %}
+{% block content %}
+<section class="fp-hero">
+  <div class="fm-container">
+    <span class="fm-eyebrow">🎉 Birthday parties</span>
+    <h1>Plan the party they'll remember</h1>
+    <p>Pick a date, choose your package and theme, and secure your slot in minutes. Live availability, no phone calls.</p>
+  </div>
+</section>
+
+<div class="fm-container">
+  <div class="fp-layout">
+    <div>
+      <div class="fm-progress" id="progress" aria-hidden="true"></div>
+      <div class="fm-card fp-step-card">
+        <div class="fp-step-head">
+          <span class="fm-step-label" id="stepLabel">Step 1 of 9</span>
+        </div>
+        <div class="fm-alert fm-alert-error fp-error fm-hidden" id="stepError" role="alert"></div>
+        <div id="stepBody" aria-live="polite"><div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div></div>
+      </div>
+    </div>
+
+    <aside class="fp-aside" aria-label="Your party so far">
+      <div class="fm-card">
+        <div class="fm-card-title">🎈 Your party</div>
+        <ul class="fp-pick-list" id="pickList"></ul>
+        <ul class="fm-summary" id="asideLines"></ul>
+        <div class="fp-total-row"><span>Total <span class="fm-small fm-muted">(incl. GST)</span></span><strong id="asideTotal">—</strong></div>
+        <div class="fm-small fm-muted" id="asideDeposit"></div>
+        <div class="fp-trust">🔒 Your slot is held while you pay. Free date changes, subject to availability.</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="fm-sticky-bar">
+  <div class="fm-sticky-inner">
+    <div class="fp-bar-total"><small id="barLabel">Total</small><strong id="barTotal">—</strong></div>
+    <div class="fp-bar-actions">
+      <button type="button" class="fm-btn fm-btn-ghost" id="btnBack">Back</button>
+      <button type="button" class="fm-btn fm-btn-primary" id="btnNext" disabled>Continue</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block footer %}{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const API = '/api/public/party';
+  const STEPS = [
+    { key: 'date', title: 'Pick your party date', sub: 'Green days have free slots. Weekends book up fast!' },
+    { key: 'slot', title: 'Choose a time', sub: '' },
+    { key: 'room', title: 'Choose your party room', sub: 'Each room is private for your group.' },
+    { key: 'package', title: 'Choose a package', sub: 'All prices include GST.' },
+    { key: 'guests', title: 'How many guests?', sub: '' },
+    { key: 'theme', title: 'Pick a theme', sub: 'We decorate the room to match.' },
+    { key: 'extras', title: 'Make it extra special', sub: 'Optional — add as many as you like.' },
+    { key: 'details', title: 'Your details', sub: 'We\'ll send the confirmation to your mobile and email.' },
+    { key: 'review', title: 'Review & pay', sub: 'Check everything, then secure your slot.' },
+  ];
+  const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  const S = {
+    step: 0, config: null, month: null, calendar: null, availability: null, quote: null, busy: false,
+    date: null, slotId: null, roomId: null, packageId: null, kids: null, adults: 6, themeId: null,
+    serviceIds: [], details: { parentName: '', phone: '', email: '', childName: '', childAge: '', notes: '' },
+    paymentOption: 'deposit', accept: false,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, d)); return dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+  const pkg = () => S.config && S.config.packages.find((p) => p.id === S.packageId);
+  const room = () => S.config && S.config.rooms.find((r) => r.id === S.roomId);
+  const theme = () => S.config && S.config.themes.find((t) => t.id === S.themeId);
+  const slot = () => S.availability && S.availability.slots.find((s) => s.id === S.slotId);
+  const isWeekend = () => { if (!S.date) return false; const [y, m, d] = S.date.split('-').map(Number); const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return w === 0 || w === 6; };
+
+  async function getJson(url, opts) {
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+    return data;
+  }
+  const post = (url, body) => getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  function showError(msg) { const el = $('stepError'); el.textContent = msg || ''; el.classList.toggle('fm-hidden', !msg); if (msg) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+
+  // ── Quote ────────────────────────────────────────────────────────────
+  let quoteTimer = null, quoteSeq = 0;
+  function refreshQuote() {
+    clearTimeout(quoteTimer);
+    if (!S.packageId || !S.date) { S.quote = null; renderSummary(); return; }
+    quoteTimer = setTimeout(async () => {
+      const seq = ++quoteSeq;
+      try {
+        const q = await post(`${API}/quote`, quoteBody());
+        if (seq === quoteSeq) { S.quote = q; renderSummary(); if (STEPS[S.step].key === 'review') renderStep(); }
+      } catch (e) { if (seq === quoteSeq) { S.quote = null; renderSummary(); } }
+    }, 150);
+  }
+  function quoteBody() {
+    return { date: S.date, roomId: S.roomId, slotId: S.slotId, packageId: S.packageId, kids: S.kids, adults: S.adults, themeId: S.themeId, serviceIds: S.serviceIds };
+  }
+
+  // ── Summary (aside + bar) ────────────────────────────────────────────
+  function renderSummary() {
+    const p = pkg(), r = room(), t = theme(), sl = slot();
+    const items = [
+      ['📅', S.date ? `<strong>${esc(fmtDate(S.date))}</strong>` : '', 'Date'],
+      ['⏰', sl ? `<strong>${esc(sl.display)}</strong>` : '', 'Time'],
+      ['🏠', r ? `<strong>${esc(r.name)}</strong>` : '', 'Room'],
+      ['🎁', p ? `<strong>${esc(p.name)}</strong> package` : '', 'Package'],
+      ['👧', p && S.kids ? `<strong>${S.kids}</strong> kids · <strong>${S.adults}</strong> adults` : '', 'Guests'],
+      ['🎨', t ? `<strong>${esc(t.emoji + ' ' + t.name)}</strong> theme` : (S.step > 5 ? 'No theme' : ''), 'Theme'],
+    ];
+    $('pickList').innerHTML = items.map(([icon, html, label]) => `<li><span>${icon}</span><span class="${html ? '' : 'fp-pick-empty'}">${html || label}</span></li>`).join('');
+    const q = S.quote;
+    $('asideLines').innerHTML = q ? q.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="fm-num">${money(l.amount)}</span></li>`).join('') : '';
+    $('asideTotal').textContent = q ? money(q.total) : '—';
+    $('asideDeposit').textContent = q && q.depositDue ? `Secure it today with a ${q.depositPercent}% deposit of ${money(q.depositDue)}` : '';
+    const onReview = STEPS[S.step].key === 'review';
+    const pay = q ? (onReview && S.paymentOption === 'full' ? q.total : (onReview ? q.depositDue || q.total : q.total)) : null;
+    $('barLabel').textContent = q ? (onReview ? (S.paymentOption === 'full' || !q.depositDue ? 'Pay now' : 'Deposit now') : 'Total incl. GST') : (S.date ? fmtDate(S.date) : 'Your party');
+    $('barTotal').textContent = q ? money(pay) : '—';
+  }
+
+  // ── Steps ────────────────────────────────────────────────────────────
+  function stepValid() {
+    switch (STEPS[S.step].key) {
+      case 'date': return !!S.date;
+      case 'slot': return !!S.slotId;
+      case 'room': return !!S.roomId;
+      case 'package': return !!S.packageId;
+      case 'guests': return !!S.kids;
+      case 'theme': case 'extras': return true;
+      case 'details': return detailsErrors().length === 0;
+      case 'review': return S.accept && !!S.quote && !S.busy;
+    }
+    return false;
+  }
+
+  function renderNav() {
+    $('btnBack').style.visibility = S.step === 0 ? 'hidden' : 'visible';
+    const onReview = STEPS[S.step].key === 'review';
+    const next = $('btnNext');
+    next.disabled = !stepValid();
+    next.innerHTML = S.busy ? '<span class="fm-spinner"></span> Securing your slot…'
+      : onReview ? `🔒 Pay ${S.quote ? money(S.paymentOption === 'full' || !S.quote.depositDue ? S.quote.total : S.quote.depositDue) : ''}` : 'Continue';
+    next.classList.toggle('fm-btn-banana', onReview);
+    next.classList.toggle('fm-btn-primary', !onReview);
+    $('progress').innerHTML = STEPS.map((_, i) => `<span class="${i < S.step ? 'is-done' : i === S.step ? 'is-current' : ''}"></span>`).join('');
+    $('stepLabel').textContent = `Step ${S.step + 1} of ${STEPS.length}`;
+  }
+
+  function header() {
+    const st = STEPS[S.step];
+    let sub = st.sub;
+    if (st.key === 'slot' && S.date) sub = `Available times on ${fmtDate(S.date)}.`;
+    if (st.key === 'guests' && pkg()) sub = `${pkg().name} includes ${pkg().includedKids} kids; extra kids ${money(pkg().extraKidPrice)} each.`;
+    return `<h2 class="fp-step-title">${esc(st.title)}</h2>${sub ? `<p class="fp-step-sub">${esc(sub)}</p>` : ''}`;
+  }
+
+  async function renderStep() {
+    const body = $('stepBody');
+    const key = STEPS[S.step].key;
+    let html = header();
+    if (key === 'date') html += renderCalendar();
+    if (key === 'slot') html += renderSlots();
+    if (key === 'room') html += renderRooms();
+    if (key === 'package') html += renderPackages();
+    if (key === 'guests') html += renderGuests();
+    if (key === 'theme') html += renderThemes();
+    if (key === 'extras') html += renderExtras();
+    if (key === 'details') html += renderDetails();
+    if (key === 'review') html += renderReview();
+    body.innerHTML = html;
+    bindStep(key);
+    renderNav();
+    renderSummary();
+  }
+
+  // Date
+  function renderCalendar() {
+    const cal = S.calendar;
+    if (!cal) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
+    const [y, m] = cal.month.split('-').map(Number);
+    const today = cal.today;
+    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
+    const [ty, tm] = today.split('-').map(Number);
+    const atStart = y * 12 + m <= ty * 12 + tm;
+    const maxAhead = cal.rules.maxDaysAhead;
+    const limit = new Date(Date.UTC(ty, tm - 1, Number(today.slice(8))) + maxAhead * 86400000);
+    const atEnd = y * 12 + m >= limit.getUTCFullYear() * 12 + limit.getUTCMonth() + 1;
+    let cells = DOW.map((d) => `<div class="fp-cal-dow">${d}</div>`).join('');
+    for (let i = 0; i < firstDow; i++) cells += '<div></div>';
+    const TITLES = { available: 'Slots available', few: 'Only a few slots left', sold_out: 'Fully booked', blackout: 'Closed for parties', closed: 'No party slots', past: '', out_of_window: 'Not open for online booking' };
+    cal.days.forEach((d) => {
+      const n = Number(d.date.slice(8));
+      const ok = d.state === 'available' || d.state === 'few';
+      const cls = ['fp-day', 'is-' + d.state, d.date === S.date ? 'is-selected' : '', d.date === today ? 'is-today' : ''].join(' ');
+      cells += `<button type="button" class="${cls}" data-date="${d.date}" ${ok ? '' : 'disabled'} title="${esc(TITLES[d.state] || '')}" aria-label="${esc(fmtDate(d.date) + (TITLES[d.state] ? ', ' + TITLES[d.state] : ''))}">${n}${ok ? `<small>${d.free} free</small>` : ''}</button>`;
+    });
+    return `
+      <div class="fp-cal-head">
+        <button type="button" class="fp-cal-nav" data-month="-1" ${atStart ? 'disabled' : ''} aria-label="Previous month">‹</button>
+        <h3>${MONTHS[m - 1]} ${y}</h3>
+        <button type="button" class="fp-cal-nav" data-month="1" ${atEnd ? 'disabled' : ''} aria-label="Next month">›</button>
+      </div>
+      <div class="fp-cal-grid">${cells}</div>
+      <div class="fp-legend">
+        <span><i style="background:#f4fbf8;border-color:#cfe9e1"></i>Available</span>
+        <span><i style="background:var(--fm-banana-soft);border-color:#f3dc8f"></i>Few left</span>
+        <span><i style="background:transparent;border-color:#e7e3da"></i>Unavailable</span>
+      </div>
+      <p class="fm-small fm-muted" style="margin-top:12px">Online bookings open ${cal.rules.minDaysAhead} day${cal.rules.minDaysAhead === 1 ? '' : 's'} to ${cal.rules.maxDaysAhead} days ahead. Need it sooner? Call us at the venue.</p>`;
+  }
+
+  async function loadCalendar(month) {
+    S.calendar = null;
+    if (STEPS[S.step].key === 'date') renderStep();
+    try {
+      S.calendar = await getJson(`${API}/calendar?month=${month}`);
+      S.month = S.calendar.month;
+    } catch (e) { showError(e.message); }
+    if (STEPS[S.step].key === 'date') renderStep();
+  }
+
+  function shiftMonth(delta) {
+    const [y, m] = S.month.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    loadCalendar(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+
+  // Slot
+  function renderSlots() {
+    const av = S.availability;
+    if (!av) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
+    if (!av.slots.length) return '<div class="fm-empty">No party slots on this day. Please pick another date.</div>';
+    return `<div class="fm-grid">${av.slots.map((s) => {
+      const free = s.available, total = s.rooms.length;
+      const cls = free === 0 ? 'is-none' : free <= 1 ? 'is-low' : '';
+      return `<label class="fm-option ${free ? '' : 'is-disabled'} ${s.id === S.slotId ? 'is-selected' : ''}">
+        <input type="radio" name="slot" value="${s.id}" ${s.id === S.slotId ? 'checked' : ''} ${free ? '' : 'disabled'}>
+        <span class="fm-option-check">✓</span>
+        <div class="fp-slot" style="padding-right:34px">
+          <div><div class="fp-slot-time">${esc(s.display)}</div><div class="fp-slot-label">${esc(s.label)}</div></div>
+          <div class="fp-free ${cls}">${free ? `${free} of ${total} rooms free` : 'Fully booked'}</div>
+        </div>
+      </label>`;
+    }).join('')}</div>`;
+  }
+
+  async function loadAvailability() {
+    S.availability = null;
+    renderStep();
+    try {
+      S.availability = await getJson(`${API}/availability?date=${S.date}`);
+    } catch (e) { showError(e.message); }
+    // Drop picks that are no longer free.
+    const sl = slot();
+    if (!sl || !sl.available) { S.slotId = null; S.roomId = null; }
+    else if (S.roomId && !sl.rooms.some((c) => c.roomId === S.roomId && c.status === 'available')) S.roomId = null;
+    renderStep();
+  }
+
+  // Room
+  function renderRooms() {
+    const sl = slot();
+    if (!sl) return '';
+    return `<div class="fm-grid">${S.config.rooms.map((r) => {
+      const cell = sl.rooms.find((c) => c.roomId === r.id);
+      const free = cell && cell.status === 'available';
+      const label = !cell ? '' : cell.status === 'held' ? 'Being booked right now' : cell.status === 'booked' ? 'Booked' : free ? 'Available' : 'Unavailable';
+      return `<label class="fm-option ${free ? '' : 'is-disabled'} ${r.id === S.roomId ? 'is-selected' : ''}">
+        <input type="radio" name="room" value="${r.id}" ${r.id === S.roomId ? 'checked' : ''} ${free ? '' : 'disabled'}>
+        <span class="fm-option-check">✓</span>
+        <div class="fp-room">
+          <span class="fp-room-swatch" style="background:${esc(r.color)}"></span>
+          <div style="padding-right:30px">
+            <div class="fp-room-name">${esc(r.name)}</div>
+            <div class="fm-small fm-muted">${esc(r.description)}</div>
+            <div class="fp-cap"><span>👧 Up to ${r.maxKids} kids</span><span>👪 ${r.maxGuests} guests in total</span><span class="fm-badge ${free ? 'fm-badge-brand' : 'fm-badge-coral'}">${esc(label)}</span></div>
+          </div>
+        </div>
+      </label>`;
+    }).join('')}</div>`;
+  }
+
+  // Package
+  function renderPackages() {
+    const wk = isWeekend();
+    return `<div class="fm-grid fm-grid-3" style="padding-top:8px">${S.config.packages.map((p) => {
+      const price = wk && p.weekendPrice != null ? p.weekendPrice : p.price;
+      const r = room();
+      const fits = !r || Math.min(p.includedKids, p.maxKids) <= r.maxKids;
+      return `<label class="fm-option fp-pkg ${p.id === S.packageId ? 'is-selected' : ''}">
+        <input type="radio" name="package" value="${p.id}" ${p.id === S.packageId ? 'checked' : ''}>
+        <span class="fm-option-check">✓</span>
+        ${p.popular ? '<span class="fm-badge fm-badge-banana">★ Most popular</span>' : ''}
+        <div class="fp-pkg-name">${esc(p.name)}</div>
+        <div class="fp-pkg-tag">${esc(p.tagline)}</div>
+        <div class="fp-pkg-price">${money(price)} <small>${wk ? 'weekend' : 'weekday'}</small></div>
+        <div class="fp-pkg-meta">${p.includedKids} kids included · up to ${p.maxKids} · ${Math.round(p.durationMinutes / 30) / 2} hrs${fits ? '' : ' · <span style="color:var(--fm-coral)">larger than this room</span>'}</div>
+        <ul class="fm-list-check">${p.inclusions.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+      </label>`;
+    }).join('')}</div>`;
+  }
+
+  // Guests
+  function guestLimits() {
+    const p = pkg(), r = room();
+    const maxKids = Math.min(p ? p.maxKids : 99, r ? r.maxKids : 99);
+    const maxAdults = Math.max(0, (r ? r.maxGuests : 99) - (S.kids || 0));
+    return { maxKids, maxAdults };
+  }
+  function renderGuests() {
+    const p = pkg(); const { maxKids, maxAdults } = guestLimits();
+    const extra = Math.max(0, S.kids - p.includedKids);
+    return `<div class="fp-guests">
+      <div class="fp-guest-row">
+        <div><h4>Kids</h4><p>${p.includedKids} included · max ${maxKids}${extra ? ` · <strong style="color:var(--fm-ink)">${extra} extra × ${money(p.extraKidPrice)}</strong>` : ''}</p></div>
+        <div class="fm-stepper-input"><button type="button" data-step="kids" data-d="-1" ${S.kids <= 1 ? 'disabled' : ''} aria-label="Fewer kids">−</button><output aria-live="polite">${S.kids}</output><button type="button" data-step="kids" data-d="1" ${S.kids >= maxKids ? 'disabled' : ''} aria-label="More kids">+</button></div>
+      </div>
+      <div class="fp-guest-row">
+        <div><h4>Adults</h4><p>Parents & guardians — no charge · max ${maxAdults}</p></div>
+        <div class="fm-stepper-input"><button type="button" data-step="adults" data-d="-1" ${S.adults <= 0 ? 'disabled' : ''} aria-label="Fewer adults">−</button><output aria-live="polite">${S.adults}</output><button type="button" data-step="adults" data-d="1" ${S.adults >= maxAdults ? 'disabled' : ''} aria-label="More adults">+</button></div>
+      </div>
+      <p class="fm-small fm-muted">The ${esc(room().name)} fits ${room().maxGuests} guests in total.</p>
+    </div>`;
+  }
+
+  // Theme
+  function renderThemes() {
+    const none = `<label class="fm-option fp-theme ${S.themeId == null ? 'is-selected' : ''}">
+      <input type="radio" name="theme" value="" ${S.themeId == null ? 'checked' : ''}><span class="fm-option-check">✓</span>
+      <span class="fm-option-emoji">🎈</span><div class="fp-theme-name">No theme</div><div class="fp-theme-desc">Classic colourful décor from the package</div><div class="fm-option-price">${money(0)}</div></label>`;
+    return `<div class="fm-grid fm-grid-4">${none}${S.config.themes.map((t) => `<label class="fm-option fp-theme ${t.id === S.themeId ? 'is-selected' : ''}">
+      <input type="radio" name="theme" value="${t.id}" ${t.id === S.themeId ? 'checked' : ''}><span class="fm-option-check">✓</span>
+      <span class="fm-option-emoji">${esc(t.emoji)}</span><div class="fp-theme-name">${esc(t.name)}</div>
+      <div class="fp-theme-desc">${esc(t.description)}</div><div class="fm-option-price">+${money(t.price)}</div></label>`).join('')}</div>`;
+  }
+
+  // Extras
+  function renderExtras() {
+    return `<div class="fm-grid fm-grid-2">${S.config.services.map((s) => {
+      const on = S.serviceIds.includes(s.id);
+      const priceText = s.unit === 'per_kid' ? `${money(s.price)} per kid · ${money(s.price * S.kids)} for ${S.kids}` : money(s.price);
+      return `<label class="fm-option ${on ? 'is-selected' : ''}">
+        <input type="checkbox" name="extra" value="${s.id}" ${on ? 'checked' : ''}><span class="fm-option-check">✓</span>
+        <div class="fp-extra"><span class="fm-option-emoji">${esc(s.emoji)}</span>
+          <div><div class="fp-extra-name">${esc(s.name)}</div><div class="fp-extra-desc">${esc(s.description)}</div><div class="fm-option-price" style="font-size:.98rem">+${priceText}</div></div></div>
+      </label>`;
+    }).join('')}</div>`;
+  }
+
+  // Details
+  const PHONE_RE = /^[6-9]\d{9}$/;
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  function detailsErrors() {
+    const d = S.details, errs = [];
+    if (d.parentName.trim().length < 2) errs.push(['parentName', 'Please enter your name']);
+    if (!PHONE_RE.test(d.phone.trim())) errs.push(['phone', 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9']);
+    if (d.email.trim() && !EMAIL_RE.test(d.email.trim())) errs.push(['email', 'Enter a valid email address']);
+    if (d.childName.trim().length < 2) errs.push(['childName', 'Please enter the birthday child\'s name']);
+    if (d.childAge !== '' && (!/^\d+$/.test(String(d.childAge)) || d.childAge < 1 || d.childAge > 17)) errs.push(['childAge', 'Age must be between 1 and 17']);
+    if (/[<>]/.test(Object.values(d).join(''))) errs.push(['notes', 'Please avoid < and > characters']);
+    return errs;
+  }
+  function renderDetails() {
+    const d = S.details;
+    const f = (key, label, type, attrs, opt) => `<div class="fm-field"><label class="fm-label" for="d_${key}">${label}${opt ? ' <span class="fm-optional">(optional)</span>' : ''}</label>
+      <input class="fm-input" id="d_${key}" data-key="${key}" type="${type}" value="${esc(d[key])}" ${attrs || ''}><div class="fm-error" id="e_${key}"></div></div>`;
+    return `<div class="fm-row fm-row-2">${f('parentName', 'Parent\'s name', 'text', 'autocomplete="name" maxlength="200"')}${f('phone', 'Mobile number', 'tel', 'autocomplete="tel-national" inputmode="numeric" maxlength="10" placeholder="98765 43210"')}</div>
+      ${f('email', 'Email', 'email', 'autocomplete="email" maxlength="255"', true)}
+      <div class="fm-row fm-row-2">${f('childName', 'Birthday child\'s name', 'text', 'maxlength="120"')}${f('childAge', 'Turning (age)', 'number', 'min="1" max="17" inputmode="numeric"', true)}</div>
+      <div class="fm-field"><label class="fm-label" for="d_notes">Anything we should know? <span class="fm-optional">(optional)</span></label>
+      <textarea class="fm-textarea" id="d_notes" data-key="notes" maxlength="1000" placeholder="Allergies, cake message, special requests…">${esc(d.notes)}</textarea><div class="fm-error" id="e_notes"></div></div>`;
+  }
+
+  // Review
+  function renderReview() {
+    const q = S.quote, p = pkg(), r = room(), sl = slot(), t = theme(), d = S.details;
+    if (!q) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
+    const extras = S.config.services.filter((s) => S.serviceIds.includes(s.id));
+    const policy = S.config.rules.cancellationPolicy;
+    const opts = q.depositDue && q.depositDue < q.total ? `
+      <div class="fp-pay-options">
+        <label class="fm-option ${S.paymentOption === 'deposit' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="deposit" ${S.paymentOption === 'deposit' ? 'checked' : ''}><span class="fm-option-check">✓</span>
+          <div style="padding-right:30px"><strong>Pay ${q.depositPercent}% deposit</strong><div class="fm-option-price">${money(q.depositDue)}</div><div class="fm-small fm-muted">Balance ${money(q.total - q.depositDue)} at the venue or online later</div></div></label>
+        <label class="fm-option ${S.paymentOption === 'full' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="full" ${S.paymentOption === 'full' ? 'checked' : ''}><span class="fm-option-check">✓</span>
+          <div style="padding-right:30px"><strong>Pay in full</strong><div class="fm-option-price">${money(q.total)}</div><div class="fm-small fm-muted">Nothing more to pay on the day</div></div></label>
+      </div>` : '';
+    return `<div class="fp-review-grid">
+        <div class="fp-review-block"><h4>When & where <button type="button" data-goto="0">Change</button></h4>
+          <p><strong>${esc(fmtDate(S.date))}</strong></p><p>${esc(sl.display)} · ${esc(r.name)}</p></div>
+        <div class="fp-review-block"><h4>Party <button type="button" data-goto="3">Change</button></h4>
+          <p><strong>${esc(p.name)} package</strong> · ${S.kids} kids, ${S.adults} adults</p>
+          <p>${t ? esc(t.emoji + ' ' + t.name + ' theme') : 'No theme'}${extras.length ? ' · ' + extras.map((e) => esc(e.name)).join(', ') : ''}</p></div>
+        <div class="fp-review-block"><h4>Birthday star <button type="button" data-goto="7">Change</button></h4>
+          <p><strong>${esc(d.childName)}</strong>${d.childAge ? ` turns ${esc(d.childAge)}` : ''}</p></div>
+        <div class="fp-review-block"><h4>Contact <button type="button" data-goto="7">Change</button></h4>
+          <p><strong>${esc(d.parentName)}</strong></p><p>${esc(d.phone)}${d.email ? ' · ' + esc(d.email) : ''}</p></div>
+      </div>
+      <div class="fp-review-block" style="margin-top:16px"><h4>Price</h4>
+        <ul class="fm-summary">${q.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="fm-num">${money(l.amount)}</span></li>`).join('')}
+          <li class="fm-summary-total"><span>Total (incl. GST)</span><span>${money(q.total)}</span></li></ul>
+        <div class="fp-gst">Includes GST ${money(q.taxAmount)} — ${q.gst.rows.map((g) => `${g.rate}%: CGST ${money(g.cgst)} + SGST ${money(g.sgst)}`).join(' · ')}</div>
+      </div>
+      <h3 style="margin:20px 0 6px">How would you like to pay?</h3>${opts}
+      <div class="fm-alert" style="margin-bottom:12px">📌 ${esc(policy)}</div>
+      <label class="fm-checkline"><input type="checkbox" id="acceptTerms" ${S.accept ? 'checked' : ''}>
+        <span>I agree to the booking terms and cancellation policy, and confirm the details above are correct.</span></label>
+      <p class="fm-small fm-muted" style="margin-top:10px">Your slot is held for ${S.config.rules.holdMinutes} minutes while you pay.</p>`;
+  }
+
+  // ── Events ───────────────────────────────────────────────────────────
+  function bindStep(key) {
+    const body = $('stepBody');
+    if (key === 'date') {
+      body.querySelectorAll('[data-date]').forEach((b) => b.addEventListener('click', () => {
+        if (S.date !== b.dataset.date) { S.date = b.dataset.date; S.slotId = null; S.roomId = null; S.availability = null; refreshQuote(); }
+        showError(''); go(1);
+      }));
+      body.querySelectorAll('[data-month]').forEach((b) => b.addEventListener('click', () => shiftMonth(Number(b.dataset.month))));
+    }
+    const radio = (name, fn) => body.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener('change', () => fn(i.value)));
+    radio('slot', (v) => { S.slotId = Number(v); S.roomId = null; renderStep(); });
+    radio('room', (v) => { S.roomId = Number(v); clampGuests(); refreshQuote(); renderStep(); });
+    radio('package', (v) => { S.packageId = Number(v); if (!S.kids) S.kids = Math.min(pkg().includedKids, guestLimits().maxKids); clampGuests(); refreshQuote(); renderStep(); });
+    radio('theme', (v) => { S.themeId = v ? Number(v) : null; refreshQuote(); renderStep(); });
+    radio('payopt', (v) => { S.paymentOption = v; renderStep(); });
+    body.querySelectorAll('input[name="extra"]').forEach((i) => i.addEventListener('change', () => {
+      const id = Number(i.value);
+      S.serviceIds = i.checked ? [...new Set([...S.serviceIds, id])] : S.serviceIds.filter((x) => x !== id);
+      refreshQuote(); renderStep();
+    }));
+    body.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+      const { maxKids, maxAdults } = guestLimits();
+      const d = Number(b.dataset.d);
+      if (b.dataset.step === 'kids') S.kids = Math.max(1, Math.min(maxKids, S.kids + d));
+      else S.adults = Math.max(0, Math.min(maxAdults, S.adults + d));
+      clampGuests(); refreshQuote(); renderStep();
+    }));
+    body.querySelectorAll('[data-key]').forEach((input) => {
+      input.addEventListener('input', () => { S.details[input.dataset.key] = input.value; renderNav(); });
+      input.addEventListener('blur', () => showFieldErrors(input.dataset.key));
+    });
+    body.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { S.step = Number(b.dataset.goto); onEnter(); }));
+    const accept = $('acceptTerms');
+    if (accept) accept.addEventListener('change', () => { S.accept = accept.checked; renderNav(); });
+  }
+
+  function showFieldErrors(only) {
+    const errs = detailsErrors();
+    ['parentName', 'phone', 'email', 'childName', 'childAge', 'notes'].forEach((k) => {
+      if (only && only !== k) return;
+      const e = errs.find((x) => x[0] === k);
+      const el = $('e_' + k), input = $('d_' + k);
+      if (el) el.textContent = e ? e[1] : '';
+      if (input) input.setAttribute('aria-invalid', e ? 'true' : 'false');
+    });
+  }
+
+  function clampGuests() {
+    if (!S.kids) return;
+    const { maxKids } = guestLimits();
+    S.kids = Math.max(1, Math.min(S.kids, maxKids));
+    const { maxAdults } = guestLimits();
+    S.adults = Math.max(0, Math.min(S.adults, maxAdults));
+  }
+
+  function go(delta) {
+    S.step = Math.max(0, Math.min(STEPS.length - 1, S.step + delta));
+    onEnter();
+  }
+
+  function onEnter() {
+    showError('');
+    const key = STEPS[S.step].key;
+    if (key === 'slot' && (!S.availability || S.availability.date !== S.date)) { loadAvailability(); }
+    else renderStep();
+    if (key === 'review') refreshQuote();
+    const top = document.getElementById('progress').getBoundingClientRect().top + window.scrollY - 76;
+    if (S.step > 0 && window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
+    else if (S.step > 0 && window.scrollY < top - 40) window.scrollTo({ top, behavior: 'smooth' });
+  }
+
+  $('btnBack').addEventListener('click', () => go(-1));
+  $('btnNext').addEventListener('click', async () => {
+    const key = STEPS[S.step].key;
+    if (key === 'details') { showFieldErrors(); if (detailsErrors().length) return; }
+    if (key !== 'review') { if (stepValid()) go(1); return; }
+    S.busy = true; renderNav();
+    try {
+      const d = S.details;
+      const res = await post(`${API}/hold`, Object.assign(quoteBody(), {
+        parentName: d.parentName.trim(), phone: d.phone.trim(), email: d.email.trim(), childName: d.childName.trim(),
+        childAge: d.childAge === '' ? null : Number(d.childAge), notes: d.notes.trim(), acceptTerms: S.accept, paymentOption: S.paymentOption,
+      }));
+      window.location.href = res.checkout.checkoutUrl;
+    } catch (e) {
+      S.busy = false;
+      if (e.status === 409) {
+        S.step = 1; S.slotId = null; S.roomId = null; S.availability = null;
+        await loadAvailability();
+        showError(e.message);
+        loadCalendar(S.month);
+      } else { renderNav(); showError(e.message); }
+    }
+  });
+
+  // ── Boot ─────────────────────────────────────────────────────────────
+  (async () => {
+    try {
+      S.config = await getJson(`${API}/config`);
+      if (!S.config.packages.length || !S.config.rooms.length) throw new Error('Online party booking is not open yet. Please call us to book.');
+      const today = new Date();
+      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(today).slice(0, 7);
+      await loadCalendar(fmt);
+      // Jump to next month automatically if this month has nothing left.
+      if (S.calendar && !S.calendar.days.some((d) => d.state === 'available' || d.state === 'few')) shiftMonth(1);
+    } catch (e) {
+      $('stepBody').innerHTML = `<div class="fm-empty">${esc(e.message)}</div>`;
+    }
+  })();
+})();
+</script>
+{% endblock %}

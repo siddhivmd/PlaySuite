@@ -1,0 +1,457 @@
+{% extends "admin/base.html" %}
+{% block title %}Party Bookings | Funkey Monkey{% endblock %}
+{% block description %}Birthday party bookings: day board, bookings list, payments and changes.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'party_manager', 'accountant'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Party Bookings</div>
+    <div class="adm-topbar-actions">
+      <a class="adm-btn adm-btn-secondary" href="/party/book" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> <span>Online portal</span></a>
+      <button type="button" class="adm-btn adm-btn-primary adm-role-gate" data-roles="super_admin manager staff party_manager" id="btnNew"><i class="bi bi-plus-lg"></i> <span>New booking</span></button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="fm-tabs" role="tablist">
+      <button type="button" class="active" data-tab="board"><i class="bi bi-grid-3x3-gap"></i> Day board</button>
+      <button type="button" data-tab="list"><i class="bi bi-list-ul"></i> All bookings</button>
+      <button type="button" data-tab="attention"><i class="bi bi-exclamation-triangle"></i> Needs attention <span class="fm-tag fm-tag-red" id="attnCount" hidden>0</span></button>
+    </div>
+
+    <section id="tabBoard">
+      <div class="fm-panel-head">
+        <div class="pa-date-nav">
+          <button class="adm-btn adm-btn-secondary adm-btn-sm" id="dayPrev" aria-label="Previous day"><i class="bi bi-chevron-left"></i></button>
+          <input type="date" class="adm-form-control" id="boardDate" aria-label="Board date">
+          <button class="adm-btn adm-btn-secondary adm-btn-sm" id="dayNext" aria-label="Next day"><i class="bi bi-chevron-right"></i></button>
+          <button class="adm-btn adm-btn-secondary adm-btn-sm" id="dayToday">Today</button>
+        </div>
+        <div class="fm-page-sub" id="boardTitle"></div>
+      </div>
+      <div class="fm-kpis" id="boardKpis"></div>
+      <div class="fm-panel">
+        <div class="pa-board-wrap"><table class="pa-board" id="board"></table></div>
+        <div class="fm-page-sub" style="margin-top:8px">Click a booking to open it, or a free cell to book that slot.</div>
+      </div>
+    </section>
+
+    <section id="tabList" hidden>
+      <div class="fm-toolbar">
+        <div><label class="adm-form-label" for="fFrom">From</label><input type="date" class="adm-form-control" id="fFrom"></div>
+        <div><label class="adm-form-label" for="fTo">To</label><input type="date" class="adm-form-control" id="fTo"></div>
+        <div><label class="adm-form-label" for="fStatus">Status</label>
+          <select class="adm-form-select" id="fStatus">
+            <option value="">All (except expired)</option><option value="upcoming">Upcoming</option>
+            <option value="pending">Pending payment</option><option value="partially_paid">Partially paid</option>
+            <option value="confirmed">Confirmed</option><option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option><option value="refunded">Refunded</option><option value="expired">Expired holds</option>
+          </select></div>
+        <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, child or booking no."></div>
+        <button class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
+      </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table adm-table-simple">
+          <thead><tr><th>Date</th><th>Time</th><th>Room</th><th>Booking</th><th>Child</th><th>Parent</th><th>Package</th><th>Kids</th><th class="fm-num">Total</th><th class="fm-num">Balance</th><th>Status</th></tr></thead>
+          <tbody id="listBody"></tbody>
+        </table>
+      </div>
+      <div class="fm-page-sub" id="listFoot" style="margin-top:8px"></div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+
+{% block adm_after %}
+<div class="pa-drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="pa-drawer" id="drawer" aria-label="Booking details" aria-hidden="true">
+  <div class="pa-drawer-head">
+    <div><div class="fm-page-sub" id="dNumber"></div><div style="font-weight:800;font-size:1.2rem" id="dTitle"></div><div id="dStatus"></div></div>
+    <button class="fm-modal-close" id="drawerClose" aria-label="Close">×</button>
+  </div>
+  <div class="pa-drawer-body" id="dBody"></div>
+  <div class="pa-drawer-foot" id="dFoot"></div>
+</aside>
+
+<!-- Generic action modal -->
+<div class="adm-overlay-modal" id="actionModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span id="mTitle"></span><button class="fm-modal-close" data-close aria-label="Close">×</button></div>
+    <div class="fm-modal-body" id="mBody"></div>
+    <div class="fm-modal-foot"><div class="fm-error" id="mError" style="margin:0 auto 0 0"></div>
+      <button class="adm-btn adm-btn-secondary" data-close>Cancel</button>
+      <button class="adm-btn adm-btn-primary" id="mSave">Save</button></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+const PARTY_ADMIN = ['super_admin', 'manager', 'party_manager'];
+const PARTY_DESK = ['super_admin', 'manager', 'staff', 'party_manager'];
+const can = (roles) => roles.includes(getAdminRole());
+let catalog = null;
+let boardDay = fmTodayIso();
+let current = null;          // booking open in the drawer
+let listRows = [];
+let activeTab = 'board';
+
+const $ = (id) => document.getElementById(id);
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const timeLabel = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+
+// ── Tabs ──────────────────────────────────────────────────────────────
+document.querySelectorAll('.fm-tabs [data-tab]').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.fm-tabs [data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+  activeTab = btn.dataset.tab;
+  $('tabBoard').hidden = activeTab !== 'board';
+  $('tabList').hidden = activeTab === 'board';
+  if (activeTab === 'board') loadBoard(); else loadList();
+}));
+
+// ── Board ─────────────────────────────────────────────────────────────
+async function loadBoard() {
+  $('boardDate').value = boardDay;
+  let data;
+  try { data = await fmGet(`/api/party/board?date=${boardDay}`); } catch (e) { showToast(e.message); return; }
+  const s = data.summary;
+  $('boardTitle').textContent = fmDate(boardDay, { weekday: 'long' }) + (data.blackout ? ` · Closed: ${data.blackoutReason || 'blackout'}` : '');
+  $('boardKpis').innerHTML = [
+    ['bi-balloon-heart', 'Parties', s.bookings, `${s.pending} awaiting payment`, 'fm-kpi-accent'],
+    ['bi-people', 'Kids expected', s.kids, '', 'fm-kpi-violet'],
+    ['bi-currency-rupee', 'Booked value', fmMoney(s.value), 'incl. GST', 'fm-kpi-green'],
+    ['bi-hourglass-split', 'Balance to collect', fmMoney(s.balanceDue), '', 'fm-kpi-banana'],
+  ].map(([icon, label, value, note, cls]) => `<div class="fm-kpi ${cls}"><div class="fm-kpi-label"><i class="bi ${icon}"></i> ${label}</div><div class="fm-kpi-value">${value}</div>${note ? `<div class="fm-kpi-note">${note}</div>` : ''}</div>`).join('');
+  if (!data.slots.length) {
+    $('board').innerHTML = '<tr><td><div class="fm-empty"><i class="bi bi-calendar-x"></i>No party slots on this day.</div></td></tr>';
+    return;
+  }
+  const head = `<thead><tr><th class="pa-room">Room</th>${data.slots.map((sl) => `<th>${escapeHtml(sl.label)}<div class="fm-page-sub">${escapeHtml(sl.display)}</div></th>`).join('')}</tr></thead>`;
+  const rows = data.rooms.map((room) => `<tr><th class="pa-room"><div class="pa-room-name"><span class="pa-room-dot" style="background:${escapeHtml(room.color)}"></span>${escapeHtml(room.name)}</div><div class="fm-page-sub">${room.maxKids} kids · ${room.maxGuests} guests</div></th>${
+    data.slots.map((sl) => {
+      const cell = sl.rooms.find((c) => c.roomId === room.id) || { status: 'closed' };
+      if (cell.booking) {
+        const b = cell.booking;
+        return `<td class="pa-cell"><button class="pa-chip st-${b.status} ${b.attention ? 'has-attention' : ''}" data-open="${b.id}">
+          <strong>${escapeHtml(b.birthdayChild)}${b.attention ? ' ⚠' : ''}</strong>
+          <span>${escapeHtml(b.packageName)} · ${b.kidsCount} kids${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</span>
+          <span>${b.status === 'pending' ? 'Awaiting payment' : b.balanceDue > 0 ? 'Due ' + fmMoney(b.balanceDue) : 'Paid in full'}</span></button></td>`;
+      }
+      if (cell.status === 'available' || (cell.status === 'too_soon')) {
+        return `<td class="pa-cell"><button class="pa-free" data-new="${room.id}:${sl.id}">+ Book</button></td>`;
+      }
+      return `<td class="pa-cell"><div class="pa-closed">${escapeHtml(cell.status.replace('_', ' '))}</div></td>`;
+    }).join('')}</tr>`).join('');
+  $('board').innerHTML = head + `<tbody>${rows}</tbody>`;
+  $('board').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openBooking(Number(b.dataset.open))));
+  $('board').querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => {
+    if (!can(PARTY_DESK)) return showToast('Your role cannot create bookings.');
+    const [roomId, slotId] = b.dataset.new.split(':').map(Number);
+    newBookingModal({ date: boardDay, roomId, slotId });
+  }));
+}
+$('boardDate').addEventListener('change', () => { if ($('boardDate').value) { boardDay = $('boardDate').value; loadBoard(); } });
+$('dayPrev').addEventListener('click', () => { boardDay = addDays(boardDay, -1); loadBoard(); });
+$('dayNext').addEventListener('click', () => { boardDay = addDays(boardDay, 1); loadBoard(); });
+$('dayToday').addEventListener('click', () => { boardDay = fmTodayIso(); loadBoard(); });
+
+// ── List ──────────────────────────────────────────────────────────────
+let searchTimer = null;
+async function loadList() {
+  const p = new URLSearchParams();
+  if (activeTab === 'attention') p.set('status', 'attention');
+  else {
+    if ($('fFrom').value) p.set('from', $('fFrom').value);
+    if ($('fTo').value) p.set('to', $('fTo').value);
+    if ($('fStatus').value) p.set('status', $('fStatus').value);
+    if ($('fStatus').value === 'expired') p.set('includeExpired', '1');
+    if ($('fQ').value.trim()) p.set('q', $('fQ').value.trim());
+  }
+  try { listRows = await fmGet('/api/party/bookings?' + p.toString()); } catch (e) { showToast(e.message); return; }
+  $('listBody').innerHTML = listRows.length ? listRows.map((b) => `<tr data-open="${b.id}" style="cursor:pointer">
+      <td class="adm-nowrap">${fmDate(b.partyDate)}</td><td class="adm-nowrap">${timeLabel(b.startTime)}</td><td>${escapeHtml(b.roomName)}</td>
+      <td class="adm-nowrap"><strong>${escapeHtml(b.bookingNumber)}</strong>${b.attention ? ' <span class="fm-tag fm-tag-red">⚠</span>' : ''}<div class="fm-page-sub">${b.source === 'online' ? 'Online' : 'Counter'}</div></td>
+      <td>${escapeHtml(b.birthdayChild)}</td><td>${escapeHtml(b.parentName)}<div class="fm-page-sub">${escapeHtml(b.phone)}</div></td>
+      <td>${escapeHtml(b.packageName)}</td><td>${b.kidsCount}</td>
+      <td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(Math.max(b.balanceDue, 0))}</td><td>${fmTag(b.status)}</td></tr>`).join('')
+    : `<tr><td colspan="11"><div class="fm-empty"><i class="bi bi-inbox"></i>${activeTab === 'attention' ? 'Nothing needs attention.' : 'No bookings match these filters.'}</div></td></tr>`;
+  $('listBody').querySelectorAll('[data-open]').forEach((tr) => tr.addEventListener('click', () => openBooking(Number(tr.dataset.open))));
+  const live = listRows.filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
+  $('listFoot').textContent = `${listRows.length} booking${listRows.length === 1 ? '' : 's'} · value ${fmMoney(live.reduce((a, b) => a + b.total, 0))} · balance due ${fmMoney(live.reduce((a, b) => a + Math.max(b.balanceDue, 0), 0))}`;
+}
+['fFrom', 'fTo', 'fStatus'].forEach((id) => $(id).addEventListener('change', loadList));
+$('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 250); });
+$('btnCsv').addEventListener('click', () => downloadCsv('party-bookings.csv',
+  ['Booking No.', 'Status', 'Source', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Kids', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
+  listRows.map((b) => [b.bookingNumber, b.status, b.source, b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv ? formatDateCsv(b.createdAt) : b.createdAt])));
+
+async function refreshCounts() {
+  try {
+    const rows = await fmGet('/api/party/bookings?status=attention');
+    $('attnCount').textContent = rows.length; $('attnCount').hidden = !rows.length;
+  } catch (e) { /* non-critical */ }
+}
+
+// ── Drawer ────────────────────────────────────────────────────────────
+async function openBooking(id) {
+  try { current = await fmGet(`/api/party/bookings/${id}`); } catch (e) { showToast(e.message); return; }
+  renderDrawer();
+  $('drawer').classList.add('is-open'); $('drawer').setAttribute('aria-hidden', 'false');
+  $('drawerBackdrop').style.display = 'block';
+}
+function closeDrawer() { $('drawer').classList.remove('is-open'); $('drawer').setAttribute('aria-hidden', 'true'); $('drawerBackdrop').style.display = 'none'; current = null; }
+$('drawerClose').addEventListener('click', closeDrawer);
+$('drawerBackdrop').addEventListener('click', closeDrawer);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && current) closeDrawer(); });
+
+function renderDrawer() {
+  const b = current;
+  $('dNumber').textContent = `${b.bookingNumber} · ${b.source === 'online' ? 'Booked online by the parent' : 'Booked at counter' + (b.createdByName ? ' by ' + b.createdByName : '')}`;
+  $('dTitle').textContent = `${b.birthdayChild}'s party${b.childAge ? ' (turning ' + b.childAge + ')' : ''}`;
+  $('dStatus').innerHTML = fmTag(b.status) + (b.status === 'pending' && b.holdExpiresAt ? ` <span class="fm-page-sub">hold until ${fmTime(b.holdExpiresAt)}</span>` : '');
+  const pol = b.policy;
+  $('dBody').innerHTML = `
+    ${b.attention ? `<div class="pa-attention"><span><i class="bi bi-exclamation-triangle-fill"></i> ${escapeHtml(b.attention)}</span>${can(PARTY_ADMIN) ? '<button class="adm-btn adm-btn-secondary adm-btn-sm" data-act="resolve">Mark resolved</button>' : ''}</div>` : ''}
+    <div class="pa-section"><h4>When & where</h4><dl class="fm-dl">
+      <dt>Date</dt><dd>${escapeHtml(b.display.date)}</dd><dt>Time</dt><dd>${escapeHtml(b.display.time)}</dd><dt>Room</dt><dd>${escapeHtml(b.roomName)}</dd></dl></div>
+    <div class="pa-section"><h4>Party</h4><dl class="fm-dl">
+      <dt>Package</dt><dd>${escapeHtml(b.packageName)}</dd><dt>Guests</dt><dd>${b.kidsCount} kids · ${b.adultsCount} adults</dd>
+      <dt>Theme</dt><dd>${escapeHtml(b.themeName || 'No theme')}</dd>
+      <dt>Add-ons</dt><dd>${b.addons.length ? b.addons.map((a) => `${escapeHtml(a.name)}${a.quantity > 1 ? ' × ' + a.quantity : ''} <span class="fm-page-sub">${fmMoney(a.amount)}</span>`).join('<br>') : '—'}</dd>
+      ${b.notes ? `<dt>Notes</dt><dd>${escapeHtml(b.notes)}</dd>` : ''}</dl></div>
+    <div class="pa-section"><h4>Customer</h4><dl class="fm-dl">
+      <dt>Parent</dt><dd>${escapeHtml(b.parentName)}${b.customerId ? ` · <a href="/admin/families/${b.customerId}">family profile</a>` : ''}</dd>
+      <dt>Mobile</dt><dd><a href="tel:${escapeHtml(b.phone)}">${escapeHtml(b.phone)}</a></dd>${b.email ? `<dt>Email</dt><dd>${escapeHtml(b.email)}</dd>` : ''}</dl></div>
+    <div class="pa-section"><h4>Money</h4>
+      <div class="pa-money"><div><small>Total</small><strong>${fmMoney(b.total)}</strong></div><div><small>Paid (net)</small><strong class="fm-pos">${fmMoney(b.netPaid)}</strong></div><div><small>Balance</small><strong>${fmMoney(b.balanceDue)}</strong></div></div>
+      <div class="fm-page-sub" style="margin-top:6px">Deposit ${fmMoney(b.depositDue)} · GST included ${fmMoney(b.taxAmount)}${b.gst.rows.length ? ' (' + b.gst.rows.map((r) => `${r.rate}%: ${fmMoney(r.tax)}`).join(', ') + ')' : ''}</div></div>
+    <div class="pa-section"><h4>Payments</h4>
+      ${b.payments.length ? `<table class="adm-table adm-table-simple"><tbody>${b.payments.map((p) => `<tr><td class="adm-nowrap">${fmDateTime(p.createdAt)}</td><td>${p.kind === 'refund' ? '<span class="fm-tag fm-tag-red">Refund</span>' : fmMethod(p.method)}${p.gateway ? ' <span class="fm-sim-badge">' + escapeHtml(p.gateway) + '</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.paymentNumber)}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div></td><td class="fm-num ${p.kind === 'refund' ? 'fm-neg' : ''}">${p.kind === 'refund' ? '−' : ''}${fmMoney(p.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="fm-page-sub">No payments yet.</div>'}</div>
+    ${['partially_paid', 'confirmed', 'pending'].includes(b.status) ? `<div class="pa-section"><h4>Cancellation policy</h4><div class="fm-page-sub">${pol.daysUntil} day(s) to the party · ${pol.freeCancel ? 'inside the free-cancellation window' : 'past the free-cancellation window'} · suggested refund ${fmMoney(pol.suggestedRefund)}</div></div>` : ''}
+    ${b.cancelReason ? `<div class="pa-section"><h4>Cancelled</h4><div>${escapeHtml(b.cancelReason)} <span class="fm-page-sub">${fmDateTime(b.cancelledAt)}</span></div></div>` : ''}`;
+  const live = ['pending', 'partially_paid', 'confirmed'].includes(b.status);
+  const actions = [];
+  if (can(PARTY_DESK) && b.balanceDue > 0 && !['cancelled', 'refunded', 'expired'].includes(b.status)) actions.push(['pay', 'adm-btn-primary', 'bi-cash-coin', 'Record payment']);
+  if (can(PARTY_ADMIN) && live) actions.push(['reschedule', 'adm-btn-secondary', 'bi-calendar2-week', 'Reschedule']);
+  if (can(PARTY_ADMIN) && live) actions.push(['modify', 'adm-btn-secondary', 'bi-pencil', 'Modify']);
+  if (can(PARTY_ADMIN) && ['partially_paid', 'confirmed'].includes(b.status)) actions.push(['complete', 'adm-btn-secondary', 'bi-check2-circle', 'Mark completed']);
+  if (can(PARTY_DESK) && ['partially_paid', 'confirmed', 'completed'].includes(b.status)) actions.push(['resend', 'adm-btn-secondary', 'bi-send', 'Resend confirmation']);
+  if (live || b.status === 'expired') actions.push(['link', 'adm-btn-secondary', 'bi-link-45deg', 'Customer page']);
+  if (can(PARTY_ADMIN) && (live || b.status === 'completed')) actions.push(['cancel', 'adm-btn-danger', 'bi-x-circle', 'Cancel / refund']);
+  $('dFoot').innerHTML = actions.map(([act, cls, icon, label]) => `<button class="adm-btn ${cls} adm-btn-sm" data-act="${act}"><i class="bi ${icon}"></i> ${label}</button>`).join('') || '<span class="fm-page-sub">No actions available.</span>';
+  document.querySelectorAll('#drawer [data-act]').forEach((btn) => btn.addEventListener('click', () => drawerAction(btn.dataset.act)));
+}
+
+async function afterChange(updated, msg) {
+  current = updated; renderDrawer(); if (msg) showToast(msg);
+  if (activeTab === 'board') loadBoard(); else loadList();
+  refreshCounts();
+}
+
+async function drawerAction(act) {
+  const b = current;
+  if (act === 'link') { window.open(`/party/booking/${b.publicToken}`, '_blank', 'noopener'); return; }
+  if (act === 'complete') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST'), 'Marked completed'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'resolve') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/resolve`, 'POST'), 'Resolved'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'resend') { try { await fmSend(`/api/party/bookings/${b.id}/resend`, 'POST'); showToast('Confirmation sent'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'pay') return paymentModal(b);
+  if (act === 'cancel') return cancelModal(b);
+  if (act === 'reschedule') return rescheduleModal(b);
+  if (act === 'modify') return modifyModal(b);
+}
+
+// ── Modal helpers ─────────────────────────────────────────────────────
+let modalSave = null;
+function openModal(title, html, saveLabel, onSave, saveClass) {
+  $('mTitle').textContent = title; $('mBody').innerHTML = html; $('mError').textContent = '';
+  const save = $('mSave'); save.textContent = saveLabel; save.className = 'adm-btn ' + (saveClass || 'adm-btn-primary'); save.disabled = false;
+  modalSave = onSave; fmOpenModal('actionModal');
+}
+function closeModal() { fmCloseModal('actionModal'); modalSave = null; }
+document.querySelectorAll('#actionModal [data-close]').forEach((b) => b.addEventListener('click', closeModal));
+$('mSave').addEventListener('click', async () => {
+  if (!modalSave) return;
+  $('mSave').disabled = true; $('mError').textContent = '';
+  try { await modalSave(); } catch (e) { $('mError').textContent = e.message; } finally { $('mSave').disabled = false; }
+});
+const methodPicker = (name, methods, selected) => `<div class="adm-choice-group">${methods.map((m) => `<label class="adm-choice-btn ${m === selected ? 'active' : ''}" style="cursor:pointer"><input type="radio" name="${name}" value="${m}" ${m === selected ? 'checked' : ''} hidden>${fmMethod(m)}</label>`).join('')}</div>`;
+function bindMethodPicker(name) {
+  document.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener('change', () => {
+    document.querySelectorAll(`input[name="${name}"]`).forEach((x) => x.parentElement.classList.toggle('active', x.checked));
+  }));
+}
+const pickedMethod = (name) => (document.querySelector(`input[name="${name}"]:checked`) || {}).value;
+
+function paymentModal(b) {
+  openModal('Record payment', `
+    <p>Balance due <strong>${fmMoney(b.balanceDue)}</strong> on ${escapeHtml(b.bookingNumber)}.</p>
+    <label class="adm-form-label" for="pAmt">Amount received (₹)</label>
+    <input type="number" class="adm-form-control" id="pAmt" min="1" step="1" value="${b.balanceDue}">
+    <label class="adm-form-label" style="margin-top:10px">Paid via</label>${methodPicker('pm', ['cash', 'upi', 'card'], 'cash')}
+    <label class="adm-form-label" for="pRef" style="margin-top:10px">Reference <span class="fm-page-sub">(optional — UPI / card slip no.)</span></label>
+    <input type="text" class="adm-form-control" id="pRef" maxlength="120">`, 'Record payment', async () => {
+    const updated = await fmSend(`/api/party/bookings/${b.id}/payments`, 'POST', { amount: Number($('pAmt').value), method: pickedMethod('pm'), reference: $('pRef').value.trim() });
+    closeModal(); afterChange(updated, 'Payment recorded');
+  });
+  bindMethodPicker('pm');
+}
+
+function cancelModal(b) {
+  const pol = b.policy;
+  openModal('Cancel booking', `
+    <div class="fm-alerts" style="margin-bottom:12px"><li class="${pol.freeCancel ? 'is-ok' : ''}"><i class="bi bi-info-circle"></i><span>${pol.daysUntil} day(s) before the party — ${pol.freeCancel ? 'free cancellation: refund everything paid' : 'deposit is retained under the policy'}. Paid so far ${fmMoney(pol.netPaid)}; suggested refund <strong>${fmMoney(pol.suggestedRefund)}</strong>.</span></li></div>
+    <label class="adm-form-label" for="cReason">Reason</label>
+    <select class="adm-form-select" id="cReason"><option>Customer request</option><option>Date change not possible</option><option>Illness</option><option>Venue issue</option><option>Duplicate booking</option><option>Other</option></select>
+    <label class="adm-form-label" for="cNote" style="margin-top:10px">Note <span class="fm-page-sub">(optional)</span></label>
+    <input type="text" class="adm-form-control" id="cNote" maxlength="150">
+    <label class="adm-form-label" for="cAmt" style="margin-top:10px">Refund amount (₹)</label>
+    <input type="number" class="adm-form-control" id="cAmt" min="0" max="${pol.netPaid}" step="1" value="${pol.suggestedRefund}">
+    <label class="adm-form-label" style="margin-top:10px">Refund via</label>${methodPicker('rm', ['online', 'cash', 'upi', 'card'], b.payments.some((p) => p.method === 'online') ? 'online' : 'cash')}
+    <div class="fm-page-sub" style="margin-top:8px">The slot is released immediately. The customer is notified.</div>`, 'Cancel booking', async () => {
+    const reason = $('cReason').value + ($('cNote').value.trim() ? ' — ' + $('cNote').value.trim() : '');
+    const updated = await fmSend(`/api/party/bookings/${b.id}/cancel`, 'POST', { reason, refundAmount: Number($('cAmt').value || 0), refundMethod: pickedMethod('rm') });
+    closeModal(); afterChange(updated, updated.status === 'refunded' ? 'Cancelled and refunded' : 'Booking cancelled');
+  }, 'adm-btn-danger');
+  bindMethodPicker('rm');
+}
+
+// Slot picker shared by reschedule and new booking
+async function slotPicker(container, day, selected, onPick) {
+  container.innerHTML = '<div class="fm-page-sub">Loading…</div>';
+  let data;
+  try { data = await fmGet(`/api/party/board?date=${day}`); } catch (e) { container.innerHTML = `<div class="fm-error">${escapeHtml(e.message)}</div>`; return; }
+  const cells = [];
+  data.slots.forEach((sl) => sl.rooms.forEach((c) => cells.push({ sl, c })));
+  if (!cells.length) { container.innerHTML = '<div class="fm-page-sub">No party slots on this day.</div>'; return; }
+  container.innerHTML = `<div class="pa-pick-grid">${cells.map(({ sl, c }) => {
+    const free = c.status === 'available' || c.status === 'too_soon';
+    const on = selected && selected.roomId === c.roomId && selected.slotId === sl.id;
+    return `<button type="button" class="pa-pick ${on ? 'active' : ''}" data-room="${c.roomId}" data-slot="${sl.id}" ${free ? '' : 'disabled'}><strong>${escapeHtml(c.roomName)}</strong>${escapeHtml(sl.display)}<div class="fm-page-sub">${free ? 'Free' : escapeHtml(c.status.replace('_', ' '))}</div></button>`;
+  }).join('')}</div>`;
+  container.querySelectorAll('.pa-pick').forEach((btn) => btn.addEventListener('click', () => {
+    container.querySelectorAll('.pa-pick').forEach((x) => x.classList.toggle('active', x === btn));
+    onPick({ roomId: Number(btn.dataset.room), slotId: Number(btn.dataset.slot) });
+  }));
+}
+
+function rescheduleModal(b) {
+  let pick = null;
+  openModal('Reschedule party', `
+    <p class="fm-page-sub">Currently ${escapeHtml(b.display.date)}, ${escapeHtml(b.display.time)} in ${escapeHtml(b.roomName)}. The price is recalculated for the new date (weekend/weekday).</p>
+    <label class="adm-form-label" for="rDate">New date</label><input type="date" class="adm-form-control" id="rDate" value="${b.partyDate}">
+    <div id="rSlots" style="margin-top:12px"></div>`, 'Move booking', async () => {
+    if (!pick) throw new Error('Choose a free room and time');
+    const updated = await fmSend(`/api/party/bookings/${b.id}/reschedule`, 'POST', { date: $('rDate').value, roomId: pick.roomId, slotId: pick.slotId });
+    closeModal(); afterChange(updated, 'Booking moved');
+  });
+  const load = () => { pick = null; slotPicker($('rSlots'), $('rDate').value, null, (p) => { pick = p; }); };
+  $('rDate').addEventListener('change', load); load();
+}
+
+async function ensureCatalog() { if (!catalog) catalog = await fmGet('/api/party/catalog'); return catalog; }
+
+function partyFields(prefix, v) {
+  return `
+    <div class="fm-grid fm-grid-3" style="gap:10px">
+      <div><label class="adm-form-label" for="${prefix}Pkg">Package</label><select class="adm-form-select" id="${prefix}Pkg">${catalog.packages.map((p) => `<option value="${p.id}" ${p.id === v.packageId ? 'selected' : ''}>${escapeHtml(p.name)} — ${fmMoney(p.price)}${p.weekendPrice != null ? ' / ' + fmMoney(p.weekendPrice) + ' wkend' : ''}</option>`).join('')}</select></div>
+      <div><label class="adm-form-label" for="${prefix}Kids">Kids</label><input type="number" class="adm-form-control" id="${prefix}Kids" min="1" value="${v.kids}"></div>
+      <div><label class="adm-form-label" for="${prefix}Adults">Adults</label><input type="number" class="adm-form-control" id="${prefix}Adults" min="0" value="${v.adults}"></div>
+    </div>
+    <label class="adm-form-label" for="${prefix}Theme" style="margin-top:10px">Theme</label>
+    <select class="adm-form-select" id="${prefix}Theme"><option value="">No theme</option>${catalog.themes.map((t) => `<option value="${t.id}" ${t.id === v.themeId ? 'selected' : ''}>${escapeHtml(t.emoji + ' ' + t.name)} — ${fmMoney(t.price)}</option>`).join('')}</select>
+    <label class="adm-form-label" style="margin-top:10px">Extra services</label>
+    <div class="pa-check-list">${catalog.services.map((s) => `<label><input type="checkbox" class="${prefix}Svc" value="${s.id}" ${v.serviceIds.includes(s.id) ? 'checked' : ''}> ${escapeHtml(s.emoji + ' ' + s.name)} <span class="fm-page-sub">${fmMoney(s.price)}${s.unit === 'per_kid' ? '/kid' : ''}</span></label>`).join('')}</div>
+    <div class="pa-quote" id="${prefix}Quote" style="margin-top:12px">—</div>`;
+}
+function readParty(prefix) {
+  return {
+    packageId: Number($(prefix + 'Pkg').value), kids: Number($(prefix + 'Kids').value), adults: Number($(prefix + 'Adults').value || 0),
+    themeId: $(prefix + 'Theme').value ? Number($(prefix + 'Theme').value) : null,
+    serviceIds: [...document.querySelectorAll('.' + prefix + 'Svc:checked')].map((i) => Number(i.value)),
+  };
+}
+function bindQuote(prefix, extra) {
+  let t = null;
+  const run = async () => {
+    const body = Object.assign(readParty(prefix), extra());
+    if (!body.date) { $(prefix + 'Quote').textContent = 'Choose a date to see the price.'; return; }
+    try {
+      const q = await fmSend('/api/party/quote', 'POST', body);
+      $(prefix + 'Quote').innerHTML = `${q.lines.map((l) => `${escapeHtml(l.label)} <span class="fm-num">${fmMoney(l.amount)}</span>`).join('<br>')}<hr style="margin:6px 0">Total <span class="fm-num">${fmMoney(q.total)}</span> · deposit ${fmMoney(q.depositDue)} · GST ${fmMoney(q.taxAmount)}`;
+    } catch (e) { $(prefix + 'Quote').innerHTML = `<span class="fm-neg">${escapeHtml(e.message)}</span>`; }
+  };
+  const schedule = () => { clearTimeout(t); t = setTimeout(run, 200); };
+  document.querySelectorAll(`#mBody input, #mBody select`).forEach((el) => el.addEventListener('change', schedule));
+  document.querySelectorAll(`#mBody input[type=number]`).forEach((el) => el.addEventListener('input', schedule));
+  run();
+  return run;
+}
+
+async function modifyModal(b) {
+  try { await ensureCatalog(); } catch (e) { return showToast(e.message); }
+  openModal('Modify booking', partyFields('mo', { packageId: b.packageId, kids: b.kidsCount, adults: b.adultsCount, themeId: b.themeId, serviceIds: b.addons.map((a) => a.id) }) +
+    `<label class="adm-form-label" for="moNotes" style="margin-top:10px">Notes</label><textarea class="adm-form-control" id="moNotes" rows="2" maxlength="1000">${escapeHtml(b.notes)}</textarea>`,
+    'Save changes', async () => {
+      const body = Object.assign(readParty('mo'), { notes: $('moNotes').value });
+      const updated = await fmSend(`/api/party/bookings/${b.id}`, 'PATCH', body);
+      closeModal(); afterChange(updated, 'Booking updated');
+    });
+  bindQuote('mo', () => ({ date: b.partyDate, roomId: b.roomId }));
+}
+
+async function newBookingModal(pre) {
+  try { await ensureCatalog(); } catch (e) { return showToast(e.message); }
+  let pick = pre && pre.roomId ? { roomId: pre.roomId, slotId: pre.slotId } : null;
+  const day = (pre && pre.date) || boardDay;
+  const pkg0 = catalog.packages[0] || { id: null, includedKids: 10 };
+  openModal('New party booking', `
+    <label class="adm-form-label" for="nDate">Date</label><input type="date" class="adm-form-control" id="nDate" value="${day}">
+    <div id="nSlots" style="margin-top:10px"></div>
+    <hr>
+    ${partyFields('nb', { packageId: pkg0.id, kids: pkg0.includedKids, adults: 6, themeId: null, serviceIds: [] })}
+    <hr>
+    <div class="fm-grid fm-grid-2" style="gap:10px">
+      <div><label class="adm-form-label" for="nParent">Parent's name</label><input class="adm-form-control" id="nParent" maxlength="200"></div>
+      <div><label class="adm-form-label" for="nPhone">Mobile</label><input class="adm-form-control" id="nPhone" maxlength="10" inputmode="numeric"></div>
+      <div><label class="adm-form-label" for="nEmail">Email <span class="fm-page-sub">(optional)</span></label><input class="adm-form-control" id="nEmail" type="email" maxlength="255"></div>
+      <div><label class="adm-form-label" for="nChild">Birthday child</label><input class="adm-form-control" id="nChild" maxlength="120"></div>
+      <div><label class="adm-form-label" for="nAge">Turning (age)</label><input class="adm-form-control" id="nAge" type="number" min="1" max="17"></div>
+      <div><label class="adm-form-label" for="nNotes">Notes</label><input class="adm-form-control" id="nNotes" maxlength="1000"></div>
+    </div>
+    <hr>
+    <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— leave 0 to reserve for 24 hours unpaid</span></label>
+    <input type="number" class="adm-form-control" id="nPay" min="0" step="1" value="0">
+    <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div>`, 'Create booking', async () => {
+    if (!pick) throw new Error('Choose a free room and time');
+    const body = Object.assign(readParty('nb'), {
+      date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId,
+      parentName: $('nParent').value.trim(), phone: $('nPhone').value.trim(), email: $('nEmail').value.trim(),
+      childName: $('nChild').value.trim(), childAge: $('nAge').value ? Number($('nAge').value) : null, notes: $('nNotes').value.trim(),
+    });
+    const amount = Number($('nPay').value || 0);
+    if (amount > 0) body.payment = { amount, method: pickedMethod('nm') };
+    const created = await fmSend('/api/party/bookings', 'POST', body);
+    closeModal();
+    boardDay = created.partyDate;
+    if (activeTab === 'board') loadBoard(); else loadList();
+    current = created; renderDrawer();
+    $('drawer').classList.add('is-open'); $('drawerBackdrop').style.display = 'block';
+    showToast(`Booked ${created.bookingNumber}`);
+  });
+  bindMethodPicker('nm');
+  const rerunQuote = bindQuote('nb', () => ({ date: $('nDate').value, roomId: pick ? pick.roomId : null }));
+  const loadSlots = () => slotPicker($('nSlots'), $('nDate').value, pick, (p) => { pick = p; rerunQuote(); });
+  $('nDate').addEventListener('change', () => { pick = null; loadSlots(); });
+  loadSlots();
+}
+$('btnNew').addEventListener('click', () => newBookingModal({ date: boardDay }));
+
+document.addEventListener('admin-session-ready', () => {
+  loadBoard();
+  refreshCounts();
+  const open = new URLSearchParams(location.search).get('booking');
+  if (open) openBooking(Number(open));
+});
+</script>
+{% endblock %}

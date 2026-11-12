@@ -1,0 +1,401 @@
+"""Funkey Monkey — unified café & retail POS and inventory.
+
+Pages:  /admin/pos (till), /admin/products (catalogue & stock).
+API:    /api/pos/* — see docs/FUNKEY_MONKEY_API.md (POS section).
+
+Revenue rule: only ``payments`` rows with source_type="pos_order" are money
+received. A "tab" order is owed, not revenue, until it is settled.
+"""
+from datetime import datetime
+
+from flask import Blueprint, g, jsonify, render_template, request
+
+from ..extensions import db
+from ..fm_models import Product, ProductCategory, StockMovement
+from ..models import Firm
+from ..security import firm_required, role_required
+from ..services import fm_common as fm
+from ..services import pos
+from ..services.fm_common import FmError, money
+from ..services.notify import notify
+
+pos_bp = Blueprint("pos", __name__)
+
+TAB_VIEW = fm.POS + ("gate_operator", "accountant")
+REPORT_VIEW = tuple(dict.fromkeys(fm.STOCK + fm.FINANCE))
+
+
+def _fail(exc):
+    db.session.rollback()
+    return jsonify({"error": exc.message}), exc.status
+
+
+def _firm():
+    return db.session.get(Firm, g.firm_id)
+
+
+# ─────────────────────────────── pages ───────────────────────────────────
+
+@pos_bp.route("/admin/pos")
+def pos_page():
+    return render_template("admin/pos.html", active_page="pos")
+
+
+@pos_bp.route("/admin/products")
+def products_page():
+    return render_template("admin/products.html", active_page="products")
+
+
+# ───────────────────────────── catalogue ─────────────────────────────────
+
+@pos_bp.route("/api/pos/catalog", methods=["GET"])
+@role_required(*fm.POS)
+@firm_required
+def catalog():
+    """Everything the till needs in one call: active categories and
+    products, and the rules that shape the screen."""
+    settings = fm.get_settings(g.firm_id)
+    db.session.commit()
+    return jsonify({
+        "categories": [c.to_dict() for c in pos.categories(g.firm_id, include_inactive=False)],
+        "products": [p.to_dict() for p in pos.products(g.firm_id, include_inactive=False)],
+        "posAllowTab": settings.pos_allow_tab,
+        "staffDiscountLimitPercent": settings.staff_discount_limit_percent,
+        "isManager": g.current_admin.role in pos.MANAGER_ROLES,
+        "role": g.current_admin.role,
+    })
+
+
+@pos_bp.route("/api/pos/categories", methods=["GET"])
+@role_required(*REPORT_VIEW)
+@firm_required
+def list_categories():
+    counts = dict(db.session.query(Product.category_id, db.func.count(Product.id))
+                  .filter(Product.firm_id == g.firm_id).group_by(Product.category_id).all())
+    return jsonify([{**c.to_dict(), "productCount": counts.get(c.id, 0)} for c in pos.categories(g.firm_id)])
+
+
+@pos_bp.route("/api/pos/categories", methods=["POST"])
+@role_required(*fm.CATALOG_ADMIN)
+@firm_required
+def create_category():
+    try:
+        category = pos.save_category(g.firm_id, request.get_json(silent=True) or {})
+        fm.audit("category.create", "product_category", category.id, name=category.name)
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(category.to_dict()), 201
+
+
+@pos_bp.route("/api/pos/categories/<int:category_id>", methods=["PATCH"])
+@role_required(*fm.CATALOG_ADMIN)
+@firm_required
+def update_category(category_id):
+    category = ProductCategory.query.filter_by(firm_id=g.firm_id, id=category_id).first()
+    if category is None:
+        return jsonify({"error": "Category not found"}), 404
+    try:
+        pos.save_category(g.firm_id, request.get_json(silent=True) or {}, category)
+        fm.audit("category.update", "product_category", category.id, name=category.name)
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(category.to_dict())
+
+
+@pos_bp.route("/api/pos/products", methods=["GET"])
+@role_required(*REPORT_VIEW)
+@firm_required
+def list_products():
+    return jsonify([p.to_dict() for p in pos.products(g.firm_id)])
+
+
+@pos_bp.route("/api/pos/products", methods=["POST"])
+@role_required(*fm.CATALOG_ADMIN)
+@firm_required
+def create_product():
+    try:
+        product = pos.save_product(g.firm_id, request.get_json(silent=True) or {})
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(product.to_dict()), 201
+
+
+@pos_bp.route("/api/pos/products/<int:product_id>", methods=["PATCH"])
+@role_required(*fm.CATALOG_ADMIN)
+@firm_required
+def update_product(product_id):
+    try:
+        product = pos.get_product(g.firm_id, product_id)
+        pos.save_product(g.firm_id, request.get_json(silent=True) or {}, product)
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(product.to_dict())
+
+
+@pos_bp.route("/api/pos/products/lookup", methods=["GET"])
+@role_required(*fm.POS)
+@firm_required
+def lookup_product():
+    product = pos.lookup_product(g.firm_id, request.args.get("code"))
+    if product is None:
+        return jsonify({"error": "No product with this barcode or SKU"}), 404
+    return jsonify(product.to_dict())
+
+
+# ─────────────────────────────── stock ───────────────────────────────────
+
+@pos_bp.route("/api/pos/stock", methods=["POST"])
+@role_required(*fm.STOCK)
+@firm_required
+def stock_entry():
+    try:
+        row = pos.stock_entry(g.firm_id, request.get_json(silent=True) or {})
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    product = db.session.get(Product, row.product_id)
+    return jsonify({"movement": row.to_dict(), "product": product.to_dict()}), 201
+
+
+@pos_bp.route("/api/pos/stock/movements", methods=["GET"])
+@role_required(*REPORT_VIEW)
+@firm_required
+def stock_movements():
+    q = StockMovement.query.filter_by(firm_id=g.firm_id)
+    product_id = request.args.get("productId", type=int)
+    if product_id:
+        q = q.filter_by(product_id=product_id)
+    reason = request.args.get("reason")
+    if reason:
+        q = q.filter_by(reason=reason)
+    rows = q.order_by(StockMovement.created_at.desc(), StockMovement.id.desc()).limit(300).all()
+    names = {p.id: p.name for p in Product.query.filter_by(firm_id=g.firm_id).all()}
+    return jsonify([{**r.to_dict(), "productName": names.get(r.product_id, "")} for r in rows])
+
+
+@pos_bp.route("/api/pos/low-stock", methods=["GET"])
+@role_required(*tuple(dict.fromkeys(fm.POS + fm.STOCK + fm.FINANCE)))
+@firm_required
+def low_stock():
+    rows = [p.to_dict() for p in pos.products(g.firm_id, include_inactive=False)
+            if p.track_stock and p.stock_qty <= p.low_stock_level]
+    rows.sort(key=lambda r: r["stockQty"])
+    return jsonify(rows)
+
+
+@pos_bp.route("/api/pos/inventory-report", methods=["GET"])
+@role_required(*REPORT_VIEW)
+@firm_required
+def inventory_report():
+    return jsonify(pos.inventory_report(g.firm_id))
+
+
+# ───────────────────────────── linking ───────────────────────────────────
+
+@pos_bp.route("/api/pos/resolve", methods=["GET"])
+@role_required(*fm.POS)
+@firm_required
+def resolve():
+    """A scanned or typed code: product barcode/SKU, wristband/ticket QR,
+    ticket number, band code, party booking number or mobile number."""
+    try:
+        return jsonify(pos.resolve_code(g.firm_id, request.args.get("code")))
+    except FmError as exc:
+        return _fail(exc)
+
+
+@pos_bp.route("/api/pos/customers/search", methods=["GET"])
+@role_required(*fm.POS)
+@firm_required
+def search_customers():
+    return jsonify(pos.search_customers(request.args.get("q")))
+
+
+@pos_bp.route("/api/pos/context/<int:customer_id>", methods=["GET"])
+@role_required(*fm.POS)
+@firm_required
+def context(customer_id):
+    try:
+        return jsonify(pos.link_context(g.firm_id, customer_id))
+    except FmError as exc:
+        return _fail(exc)
+
+
+# ─────────────────────────────── orders ──────────────────────────────────
+
+@pos_bp.route("/api/pos/quote", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def quote():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(pos.quote(g.firm_id, data.get("items"), data.get("discount")))
+    except FmError as exc:
+        return _fail(exc)
+
+
+@pos_bp.route("/api/pos/orders", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def create_order():
+    data = request.get_json(silent=True) or {}
+    try:
+        order = pos.create_order(_firm(), data)
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    if data.get("sendReceipt") and order.phone:
+        _send_receipt(order)
+    return jsonify(pos.order_detail(order)), 201
+
+
+def _send_receipt(order):
+    notify("pos_receipt", firm_id=order.firm_id, phone=order.phone, related_type="pos_order",
+           related_id=order.id, commit=True, name=order.customer_name or "there",
+           number=order.order_number, amount=fm.rupees(order.total))
+
+
+@pos_bp.route("/api/pos/orders", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def list_orders():
+    day = None
+    raw = request.args.get("date")
+    if raw:
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    rows = pos.orders_for_day(g.firm_id, day, status=request.args.get("status") or None)
+    return jsonify([pos.order_detail(o) for o in rows])
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def get_order(order_id):
+    try:
+        return jsonify(pos.order_detail(pos.get_order(g.firm_id, order_id)))
+    except FmError as exc:
+        return _fail(exc)
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>/receipt.html", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def receipt(order_id):
+    """Printable 80 mm receipt (opened by the till in a new tab)."""
+    try:
+        order = pos.get_order(g.firm_id, order_id)
+    except FmError as exc:
+        return _fail(exc)
+    firm = _firm()
+    settings = fm.get_settings(g.firm_id)
+    db.session.commit()
+    detail = pos.order_detail(order)
+    created_ist = order.created_at + fm.IST_OFFSET
+    return render_template("admin/pos-receipt.html", order=detail, firm=firm, settings=settings,
+                           created=created_ist.strftime("%d %b %Y, %I:%M %p"),
+                           method_label={"cash": "Cash", "upi": "UPI", "card": "Card", "online": "Online"})
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>/send-receipt", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def send_receipt(order_id):
+    try:
+        order = pos.get_order(g.firm_id, order_id)
+    except FmError as exc:
+        return _fail(exc)
+    if not order.phone:
+        return jsonify({"error": "Link a family to send the receipt"}), 400
+    _send_receipt(order)
+    return jsonify({"ok": True})
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>/void", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def void_order(order_id):
+    try:
+        order = pos.get_order(g.firm_id, order_id, lock=True)
+        pos.void_order(_firm(), order, (request.get_json(silent=True) or {}).get("reason"))
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(pos.order_detail(order))
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>/refund", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def refund_order(order_id):
+    try:
+        order = pos.get_order(g.firm_id, order_id, lock=True)
+        amount = pos.refund_order(_firm(), order, request.get_json(silent=True) or {})
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    if order.phone:
+        notify("refund_processed", firm_id=order.firm_id, phone=order.phone, related_type="pos_order",
+               related_id=order.id, commit=True, name=order.customer_name or "there",
+               amount=fm.rupees(amount), number=order.order_number, method="original payment method")
+    return jsonify({**pos.order_detail(order), "refunded": money(amount)})
+
+
+# ──────────────────────────────── tabs ───────────────────────────────────
+
+@pos_bp.route("/api/pos/tabs", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def tabs():
+    """Open tab for ?customerId= / ?checkinId= / ?gateTicketId=; with none,
+    every open tab in the branch (for the till's "open tabs" list)."""
+    customer_id = request.args.get("customerId", type=int)
+    checkin_id = request.args.get("checkinId", type=int)
+    ticket_id = request.args.get("gateTicketId", type=int)
+    if customer_id or checkin_id or ticket_id:
+        return jsonify(pos.open_tab_summary(customer_id=customer_id, checkin_id=checkin_id,
+                                            gate_ticket_id=ticket_id, firm_id=g.firm_id))
+    from ..fm_models import PosOrder
+
+    rows = (PosOrder.query.filter_by(firm_id=g.firm_id, status="tab")
+            .order_by(PosOrder.created_at).all())
+    families = {}
+    for o in rows:
+        fam = families.setdefault(o.customer_id, {"customerId": o.customer_id, "customerName": o.customer_name,
+                                                  "phone": o.phone, "count": 0, "total": 0.0})
+        fam["count"] += 1
+        fam["total"] = round(fam["total"] + money(o.total), 2)
+    return jsonify(list(families.values()))
+
+
+@pos_bp.route("/api/pos/tabs/settle", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def settle_tab():
+    try:
+        orders = pos.settle_tab(_firm(), request.get_json(silent=True) or {})
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify({"orders": [pos.order_detail(o) for o in orders],
+                    "total": round(sum(money(o.total) for o in orders), 2)})
+
+
+@pos_bp.route("/api/pos/summary", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def summary():
+    day = None
+    raw = request.args.get("date")
+    if raw:
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    return jsonify(pos.day_summary(g.firm_id, day))

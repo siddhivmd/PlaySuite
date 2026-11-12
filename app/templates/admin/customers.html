@@ -1,0 +1,144 @@
+{% extends "admin/base.html" %}
+{% block title %}Customers | Funkey Monkey{% endblock %}
+{% block description %}Registered parents and kids.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Customers</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="customersTable">
+        <thead>
+          <tr>
+            <th>Kid Name</th>
+            <th>Date of Birth</th>
+            <th>Parent Name</th>
+            <th>Mobile Number</th>
+            <th>Total Visits</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let latestCustomerRows = [];
+let filteredCustomerRows = [];
+
+async function renderCustomersList() {
+  const [customers, children, checkins] = await Promise.all([
+    apiGet('/api/customers'), apiGet('/api/children'), apiGet('/api/checkins'),
+  ]);
+
+  // /api/customers already comes back newest-first — build a rank (0 = newest)
+  // so kid rows can be ordered by their parent's registration recency, with
+  // the kid's own id as a tiebreaker for multiple kids under one family.
+  const customerList = customers || [];
+  const customerRank = new Map(customerList.map((c, i) => [c.id, i]));
+
+  latestCustomerRows = (children || [])
+    .map((child) => {
+      const parent = customerList.find((p) => p.id === child.parentId) || { name: '—', phone: '—' };
+      // The parent's name is optional now — resolved cleanly to "—" when blank/mobile number.
+      const parentName = formatParentName(parent.name, parent.phone);
+      const childCheckins = (checkins || []).filter((c) => c.childId === child.id);
+      // A cancelled session was never an actual visit — excluded so this count
+      // matches every other cancelled-aware total in the app.
+      const visits = childCheckins.filter((c) => c.status !== 'cancelled').length;
+      // A kid can have many bill numbers across visits, so search matches any
+      // of them (space-joined into one field applySearchFilter can scan as
+      // a plain substring) rather than just one.
+      const billNumbers = childCheckins.map((c) => c.billNumber).filter(Boolean).join(' ');
+      return {
+        childId: child.id, childName: child.name, dob: child.dob,
+        parentName, phone: parent.phone, altPhone: parent.altPhone || '', visits, billNumbers,
+        parentRank: customerRank.has(child.parentId) ? customerRank.get(child.parentId) : Number.MAX_SAFE_INTEGER,
+      };
+    })
+    .sort((a, b) => a.parentRank - b.parentRank || b.childId - a.childId);
+  renderFilteredCustomers();
+}
+
+function renderFilteredCustomers() {
+  const tb = document.querySelector('#customersTable tbody');
+
+  const searchValue = document.getElementById('filterSearch').value;
+  let rows = applySearchFilter(latestCustomerRows, searchValue, ['childName', 'parentName', 'phone', 'altPhone', 'billNumbers']);
+  filteredCustomerRows = rows;
+  tb.innerHTML = '';
+
+  if (rows.length === 0) {
+    tb.innerHTML = '<tr><td colspan="5" class="adm-table-empty">No kids match this filter.</td></tr>';
+    return;
+  }
+
+  rows.forEach((row) => {
+    tb.innerHTML += `
+      <tr>
+        <td class="adm-fw-600">${escapeHtml(row.childName)}</td>
+        <td>${escapeHtml(row.dob || '—')}</td>
+        <td>${escapeHtml(formatParentName(row.parentName, row.phone))}</td>
+        <td>${phoneCellHtml(row)}</td>
+        <td>${row.visits}</td>
+      </tr>`;
+  });
+}
+
+document.getElementById('filterSearch').addEventListener('input', renderFilteredCustomers);
+
+wireSearchSuggestions(
+  document.getElementById('filterSearch'),
+  document.getElementById('filterSearchSuggestions'),
+  (query) => {
+    const q = query.toLowerCase();
+    const names = new Set();
+    latestCustomerRows.forEach((c) => {
+      if ((c.childName || '').toLowerCase().includes(q)) names.add(c.childName);
+      const pName = formatParentName(c.parentName, c.phone);
+      if (pName !== '—' && pName.toLowerCase().includes(q)) names.add(pName);
+      if ((c.phone || '').toLowerCase().includes(q)) names.add(c.phone);
+      (c.billNumbers || '').split(' ').forEach((bn) => {
+        if (bn && bn.toLowerCase().includes(q)) names.add(bn);
+      });
+    });
+    return Array.from(names);
+  },
+  renderFilteredCustomers
+);
+
+document.getElementById('btnExportCsv').addEventListener('click', () => {
+  const rows = filteredCustomerRows.map((r) => [
+    r.childName,
+    formatDateCsv(r.dob),
+    formatParentName(r.parentName, r.phone, '-'),
+    formatPhoneCsv(r.phone),
+    r.visits,
+  ]);
+  downloadCsv('customers.csv', ['Kid Name', 'Date of Birth', 'Parent Name', 'Mobile Number', 'Total Visits'], rows);
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  // Keeps a record created/updated by another login (same firm) from ever
+  // reading as stale here — matches the polling already used on the other
+  // live operational tables (Currently Playing, Today's Check-ins/Checked Out).
+  startPolling(renderCustomersList, 15000);
+});
+document.addEventListener('admin-session-ready', renderCustomersList);
+</script>
+{% endblock %}

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Staff portal login for Funkey Monkey.">
+  <title>Login | Funkey Monkey</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
+</head>
+<body class="admin-page">
+
+  <div class="adm-login-wrap">
+    <div class="adm-login-card">
+      <div class="adm-mb" style="display:flex;align-items:center;justify-content:center;">
+        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey" class="adm-logo-banner">
+      </div>
+      <h1 class="adm-login-title">Login</h1>
+
+      <form id="loginForm">
+        <div id="loginErrorAlert" class="alert alert-danger d-none py-2 small" role="alert"></div>
+        <div class="adm-form-group">
+          <label for="loginEmail" class="adm-form-label">Email</label>
+          <input type="text" class="adm-form-control adm-form-control-lg" id="loginEmail" required>
+        </div>
+        <div class="adm-form-group">
+          <label for="loginPassword" class="adm-form-label">Password</label>
+          <!-- adm-password-wrap/adm-password-toggle rather than Bootstrap
+               utilities: the utility version rendered a 16px hit area, which is
+               a hard thing to hit on a phone. The shared classes give it the
+               same 34px target the account modals' password fields already use,
+               and put the styling in the stylesheet where the responsive rules
+               can reach it. -->
+          <div class="adm-password-wrap">
+            <input type="password" class="adm-form-control adm-form-control-lg" id="loginPassword" required>
+            <button type="button" id="togglePasswordBtn" aria-label="Show password" class="adm-password-toggle">
+              <i class="bi bi-eye-fill" id="togglePasswordIcon"></i>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="loginSubmitBtn" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Login</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('togglePasswordBtn').addEventListener('click', function () {
+      const passwordInput = document.getElementById('loginPassword');
+      const icon = document.getElementById('togglePasswordIcon');
+      const isHidden = passwordInput.type === 'password';
+      passwordInput.type = isHidden ? 'text' : 'password';
+      icon.classList.toggle('bi-eye-fill', !isHidden);
+      icon.classList.toggle('bi-eye-slash-fill', isHidden);
+    });
+
+    const loginForm = document.getElementById('loginForm');
+    const loginErrorAlert = document.getElementById('loginErrorAlert');
+    const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+
+    // An Admin's zone is chosen per login (it lives on the token), so a fresh
+    // Admin login never has one yet: go straight to the picker. Landing on the
+    // Dashboard first fired its data calls without a zone (six 400s) before
+    // the auth guard bounced to the picker anyway.
+    const ADMIN_ROLE_HOME = {
+      super_admin: '/admin/select-firm',
+      manager: '/admin/overview',
+      staff: '/admin/ticket-counter',
+      gate_operator: '/admin/gate',
+      party_manager: '/admin/parties',
+      cafe_staff: '/admin/pos',
+      retail_staff: '/admin/pos',
+      accountant: '/admin/overview',
+    };
+
+    loginForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      loginErrorAlert.classList.add('d-none');
+      loginSubmitBtn.disabled = true;
+
+      const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+      const password = document.getElementById('loginPassword').value;
+
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const admin = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          loginErrorAlert.textContent = admin.error || 'Login failed. Please check your credentials.';
+          loginErrorAlert.classList.remove('d-none');
+          loginSubmitBtn.disabled = false;
+          return;
+        }
+
+        // A tablet account belongs on the tablet's own page, which signs in
+        // by itself; it has nothing to do in the staff portal.
+        if (admin.role === 'kiosk') {
+          fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${admin.token}` } });
+          loginErrorAlert.textContent = 'This is a tablet account. Open /kiosk on the tablet and sign in there.';
+          loginErrorAlert.classList.remove('d-none');
+          loginSubmitBtn.disabled = false;
+          return;
+        }
+
+        // Shared across every tab of the browser — see admin-auth-guard.js.
+        localStorage.setItem('fkm_admin_token', admin.token);
+        // Never inherit the previous session's branch. A Manager or Staff
+        // member gets theirs set from their own account by the auth guard on the
+        // next page; an Admin is sent to the picker by that same guard, so the
+        // choice is always deliberate rather than left over.
+        localStorage.removeItem('fkm_active_firm_id');
+        localStorage.removeItem('fkm_active_firm_name');
+        // Nor the previous session's identity. The auth guard caches the last
+        // confirmed /api/auth/me answer here and paints the sidebar from it
+        // while the real check runs. Leaving the old account's copy in place
+        // meant the first page after signing in could be drawn as whoever used
+        // this browser last -- so a Manager could genuinely be shown as Admin
+        // for as long as the check took. The guard also fingerprints the cache
+        // against the token, which catches this on its own; clearing it here is
+        // the belt to that braces.
+        localStorage.removeItem('fkm_admin_session');
+        localStorage.removeItem('fkm_admin_role');
+
+        // A login that cannot be stored is not a login: every /admin page reads
+        // the token straight back out, so the next screen would bounce to this
+        // one and the portal would look like it was rejecting a correct
+        // password. Check rather than assume -- localStorage can accept a write
+        // and still not keep it (private windows, "block all cookies", some
+        // managed-device policies).
+        if (localStorage.getItem('fkm_admin_token') !== admin.token) {
+          loginErrorAlert.textContent =
+            'This browser is not allowing the portal to stay signed in. ' +
+            'Please turn off private/incognito browsing (or allow site data for this site) and try again.';
+          loginErrorAlert.classList.remove('d-none');
+          loginSubmitBtn.disabled = false;
+          return;
+        }
+        window.location.href = ADMIN_ROLE_HOME[admin.role] || '/admin/overview';
+      } catch (err) {
+        loginErrorAlert.textContent = 'Could not reach the server.';
+        loginErrorAlert.classList.remove('d-none');
+        loginSubmitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

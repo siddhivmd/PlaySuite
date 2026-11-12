@@ -1,0 +1,138 @@
+{% extends "public/base.html" %}
+{% block title %}Your Party Booking | Funkey Monkey{% endblock %}
+{% block description %}Your Funkey Monkey birthday party booking.{% endblock %}
+{% block head_extra %}<meta name="robots" content="noindex"><link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261112a">{% endblock %}
+{% block content %}
+<div class="fm-container fm-container-narrow fp-confirm">
+  <div class="fm-sheet" id="root"><div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const TOKEN = {{ token|tojson }};
+  const API = `/api/public/party/bookings/${encodeURIComponent(TOKEN)}`;
+  const root = document.getElementById('root');
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  let timer = null, booking = null;
+
+  const HERO = {
+    confirmed: ['🎉', '', 'You\'re all set!', 'Your party is confirmed and fully paid. We can\'t wait to celebrate!'],
+    partially_paid: ['🎉', '', 'Your party is booked!', 'Your deposit is in and the slot is yours. The balance is payable at the venue, or online any time before.'],
+    completed: ['🎂', '', 'Thanks for celebrating with us!', 'We hope it was a party to remember.'],
+    pending: ['⏳', 'is-wait', 'Almost there — complete your payment', 'Your slot is held for you while you pay.'],
+    expired: ['⌛', 'is-bad', 'This hold has expired', 'The slot was released because payment wasn\'t completed in time.'],
+    cancelled: ['✖', 'is-bad', 'This booking was cancelled', ''],
+    refunded: ['↩', 'is-bad', 'This booking was cancelled and refunded', ''],
+  };
+
+  async function load() {
+    try {
+      const res = await fetch(API);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Booking not found');
+      booking = data;
+      render();
+    } catch (e) {
+      root.innerHTML = `<div class="fm-empty"><h2>We couldn't find that booking</h2><p>${esc(e.message)}</p><a class="fm-btn fm-btn-primary" href="/party/book">Book a party</a></div>`;
+    }
+  }
+
+  function render() {
+    const b = booking;
+    const [icon, cls, title, sub] = HERO[b.status] || HERO.pending;
+    const paid = b.amountPaid - b.amountRefunded;
+    const canPay = (b.status === 'pending' && b.slotHeld) || b.status === 'partially_paid' || (b.status === 'expired');
+    const statusBadge = { confirmed: 'fm-badge-brand', partially_paid: 'fm-badge-brand', pending: 'fm-badge-banana', completed: 'fm-badge-brand' }[b.status] || 'fm-badge-coral';
+    const statusText = { confirmed: 'Confirmed · paid in full', partially_paid: 'Confirmed · deposit paid', pending: 'Awaiting payment', completed: 'Completed', expired: 'Expired', cancelled: 'Cancelled', refunded: 'Refunded' }[b.status];
+    let payBlock = '';
+    if (b.status === 'pending' && b.slotHeld) {
+      payBlock = `<div class="fm-alert fm-alert-warn fm-center" style="margin:6px 0 14px">Slot held for <span class="fp-countdown" id="countdown">--:--</span></div>
+        <div class="fp-actions" style="margin-top:0">
+          ${b.depositDue && b.depositDue < b.total ? `<button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Pay deposit ${money(b.depositDue)}</button>` : ''}
+          <button class="fm-btn fm-btn-primary fm-btn-lg" data-pay="full">Pay ${money(b.total)} in full</button></div>`;
+    } else if (b.status === 'expired') {
+      payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Try to re-book this slot</button><a class="fm-btn fm-btn-outline fm-btn-lg" href="/party/book">Start a new booking</a></div>`;
+    } else if (b.status === 'partially_paid' && b.balanceDue > 0) {
+      payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-outline" data-pay="balance">Pay balance ${money(b.balanceDue)} online</button></div>`;
+    }
+    root.innerHTML = `
+      <div class="fp-status-hero">
+        <div class="fp-status-icon ${cls}" aria-hidden="true">${icon}</div>
+        <h1 style="font-size:clamp(1.5rem,5vw,2.1rem)">${esc(title)}</h1>
+        <p class="fm-lead" style="max-width:520px;margin:0 auto 10px">${esc(sub)}</p>
+        <div>Booking <span class="fp-booking-no">${esc(b.bookingNumber)}</span> <span class="fm-badge ${statusBadge}">${esc(statusText)}</span></div>
+      </div>
+      <div class="fm-alert fm-alert-error fm-hidden" id="payError" role="alert"></div>
+      ${payBlock}
+      <div class="fp-detail-grid">
+        <div class="fp-review-block">
+          <h4>Party details</h4>
+          <p style="font-size:1.15rem"><strong>${esc(b.birthdayChild)}'s birthday</strong>${b.childAge ? ` · turning ${esc(b.childAge)}` : ''}</p>
+          <p>📅 <strong>${esc(b.display.date)}</strong></p>
+          <p>⏰ ${esc(b.display.time)}</p>
+          <p>🏠 ${esc(b.roomName)}</p>
+          <p>🎁 ${esc(b.packageName)} package · ${b.kidsCount} kids, ${b.adultsCount} adults</p>
+          <p>🎨 ${b.themeName ? esc(b.themeName) + ' theme' : 'Classic décor'}</p>
+          ${b.addons.length ? `<p>✨ ${b.addons.map((a) => esc(a.name)).join(', ')}</p>` : ''}
+          <p class="fm-small fm-muted" style="margin-top:8px">Booked by ${esc(b.parentName)} · ${esc(b.phone)}</p>
+        </div>
+        <div class="fp-review-block">
+          <h4>Payment</h4>
+          <ul class="fm-summary">
+            <li><span>Package</span><span class="fm-num">${money(b.packageAmount)}</span></li>
+            <li><span>Theme & extras</span><span class="fm-num">${money(b.addonsAmount)}</span></li>
+            <li class="fm-summary-total"><span>Total</span><span>${money(b.total)}</span></li>
+            <li><span>Paid</span><span class="fm-num" style="color:var(--fm-brand);font-weight:800">${money(paid)}</span></li>
+            ${b.amountRefunded ? `<li><span>Refunded</span><span class="fm-num">${money(b.amountRefunded)}</span></li>` : ''}
+            <li><span><strong>Balance due</strong></span><span class="fm-num"><strong>${money(Math.max(b.balanceDue, 0))}</strong></span></li>
+          </ul>
+          <div class="fp-gst">Includes GST ${money(b.taxAmount)}</div>
+        </div>
+      </div>
+      <p class="fm-small fm-muted" style="margin-top:14px">📌 ${esc(b.policy)}</p>
+      <div class="fp-actions">
+        ${['confirmed', 'partially_paid', 'pending'].includes(b.status) ? `<a class="fm-btn fm-btn-outline" href="${API}/calendar.ics">📅 Add to calendar</a>` : ''}
+        <button class="fm-btn fm-btn-ghost" onclick="window.print()">🖨 Print</button>
+        <a class="fm-btn fm-btn-ghost" href="/">Back to home</a>
+      </div>`;
+    root.querySelectorAll('[data-pay]').forEach((btn) => btn.addEventListener('click', () => pay(btn.dataset.pay, btn)));
+    startCountdown();
+  }
+
+  function startCountdown() {
+    clearInterval(timer);
+    const el = document.getElementById('countdown');
+    if (!el || booking.holdSecondsLeft == null) return;
+    const end = Date.now() + booking.holdSecondsLeft * 1000;
+    const tick = () => {
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+      el.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+      if (left <= 0) { clearInterval(timer); load(); }
+    };
+    tick();
+    timer = setInterval(tick, 1000);
+  }
+
+  async function pay(option, btn) {
+    const err = document.getElementById('payError');
+    btn.disabled = true;
+    const label = btn.innerHTML;
+    btn.innerHTML = '<span class="fm-spinner"></span>';
+    try {
+      const res = await fetch(`${API}/pay`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ option }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not start the payment');
+      window.location.href = data.checkout.checkoutUrl;
+    } catch (e) {
+      btn.disabled = false; btn.innerHTML = label;
+      err.textContent = e.message; err.classList.remove('fm-hidden');
+      load();
+    }
+  }
+
+  load();
+})();
+</script>
+{% endblock %}

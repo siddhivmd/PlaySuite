@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.sqlite
+.venv/
+venv/
+ENV/
+.env
+.flaskenv
+instance/
+.idea/
+.vscode/
+*.log
+.claude/
+
+# Funkey Monkey demo database (built by scripts/seed_funkeymonkey_demo.py)
+demo/

@@ -1,0 +1,483 @@
+"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, QR codes,
+wristbands, the gate scanner, play sessions and digital waivers.
+
+Pages
+    GET  /admin/ticket-counter · /admin/gate · /admin/entries · /admin/ticketing-setup
+    GET  /admin/print/tickets?ids=…        printable tickets (A6-ish cards)
+    GET  /admin/print/wristbands?ids=…     25 mm × 254 mm thermal wristbands
+Public (no sign-in; addressed by unguessable token)
+    GET  /t/<token>/qr.svg · /t/<token>/barcode.svg
+    GET  /api/public/waiver                 active waiver text
+    POST /api/public/waivers                sign the waiver
+Staff API — see the route docstrings below.
+"""
+from flask import Blueprint, Response, g, jsonify, render_template, request
+
+from ..extensions import db
+from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
+from ..models import Child, Customer
+from ..security import firm_required, role_required
+from ..services import fm_common as fm
+from ..services import gate, ticketing, waivers
+from ..services.notify import notify
+
+gate_bp = Blueprint("gate", __name__)
+
+
+def _fail(exc):
+    db.session.rollback()
+    return jsonify({"error": exc.message}), exc.status
+
+
+def _ticket_or_404(ticket_id):
+    return GateTicket.query.filter_by(id=ticket_id, firm_id=g.firm_id).first()
+
+
+# ── Pages ────────────────────────────────────────────────────────────────
+
+@gate_bp.route("/admin/ticket-counter")
+def page_ticket_counter():
+    return render_template("admin/ticket-counter.html", active_page="ticket-counter")
+
+
+@gate_bp.route("/admin/gate")
+def page_gate():
+    return render_template("admin/gate.html", active_page="gate")
+
+
+@gate_bp.route("/admin/entries")
+def page_entries():
+    return render_template("admin/entries.html", active_page="entries")
+
+
+@gate_bp.route("/admin/ticketing-setup")
+def page_setup():
+    return render_template("admin/ticketing-setup.html", active_page="ticketing-setup")
+
+
+@gate_bp.route("/admin/print/tickets")
+def page_print_tickets():
+    return render_template("admin/print-tickets.html", active_page="ticket-counter")
+
+
+@gate_bp.route("/admin/print/wristbands")
+def page_print_wristbands():
+    return render_template("admin/print-wristbands.html", active_page="ticket-counter")
+
+
+# ── Public: QR / barcode images, waiver ──────────────────────────────────
+
+def _svg(body):
+    return Response(body, mimetype="image/svg+xml", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@gate_bp.route("/t/<token>/qr.svg")
+def ticket_qr(token):
+    ticket = GateTicket.query.filter_by(token=token.lower()).first()
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    return _svg(ticketing.qr_svg(ticketing.QR_PREFIX + ticket.token, size=int(request.args.get("s", 220))))
+
+
+@gate_bp.route("/t/<token>/barcode.svg")
+def ticket_barcode(token):
+    ticket = GateTicket.query.filter_by(token=token.lower()).first()
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    return _svg(ticketing.barcode_svg(ticket.ticket_number))
+
+
+@gate_bp.route("/qr.svg")
+def any_qr():
+    """QR for a short public URL on this site (the waiver link shown at the
+    counter). Only same-site paths are encoded, so this can't be used to
+    mint QR codes pointing anywhere else."""
+    path = request.args.get("path") or "/"
+    if not path.startswith("/") or path.startswith("//") or len(path) > 200:
+        return jsonify({"error": "Invalid path"}), 400
+    return _svg(ticketing.qr_svg(request.host_url.rstrip("/") + path, size=int(request.args.get("s", 200))))
+
+
+@gate_bp.route("/api/public/waiver", methods=["GET"])
+def public_waiver():
+    firm = fm.default_firm()
+    version = waivers.active_version(firm.id) if firm else None
+    if version is None:
+        return jsonify({"error": "No waiver is published yet"}), 404
+    settings = fm.get_settings(firm.id)
+    db.session.commit()
+    return jsonify({**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name})
+
+
+@gate_bp.route("/api/public/waivers", methods=["POST"])
+def public_sign_waiver():
+    firm = fm.default_firm()
+    if firm is None:
+        return jsonify({"error": "Not available"}), 404
+    data = request.get_json(silent=True) or {}
+    try:
+        row = waivers.sign(firm, data, ip_address=request.headers.get("X-Forwarded-For", request.remote_addr),
+                           user_agent=request.headers.get("User-Agent"))
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    notify("waiver_signed", firm_id=firm.id, phone=row.phone, email=row.email or None,
+           related_type="waiver", related_id=row.id, commit=True, name=row.parent_name,
+           version=row.version_number, children=", ".join(row.children),
+           expires=(row.expires_at + fm.IST_OFFSET).strftime("%d %b %Y"))
+    return jsonify({"id": row.id, "parentName": row.parent_name, "children": row.children,
+                    "versionNumber": row.version_number, "signedAt": row.to_dict()["signedAt"],
+                    "expiresAt": row.to_dict()["expiresAt"]}), 201
+
+
+# ── Ticket types ─────────────────────────────────────────────────────────
+
+@gate_bp.route("/api/ticket-types", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def list_ticket_types():
+    include_all = request.args.get("all") == "1"
+    return jsonify([t.to_dict() for t in ticketing.ticket_types(g.firm_id, include_inactive=include_all)])
+
+
+@gate_bp.route("/api/ticket-types", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def create_ticket_type():
+    data = request.get_json(silent=True) or {}
+    try:
+        row = ticketing.apply_ticket_type(TicketType(firm_id=g.firm_id), data, creating=True)
+        db.session.add(row)
+        db.session.flush()
+        fm.audit("ticket_type.create", "ticket_type", row.id, name=row.name, price=float(row.price))
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/ticket-types/<int:type_id>", methods=["PATCH"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def update_ticket_type(type_id):
+    row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "Not found"}), 404
+    before = row.to_dict()
+    try:
+        ticketing.apply_ticket_type(row, request.get_json(silent=True) or {}, creating=False)
+        after = row.to_dict()
+        changes = {k: {"from": before[k], "to": after[k]} for k in after if before.get(k) != after[k]}
+        if changes:
+            fm.audit("ticket_type.update", "ticket_type", row.id, changes=changes)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict())
+
+
+# ── Counter: family lookup, quote, sale ──────────────────────────────────
+
+@gate_bp.route("/api/tickets/family", methods=["GET"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def family_lookup():
+    """The family for a mobile number: kids, waiver status, and today's tickets."""
+    phone = (request.args.get("phone") or "").strip()
+    if len(phone) != 10 or not phone.isdigit():
+        return jsonify({"error": "Enter a 10-digit mobile number"}), 400
+    customer = Customer.query.filter_by(phone=phone).first()
+    status = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
+    db.session.commit()
+    if customer is None:
+        return jsonify({"found": False, "phone": phone, "waiver": status, "kids": [], "activeTickets": []})
+    kids = Child.query.filter_by(parent_id=customer.id).order_by(Child.id).all()
+    start, end = fm.ist_day_bounds()
+    active = GateTicket.query.filter(GateTicket.firm_id == g.firm_id, GateTicket.customer_id == customer.id,
+                                     GateTicket.status.in_(("not_entered", "active"))).all()
+    return jsonify({
+        "found": True, "phone": phone, "customer": customer.to_dict(), "waiver": status,
+        "kids": [k.to_dict() for k in kids],
+        "activeTickets": [{"childId": t.child_id, "childName": t.child_name, "status": t.status,
+                           "ticketNumber": t.ticket_number} for t in active],
+    })
+
+
+@gate_bp.route("/api/tickets/quote", methods=["POST"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def quote():
+    data = request.get_json(silent=True) or {}
+    ticket_type = TicketType.query.filter_by(firm_id=g.firm_id, id=data.get("ticketTypeId"), active=True).first()
+    if ticket_type is None:
+        return jsonify({"error": "Choose a pass"}), 400
+    kids = int(data.get("kidsCount") or 1)
+    try:
+        return jsonify(ticketing.quote(g.firm_id, ticket_type, max(1, kids), data, g.current_admin))
+    except fm.FmError as exc:
+        return _fail(exc)
+
+
+@gate_bp.route("/api/tickets/orders", methods=["POST"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def create_order():
+    """Sells passes. Body: phone, parentName, email?, ticketTypeId,
+    kids: [{childId} | {name, age?}], discount?: {type, value, reason},
+    paymentMethod: cash|upi|card."""
+    try:
+        order, _tickets = ticketing.sell(fm.current_firm(), g.current_admin, request.get_json(silent=True) or {})
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(ticketing.order_payload(order)), 201
+
+
+@gate_bp.route("/api/tickets/orders/<int:order_id>", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def get_order(order_id):
+    order = TicketOrder.query.filter_by(id=order_id, firm_id=g.firm_id).first()
+    if order is None:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify(ticketing.order_payload(order))
+
+
+@gate_bp.route("/api/tickets/orders", methods=["GET"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def recent_orders():
+    start, end = fm.ist_day_bounds()
+    rows = (TicketOrder.query.filter(TicketOrder.firm_id == g.firm_id, TicketOrder.created_at >= start,
+                                     TicketOrder.created_at < end)
+            .order_by(TicketOrder.created_at.desc()).limit(50).all())
+    names = {c.id: c for c in Customer.query.filter(Customer.id.in_([r.customer_id for r in rows] or [0]))}
+    out = []
+    for r in rows:
+        d = r.to_dict()
+        cust = names.get(r.customer_id)
+        d["customerName"] = (cust.name if cust else "") or ""
+        d["phone"] = cust.phone if cust else ""
+        out.append(d)
+    return jsonify(out)
+
+
+@gate_bp.route("/api/tickets/print-data", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def print_data():
+    ids = [int(x) for x in (request.args.get("ids") or "").split(",") if x.strip().isdigit()][:60]
+    if request.args.get("order"):
+        ids = [t.id for t in GateTicket.query.filter_by(firm_id=g.firm_id, order_id=int(request.args["order"]))]
+    rows = GateTicket.query.filter(GateTicket.firm_id == g.firm_id, GateTicket.id.in_(ids or [0])) \
+        .order_by(GateTicket.id).all()
+    firm = fm.current_firm()
+    out = []
+    for t in rows:
+        p = ticketing.ticket_payload(t)
+        p["maskedPhone"] = ticketing.masked_phone(t.phone)
+        out.append(p)
+    return jsonify({"branch": firm.name, "branchPhone": firm.phone, "tickets": out})
+
+
+@gate_bp.route("/api/tickets/<int:ticket_id>", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def get_ticket(ticket_id):
+    ticket = _ticket_or_404(ticket_id)
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    if gate.refresh(ticket):
+        db.session.commit()
+    data = ticketing.ticket_payload(ticket)
+    data["secondsLeft"] = gate.seconds_left(ticket) if ticket.entered_at else None
+    data["scans"] = [s.to_dict() for s in GateScan.query.filter_by(ticket_id=ticket.id)
+                     .order_by(GateScan.scanned_at.desc()).limit(30)]
+    data["wristbands"] = [b.to_dict() for b in Wristband.query.filter_by(ticket_id=ticket.id)
+                          .order_by(Wristband.id.desc())]
+    return jsonify(data)
+
+
+@gate_bp.route("/api/tickets/<int:ticket_id>/wristband/print", methods=["POST"])
+@role_required(*fm.GATE)
+@firm_required
+def print_wristband(ticket_id):
+    """Records a wristband print (simulated printer). Body: template,
+    reason (needed for a reprint unless manager), replace (new band code)."""
+    ticket = _ticket_or_404(ticket_id)
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    if ticket.status == "void":
+        return jsonify({"error": "This ticket is void"}), 409
+    data = request.get_json(silent=True) or {}
+    try:
+        band = ticketing.record_print(ticket, g.current_admin, data.get("template") or "standard",
+                                      reason=data.get("reason"), replace=bool(data.get("replace")))
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify({**band.to_dict(), "simulated": True})
+
+
+# ── Gate ─────────────────────────────────────────────────────────────────
+
+@gate_bp.route("/api/gate/scan", methods=["POST"])
+@role_required(*fm.GATE)
+@firm_required
+def scan():
+    data = request.get_json(silent=True) or {}
+    return jsonify(gate.scan(g.firm_id, data.get("code"), data.get("direction") or "auto"))
+
+
+@gate_bp.route("/api/gate/stats", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def gate_stats():
+    start, end = fm.ist_day_bounds()
+    settings = fm.get_settings(g.firm_id)
+    scans = (GateScan.query.filter(GateScan.firm_id == g.firm_id, GateScan.scanned_at >= start)
+             .order_by(GateScan.scanned_at.desc()).limit(15).all())
+    names = {t.id: t for t in GateTicket.query.filter(GateTicket.id.in_([s.ticket_id for s in scans if s.ticket_id] or [0]))}
+    recent = []
+    for s in scans:
+        d = s.to_dict()
+        t = names.get(s.ticket_id)
+        d["childName"] = t.child_name if t else ""
+        d["ticketNumber"] = t.ticket_number if t else ""
+        recent.append(d)
+    entries_today = GateScan.query.filter(GateScan.firm_id == g.firm_id, GateScan.scanned_at >= start,
+                                          GateScan.scanned_at < end, GateScan.result.in_(("valid", "reentry"))).count()
+    refused = GateScan.query.filter(GateScan.firm_id == g.firm_id, GateScan.scanned_at >= start,
+                                    GateScan.scanned_at < end,
+                                    GateScan.result.notin_(("valid", "reentry", "exit"))).count()
+    db.session.commit()
+    return jsonify({"insideNow": gate.inside_count(g.firm_id), "capacity": settings.play_capacity,
+                    "entriesToday": entries_today, "refusedToday": refused, "recent": recent})
+
+
+@gate_bp.route("/api/gate/entries", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def list_entries():
+    day = None
+    if request.args.get("date"):
+        from datetime import date as _date
+        try:
+            day = _date.fromisoformat(request.args["date"])
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    return jsonify(gate.entries(g.firm_id, day=day, status=request.args.get("status"), q=request.args.get("q")))
+
+
+@gate_bp.route("/api/tickets/<int:ticket_id>/override", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def override(ticket_id):
+    """Manual check-in/out by a manager, with a reason (audited)."""
+    ticket = _ticket_or_404(ticket_id)
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    reason = (data.get("reason") or "").strip()[:200]
+    if action not in ("in", "out"):
+        return jsonify({"error": "action must be in or out"}), 400
+    if not reason:
+        return jsonify({"error": "Give a reason for the manual override"}), 400
+    fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
+    result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
+    return jsonify(result)
+
+
+@gate_bp.route("/api/tickets/<int:ticket_id>/void", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def void(ticket_id):
+    ticket = _ticket_or_404(ticket_id)
+    if ticket is None:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json(silent=True) or {}
+    method = data.get("refundMethod") or "cash"
+    if method not in ("cash", "upi", "card"):
+        return jsonify({"error": "Refund method must be cash, UPI or card"}), 400
+    try:
+        refund = data.get("refundAmount") or 0
+        if isinstance(refund, bool) or not isinstance(refund, (int, float)):
+            raise fm.FmError("Refund must be a number")
+        gate.void_ticket(ticket, data.get("reason"), refund, method)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(ticket.to_dict())
+
+
+# ── Waivers (staff) ──────────────────────────────────────────────────────
+
+@gate_bp.route("/api/waivers/status", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def waiver_status():
+    phone = (request.args.get("phone") or "").strip()
+    customer = Customer.query.filter_by(phone=phone).first() if phone else None
+    result = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
+    db.session.commit()
+    return jsonify(result)
+
+
+@gate_bp.route("/api/waivers/versions", methods=["GET"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def waiver_versions():
+    rows = waivers.versions(g.firm_id)
+    counts = dict(db.session.query(WaiverSignature.version_id, db.func.count(WaiverSignature.id))
+                  .filter(WaiverSignature.firm_id == g.firm_id).group_by(WaiverSignature.version_id).all())
+    return jsonify([{**r.to_dict(), "signatures": counts.get(r.id, 0)} for r in rows])
+
+
+@gate_bp.route("/api/waivers/versions", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def create_waiver_version():
+    data = request.get_json(silent=True) or {}
+    try:
+        row = waivers.create_version(g.firm_id, data.get("title"), data.get("body"), fm.actor_name())
+        fm.audit("waiver.publish", "waiver_version", row.id, version=row.version)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/waivers/versions/<int:version_id>/activate", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def activate_waiver_version(version_id):
+    try:
+        row = waivers.activate_version(g.firm_id, version_id)
+        fm.audit("waiver.activate", "waiver_version", row.id, version=row.version)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict())
+
+
+@gate_bp.route("/api/waivers/signatures", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def waiver_signatures():
+    """Signed waivers without the sensitive fields."""
+    rows = waivers.search(g.firm_id, request.args.get("q"))
+    return jsonify([r.to_dict() for r in rows])
+
+
+@gate_bp.route("/api/waivers/signatures/<int:sig_id>", methods=["GET"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def waiver_signature(sig_id):
+    """Full record incl. signature, emergency and medical notes — managers
+    only, and every view is audited."""
+    row = WaiverSignature.query.filter_by(id=sig_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "Not found"}), 404
+    fm.audit("waiver.view", "waiver_signature", row.id, phone=row.phone)
+    db.session.commit()
+    return jsonify(row.to_dict(include_sensitive=True))

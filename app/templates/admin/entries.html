@@ -1,0 +1,196 @@
+{% extends "admin/base.html" %}
+{% block title %}Play Sessions | Funkey Monkey{% endblock %}
+{% block description %}Every ticket's entry, exit and remaining play time.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Play Sessions <div class="fm-page-sub">Tickets, entries and exits — live</div></div>
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
+      <a href="/admin/gate" class="adm-btn adm-btn-primary"><i class="bi bi-qr-code-scan"></i> Gate scanner</a>
+    </div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-kpis">
+      <div class="fm-kpi fm-kpi-green"><div class="fm-kpi-label"><i class="bi bi-door-open"></i> Inside now</div><div class="fm-kpi-value" id="kInside">0</div></div>
+      <div class="fm-kpi fm-kpi-accent"><div class="fm-kpi-label"><i class="bi bi-ticket"></i> Tickets</div><div class="fm-kpi-value" id="kTotal">0</div></div>
+      <div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label"><i class="bi bi-hourglass"></i> Not entered</div><div class="fm-kpi-value" id="kWaiting">0</div></div>
+      <div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label"><i class="bi bi-alarm"></i> Overstaying</div><div class="fm-kpi-value" id="kOver">0</div></div>
+      <div class="fm-kpi"><div class="fm-kpi-label"><i class="bi bi-box-arrow-right"></i> Exited</div><div class="fm-kpi-value" id="kExited">0</div></div>
+    </div>
+
+    <div class="fm-toolbar">
+      <div><label class="adm-form-label" for="fDate">Date</label><input type="date" class="adm-form-control" id="fDate"></div>
+      <div><label class="adm-form-label" for="fStatus">Status</label>
+        <select class="adm-form-select adm-form-control" id="fStatus">
+          <option value="all">All</option><option value="inside">Inside now</option><option value="not_entered">Not entered</option>
+          <option value="active">Active</option><option value="expired">Expired</option><option value="exited">Exited</option><option value="void">Void</option>
+        </select></div>
+      <div class="fm-grow"><label class="adm-form-label" for="fSearch">Search</label><input type="search" class="adm-form-control" id="fSearch" placeholder="Child, parent, mobile or ticket no."></div>
+    </div>
+
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead><tr><th>Child</th><th>Parent</th><th>Ticket</th><th>Pass</th><th>Entry</th><th>Expected exit</th><th>Time left</th><th>Status</th><th class="adm-col-action">Actions</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="9" class="adm-table-empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="actModal" style="display:none;">
+  <div class="fm-modal" role="dialog" aria-modal="true" aria-labelledby="actTitle">
+    <div class="fm-modal-head"><span id="actTitle">Ticket</span><button type="button" class="fm-modal-close" data-close aria-label="Close">×</button></div>
+    <div class="fm-modal-body" id="actBody"></div>
+    <div class="fm-modal-foot" id="actFoot"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+let rows = [];
+let loadedAt = Date.now();
+function isManager() { return ['super_admin', 'manager'].includes(getAdminRole()); }
+
+$('fDate').value = fmTodayIso();
+['fDate', 'fStatus'].forEach((id) => $(id).addEventListener('change', load));
+$('fSearch').addEventListener('input', render);
+
+async function load() {
+  const data = await apiGet(`/api/gate/entries?date=${$('fDate').value}`);
+  if (!data) return;
+  rows = data; loadedAt = Date.now();
+  render();
+}
+
+function displayStatus(r) {
+  if (r.status === 'expired' && r.inside) return '<span class="fm-tag fm-tag-red">Overstay · inside</span>';
+  if (r.status === 'active') return '<span class="fm-tag fm-tag-green">Active</span>';
+  return fmTag(r.status);
+}
+function leftSeconds(r) {
+  if (r.secondsLeft == null) return null;
+  return Math.max(0, r.secondsLeft - Math.floor((Date.now() - loadedAt) / 1000));
+}
+function leftCell(r) {
+  if (!r.inside && r.status !== 'active') return '<span class="adm-text-secondary">—</span>';
+  const s = leftSeconds(r);
+  if (s == null) return '—';
+  if (s <= 0) return '<span class="en-time is-over">Time up</span>';
+  const m = Math.floor(s / 60), sec = s % 60;
+  return `<span class="en-time ${s < 600 ? 'is-low' : ''}">${m}:${String(sec).padStart(2, '0')}</span>`;
+}
+function filtered() {
+  const status = $('fStatus').value, q = $('fSearch').value.trim().toLowerCase();
+  return rows.filter((r) => {
+    if (status === 'inside' && !r.inside) return false;
+    if (status !== 'all' && status !== 'inside' && r.status !== status) return false;
+    if (q && ![r.childName, r.parentName, r.phone, r.ticketNumber, r.bandCode].join(' ').toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function render() {
+  $('kInside').textContent = rows.filter((r) => r.inside).length;
+  $('kTotal').textContent = rows.filter((r) => r.status !== 'void').length;
+  $('kWaiting').textContent = rows.filter((r) => r.status === 'not_entered').length;
+  $('kOver').textContent = rows.filter((r) => r.inside && r.status === 'expired').length;
+  $('kExited').textContent = rows.filter((r) => r.status === 'exited').length;
+  const list = filtered();
+  $('rows').innerHTML = list.length ? list.map((r) => `<tr>
+      <td class="adm-fw-600">${escapeHtml(r.childName)}${r.reentryCount ? ` <span class="fm-tag fm-tag-blue">re-entry ×${r.reentryCount}</span>` : ''}</td>
+      <td>${escapeHtml(formatParentName(r.parentName, r.phone, ''))}<div class="adm-text-secondary" style="font-size:.82rem">${escapeHtml(r.phone)}</div></td>
+      <td class="adm-nowrap" style="font-family:ui-monospace,Consolas,monospace;font-size:.82rem">${escapeHtml(r.ticketNumber)}<div class="adm-text-secondary">${escapeHtml(r.bandCode || '')}</div></td>
+      <td>${escapeHtml(r.ticketTypeName)}</td>
+      <td class="adm-nowrap">${r.enteredAt ? fmTime(r.enteredAt) : '—'}</td>
+      <td class="adm-nowrap">${r.playEndsAt ? fmTime(r.playEndsAt) : `<span class="adm-text-secondary">valid till ${fmTime(r.validUntil)}</span>`}</td>
+      <td>${leftCell(r)}</td>
+      <td>${displayStatus(r)}</td>
+      <td class="adm-nowrap"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${r.id}">Manage</button></td>
+    </tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No tickets match.</td></tr>';
+}
+setInterval(() => { if (rows.some((r) => r.inside)) render(); }, 1000);
+
+$('rows').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-open]');
+  if (btn) openTicket(Number(btn.dataset.open));
+});
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal('actModal')));
+
+async function openTicket(id) {
+  let t;
+  try { t = await fmGet(`/api/tickets/${id}`); } catch (err) { showToast(err.message); return; }
+  $('actTitle').textContent = `${t.childName} · ${t.ticketNumber}`;
+  const band = t.wristbands && t.wristbands[0];
+  $('actBody').innerHTML = `
+    <div style="display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:start">
+      <img src="${t.qrUrl}" alt="Ticket QR" style="width:120px;height:120px">
+      <dl class="fm-dl">
+        <dt>Pass</dt><dd>${escapeHtml(t.ticketTypeName)} · ${fmMinutes(t.minutes)}</dd>
+        <dt>Status</dt><dd>${fmTag(t.status)}${t.inside ? ' <span class="fm-tag fm-tag-green">inside</span>' : ''}</dd>
+        <dt>Parent</dt><dd>${escapeHtml(formatParentName(t.parentName, t.phone, ''))} ${escapeHtml(t.phone)}</dd>
+        <dt>Issued</dt><dd>${fmDateTime(t.createdAt)} by ${escapeHtml(t.createdByName || '')}</dd>
+        <dt>Entered</dt><dd>${t.enteredAt ? fmDateTime(t.enteredAt) : '—'}</dd>
+        <dt>Play ends</dt><dd>${t.playEndsAt ? fmTime(t.playEndsAt) : '—'}</dd>
+        <dt>Exited</dt><dd>${t.exitedAt ? fmDateTime(t.exitedAt) : '—'}</dd>
+        <dt>Wristband</dt><dd>${band ? `${escapeHtml(band.bandCode)} · printed ${band.printCount}×` : '—'}</dd>
+        ${t.voidReason ? `<dt>Void reason</dt><dd>${escapeHtml(t.voidReason)}</dd>` : ''}
+      </dl>
+    </div>
+    <h3 style="font-size:1rem;font-weight:800;margin:16px 0 6px">Scan history</h3>
+    <ul class="gt-recent" style="max-height:180px">${(t.scans || []).map((s) => `<li><span class="gt-dot ${['valid', 'reentry'].includes(s.result) ? 'ok' : s.result === 'exit' ? 'out' : 'bad'}"></span>
+      <span>${escapeHtml(s.result.replace('_', ' '))} · ${escapeHtml(s.message)}${s.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''} <span class="adm-text-secondary">${escapeHtml(s.operatorName || '')}</span></span>
+      <span class="adm-text-secondary adm-nowrap">${fmTime(s.scannedAt)}</span></li>`).join('') || '<li class="adm-text-secondary">No scans yet.</li>'}</ul>
+    <div id="actForm" class="adm-mt"></div>
+    <div class="fm-error" id="actError" role="alert"></div>`;
+  const foot = [`<a class="adm-btn adm-btn-secondary" href="/admin/print/wristbands?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-upc-scan"></i> Wristband</a>`,
+    `<a class="adm-btn adm-btn-secondary" href="/admin/print/tickets?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Ticket</a>`];
+  if (isManager() && t.status !== 'void') {
+    if (!t.inside) foot.push(`<button type="button" class="adm-btn adm-btn-secondary" data-act="in"><i class="bi bi-box-arrow-in-right"></i> Manual check-in</button>`);
+    else foot.push(`<button type="button" class="adm-btn adm-btn-secondary" data-act="out"><i class="bi bi-box-arrow-right"></i> Manual check-out</button>`);
+    if (!t.inside) foot.push(`<button type="button" class="adm-btn adm-btn-danger" data-act="void"><i class="bi bi-slash-circle"></i> Void ticket</button>`);
+  }
+  $('actFoot').innerHTML = foot.join('');
+  $('actFoot').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => actionForm(t, b.dataset.act)));
+  fmOpenModal('actModal');
+}
+
+function actionForm(t, act) {
+  const isVoid = act === 'void';
+  $('actForm').innerHTML = `<div class="fm-panel" style="background:#fafbfc">
+    <div class="adm-form-label">${isVoid ? 'Void this ticket' : act === 'in' ? 'Manual check-in — the same entry rules apply (waiver, validity, re-entry)' : 'Manual check-out'}</div>
+    <label class="adm-form-label" for="actReason">Reason (recorded in the audit log)</label>
+    <input type="text" class="adm-form-control" id="actReason" maxlength="200" placeholder="${isVoid ? 'e.g. Family left before entering' : 'e.g. Scanner down, verified by ID'}">
+    ${isVoid ? `<div class="adm-form-pair adm-mt"><div><label class="adm-form-label" for="actRefund">Refund (₹, up to ${fmMoney(t.price)})</label><input type="number" class="adm-form-control" id="actRefund" min="0" max="${t.price}" value="${t.price}"></div>
+      <div><label class="adm-form-label" for="actRefundMethod">Refund via</label><select class="adm-form-control" id="actRefundMethod"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div></div>` : ''}
+    <button type="button" class="adm-btn ${isVoid ? 'adm-btn-danger' : 'adm-btn-primary'} adm-mt" id="actGo">${isVoid ? 'Void ticket' : 'Confirm'}</button></div>`;
+  $('actReason').focus();
+  $('actGo').addEventListener('click', async () => {
+    $('actError').textContent = '';
+    try {
+      if (isVoid) {
+        await fmSend(`/api/tickets/${t.id}/void`, 'POST', { reason: $('actReason').value, refundAmount: Number($('actRefund').value || 0), refundMethod: $('actRefundMethod').value });
+        showToast('Ticket voided');
+      } else {
+        const r = await fmSend(`/api/tickets/${t.id}/override`, 'POST', { action: act, reason: $('actReason').value });
+        showToast(`${r.result.replace('_', ' ').toUpperCase()}: ${r.message}`);
+      }
+      fmCloseModal('actModal');
+      load();
+    } catch (err) { $('actError').textContent = err.message; }
+  });
+}
+
+$('btnCsv').addEventListener('click', () => {
+  downloadCsv(`play-sessions-${$('fDate').value}.csv`,
+    ['Child', 'Parent', 'Mobile', 'Ticket', 'Band', 'Pass', 'Entry', 'Expected exit', 'Exit', 'Re-entries', 'Status'],
+    filtered().map((r) => [r.childName, r.parentName, formatPhoneCsv(r.phone), r.ticketNumber, r.bandCode || '', r.ticketTypeName,
+      formatTimeCsv(r.enteredAt), formatTimeCsv(r.playEndsAt), formatTimeCsv(r.exitedAt), r.reentryCount, r.inside && r.status === 'expired' ? 'overstay' : r.status]));
+});
+
+document.addEventListener('admin-session-ready', () => { startPolling(load, 15000); }, { once: true });
+</script>
+{% endblock %}

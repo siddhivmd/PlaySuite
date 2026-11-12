@@ -1,0 +1,38 @@
+{% extends "admin/base.html" %}
+{% block title %}Audit Log | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar"><div class="adm-topbar-title">Audit log <span class="fm-page-sub">· overrides, reprints, refunds, discounts, price and settings changes</span></div></header>
+  <div class="adm-content">
+    <div class="fm-toolbar">
+      <div class="fm-grow"><label class="adm-form-label" for="auQ">Filter</label><input class="adm-form-control" id="auQ" type="search" placeholder="Action, person or detail"></div>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple">
+        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead>
+        <tbody id="auBody"><tr><td colspan="4" class="adm-table-empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let all = [];
+function detailText(d) {
+  return Object.entries(d || {}).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ');
+}
+function render() {
+  const q = document.getElementById('auQ').value.trim().toLowerCase();
+  const rows = all.filter((r) => !q || (r.action + r.actorName + detailText(r.details)).toLowerCase().includes(q));
+  document.getElementById('auBody').innerHTML = rows.length ? rows.map((r) => `<tr>
+    <td class="adm-nowrap">${fmDateTime(r.createdAt)}</td><td>${escapeHtml(r.actorName)}</td>
+    <td><span class="fm-tag fm-tag-blue">${escapeHtml(r.action)}</span>${r.entityType ? `<div class="fm-page-sub">${escapeHtml(r.entityType)}${r.entityId ? ' #' + r.entityId : ''}</div>` : ''}</td>
+    <td class="fm-page-sub" style="max-width:520px">${escapeHtml(detailText(r.details))}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="adm-table-empty">Nothing recorded yet.</td></tr>';
+}
+document.getElementById('auQ').addEventListener('input', render);
+document.addEventListener('admin-session-ready', async () => { try { all = await fmGet('/api/fm/audit'); render(); } catch (e) { showToast(e.message); } });
+</script>
+{% endblock %}

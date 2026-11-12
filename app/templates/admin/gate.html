@@ -1,0 +1,224 @@
+{% extends "admin/base.html" %}
+{% block title %}Gate Scanner | Funkey Monkey{% endblock %}
+{% block description %}Scan QR tickets and wristbands at the entry gate.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Gate Scanner <div class="fm-page-sub">Scan a QR ticket or wristband — the server checks every scan</div></div>
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnFocusMode" title="Hide the menu for a dedicated gate screen"><i class="bi bi-arrows-fullscreen"></i> Gate mode</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="gt-wrap">
+      <div class="fm-grid">
+        <div class="fm-panel">
+          <form class="gt-input-row" id="scanForm" autocomplete="off">
+            <label class="fm-visually-hidden" for="scanInput">Scanned code</label>
+            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan now — or type a ticket / band code" autocomplete="off" spellcheck="false" autocapitalize="characters">
+            <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg"><i class="bi bi-arrow-return-left"></i> Check</button>
+          </form>
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px">
+            <div><span class="adm-form-label" style="margin-right:6px">Direction</span><span id="dirChoice"></span></div>
+            <button type="button" class="adm-btn adm-btn-secondary" id="btnCamera"><i class="bi bi-camera-video"></i> <span id="cameraLabel">Use camera</span></button>
+            <label class="adm-text-secondary" style="display:flex;gap:6px;align-items:center;font-size:.9rem"><input type="checkbox" id="soundOn" checked> Sound</label>
+          </div>
+          <div class="gt-camera adm-mt" id="cameraBox" hidden>
+            <video id="cameraVideo" playsinline muted></video>
+            <div class="gt-camera-frame" aria-hidden="true"></div>
+          </div>
+          <div class="adm-text-secondary" id="cameraNote" style="font-size:.85rem;margin-top:6px"></div>
+        </div>
+
+        <div class="gt-result" id="resultBox" aria-live="assertive" role="status">
+          <div class="gt-result-icon"><i class="bi bi-qr-code-scan"></i></div>
+          <div class="gt-result-word">READY</div>
+          <div class="gt-result-msg">Point the scanner at a ticket or wristband.</div>
+        </div>
+      </div>
+
+      <div class="fm-grid">
+        <div class="fm-panel">
+          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-people-fill"></i> Inside now</h2><span class="adm-text-secondary" id="capNote"></span></div>
+          <div class="gt-capacity-num"><span id="insideNow">0</span> <span class="adm-text-secondary" style="font-size:1.1rem">/ <span id="capacity">—</span></span></div>
+          <div class="fm-meter adm-mt" id="capMeter"><span style="width:0%"></span></div>
+          <div class="fm-kpis adm-mt" style="grid-template-columns:1fr 1fr;margin:12px 0 0">
+            <div class="fm-kpi fm-kpi-green"><div class="fm-kpi-label">Entries today</div><div class="fm-kpi-value" id="entriesToday">0</div></div>
+            <div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Refused today</div><div class="fm-kpi-value" id="refusedToday">0</div></div>
+          </div>
+        </div>
+        <div class="fm-panel">
+          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-list-check"></i> Recent scans</h2><a href="/admin/entries" class="adm-btn adm-btn-secondary adm-btn-sm">Play sessions</a></div>
+          <ul class="gt-recent" id="recentList"><li class="adm-text-secondary">No scans yet today.</li></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+let direction = 'auto';
+let busy = false;
+let lastCode = '', lastAt = 0;
+
+const RESULT_UI = {
+  valid: ['bi-check-circle-fill', 'VALID'],
+  reentry: ['bi-arrow-repeat', 'RE-ENTRY'],
+  exit: ['bi-box-arrow-right', 'EXIT'],
+  invalid: ['bi-x-octagon-fill', 'INVALID'],
+  expired: ['bi-hourglass-bottom', 'EXPIRED'],
+  already_used: ['bi-exclamation-octagon-fill', 'ALREADY USED'],
+  no_waiver: ['bi-file-earmark-x-fill', 'NO WAIVER'],
+  void: ['bi-slash-circle-fill', 'VOID'],
+  not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
+};
+
+renderChoiceButtons($('dirChoice'), [
+  { value: 'auto', label: 'Auto' }, { value: 'in', label: '<i class="bi bi-box-arrow-in-right"></i> Entry' }, { value: 'out', label: '<i class="bi bi-box-arrow-right"></i> Exit' },
+], direction, (v) => { direction = v; focusInput(); });
+
+function focusInput() { if (document.activeElement !== $('scanInput') && !document.querySelector('.adm-overlay-modal[style*="flex"]')) $('scanInput').focus(); }
+// Keep the input focused so a USB scanner (a keyboard that types the code and
+// presses Enter) always lands in it, whatever was clicked last.
+document.addEventListener('click', (e) => { if (!e.target.closest('input, button, select, a, label')) focusInput(); });
+setInterval(() => { if (document.visibilityState === 'visible' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((document.activeElement || {}).tagName)) focusInput(); }, 1500);
+
+$('scanForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = $('scanInput').value.trim();
+  $('scanInput').value = '';
+  if (code) submitScan(code);
+});
+
+async function submitScan(code) {
+  // A camera sees the same QR many times a second: one scan per code per 2.5s.
+  const now = Date.now();
+  if (busy || (code === lastCode && now - lastAt < 2500)) return;
+  lastCode = code; lastAt = now; busy = true;
+  try {
+    const res = await apiSend('/api/gate/scan', 'POST', { code, direction });
+    if (!res.ok) throw new Error((res.data && res.data.error) || 'Scan failed');
+    showResult(res.data);
+    loadStats();
+  } catch (err) {
+    showResult({ result: 'invalid', message: err.message });
+  } finally {
+    busy = false;
+    focusInput();
+  }
+}
+
+function showResult(r) {
+  const [icon, word] = RESULT_UI[r.result] || RESULT_UI.invalid;
+  const t = r.ticket;
+  let meta = '';
+  if (t) {
+    const left = t.secondsLeft != null && (r.result === 'valid' || r.result === 'reentry') ? `<span><i class="bi bi-stopwatch"></i> ${fmMinutes(Math.ceil(t.secondsLeft / 60))} left</span>` : '';
+    meta = `<div class="gt-result-who">${escapeHtml(t.childName)}</div>
+      <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
+  }
+  const tab = r.tab && r.tab.amount > 0 ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  const box = $('resultBox');
+  box.className = `gt-result is-${r.result}`;
+  box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
+    <div class="gt-result-word">${word}</div>${meta}
+    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}`;
+  void box.offsetWidth; box.classList.add('is-pulse');
+  feedback(r.accepted);
+  if (r.insideNow != null) $('insideNow').textContent = r.insideNow;
+}
+
+let audioCtx = null;
+function feedback(ok) {
+  if (navigator.vibrate) navigator.vibrate(ok ? 60 : [120, 60, 120]);
+  if (!$('soundOn').checked) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const tones = ok ? [[880, 0, .09], [1320, .1, .12]] : [[220, 0, .18], [180, .2, .22]];
+    tones.forEach(([f, start, dur]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = f; o.type = ok ? 'sine' : 'square';
+      g.gain.setValueAtTime(.15, audioCtx.currentTime + start);
+      g.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + start + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(audioCtx.currentTime + start); o.stop(audioCtx.currentTime + start + dur + .02);
+    });
+  } catch (_) { /* sound is a nicety */ }
+}
+
+// ── Camera scanning (BarcodeDetector: Chrome / Edge / Android) ──────────
+let stream = null, detector = null, scanTimer = null;
+$('btnCamera').addEventListener('click', async () => {
+  if (stream) return stopCamera();
+  if (!('BarcodeDetector' in window)) {
+    $('cameraNote').textContent = 'Camera scanning needs Chrome or Edge (BarcodeDetector). A USB scanner or typed code always works.';
+    return;
+  }
+  try {
+    detector = new BarcodeDetector({ formats: ['qr_code', 'code_128'] });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (err) {
+    $('cameraNote').textContent = 'Could not open the camera: ' + (err.message || 'permission denied') + '. Use the scanner or type the code.';
+    stream = null; return;
+  }
+  const video = $('cameraVideo');
+  video.srcObject = stream; await video.play();
+  $('cameraBox').hidden = false; $('cameraLabel').textContent = 'Stop camera';
+  $('cameraNote').textContent = 'Hold the QR code inside the frame.';
+  scanTimer = setInterval(async () => {
+    if (busy || video.readyState < 2) return;
+    try {
+      const codes = await detector.detect(video);
+      if (codes.length) submitScan(codes[0].rawValue);
+    } catch (_) { /* frame not ready */ }
+  }, 250);
+});
+function stopCamera() {
+  clearInterval(scanTimer);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $('cameraBox').hidden = true; $('cameraLabel').textContent = 'Use camera'; $('cameraNote').textContent = '';
+}
+
+$('btnFocusMode').addEventListener('click', () => {
+  document.body.classList.toggle('gt-focus');
+  if (document.body.classList.contains('gt-focus') && !$('exitFocus')) {
+    const b = document.createElement('button');
+    b.id = 'exitFocus'; b.className = 'adm-btn adm-btn-secondary adm-btn-sm';
+    b.style.cssText = 'position:fixed;top:10px;right:10px;z-index:50';
+    b.innerHTML = '<i class="bi bi-fullscreen-exit"></i> Exit gate mode';
+    b.onclick = () => { document.body.classList.remove('gt-focus'); b.remove(); };
+    document.body.appendChild(b);
+  }
+  focusInput();
+});
+
+const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn' };
+async function loadStats() {
+  const s = await apiGet('/api/gate/stats');
+  if (!s) return;
+  $('insideNow').textContent = s.insideNow;
+  $('capacity').textContent = s.capacity;
+  $('entriesToday').textContent = s.entriesToday;
+  $('refusedToday').textContent = s.refusedToday;
+  const pct = s.capacity ? Math.min(100, Math.round(s.insideNow / s.capacity * 100)) : 0;
+  $('capMeter').className = 'fm-meter adm-mt' + (pct >= 100 ? ' is-full' : pct >= 85 ? ' is-warn' : '');
+  $('capMeter').firstElementChild.style.width = pct + '%';
+  $('capNote').textContent = `${pct}% of capacity`;
+  $('recentList').innerHTML = s.recent.length ? s.recent.map((r) => `<li>
+      <span class="gt-dot ${DOT[r.result] || 'bad'}"></span>
+      <span><strong>${escapeHtml(r.childName || r.rawCode || 'Unknown code')}</strong> · ${escapeHtml((RESULT_UI[r.result] || [, r.result])[1])}${r.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''}
+        <div class="adm-text-secondary" style="font-size:.8rem">${escapeHtml(r.message)}</div></span>
+      <span class="adm-text-secondary adm-nowrap">${fmTime(r.scannedAt)}</span></li>`).join('')
+    : '<li class="adm-text-secondary">No scans yet today.</li>';
+}
+
+document.addEventListener('admin-session-ready', () => { startPolling(loadStats, 10000); focusInput(); }, { once: true });
+window.addEventListener('pagehide', stopCamera);
+</script>
+{% endblock %}

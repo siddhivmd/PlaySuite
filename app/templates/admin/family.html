@@ -1,0 +1,146 @@
+{% extends "admin/base.html" %}
+{% block title %}Family | Funkey Monkey{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'accountant', 'party_manager'];</script>{% endblock %}
+{% block head_extra %}
+<style>
+  .fam-head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .fam-avatar { width: 56px; height: 56px; border-radius: 16px; background: var(--adm-accent-soft); color: var(--adm-accent); display: grid; place-items: center; font-size: 1.4rem; font-weight: 800; }
+  .fam-name { font-size: 1.35rem; font-weight: 800; margin: 0; }
+  .fam-kids { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .fam-bill li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--adm-border); }
+  .fam-bill { list-style: none; margin: 0; padding: 0; }
+  .fam-bill .fam-total { border-top: 2px solid var(--adm-text-primary); border-bottom: 0; font-weight: 800; font-size: 1.1rem; padding-top: 10px; }
+</style>
+{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title"><a href="/admin/families" class="adm-btn adm-btn-secondary adm-btn-sm" style="margin-right:8px"><i class="bi bi-arrow-left"></i></a> Family profile</div>
+    <div class="adm-topbar-actions">
+      <a class="adm-btn adm-btn-secondary" id="famPosLink" href="/admin/pos"><i class="bi bi-shop"></i> Open POS</a>
+      <a class="adm-btn adm-btn-primary" id="famTicketLink" href="/admin/ticket-counter"><i class="bi bi-ticket-perforated"></i> Sell tickets</a>
+    </div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-panel" style="margin-bottom:16px">
+      <div class="fam-head">
+        <div class="fam-avatar" id="famAvatar">?</div>
+        <div style="flex:1;min-width:220px">
+          <h1 class="fam-name" id="famName">Loading…</h1>
+          <div class="fm-page-sub" id="famContact"></div>
+          <div class="fam-kids" id="famKids"></div>
+        </div>
+        <div id="famWaiver"></div>
+      </div>
+    </div>
+
+    <div class="fm-kpis">
+      <div class="fm-kpi fm-kpi-accent"><div class="fm-kpi-label">Lifetime spend</div><div class="fm-kpi-value" id="fLifetime">—</div><div class="fm-kpi-note" id="fLifetimeNote"></div></div>
+      <div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label">Open café tab</div><div class="fm-kpi-value" id="fTab">—</div><div class="fm-kpi-note">Settle at the POS</div></div>
+      <div class="fm-kpi fm-kpi-violet"><div class="fm-kpi-label">Party balance due</div><div class="fm-kpi-value" id="fParty">—</div><div class="fm-kpi-note" id="fPartyNote"></div></div>
+      <div class="fm-kpi fm-kpi-green"><div class="fm-kpi-label">Visits</div><div class="fm-kpi-value" id="fVisits">—</div><div class="fm-kpi-note">Tickets &amp; check-ins</div></div>
+    </div>
+
+    <div class="fm-split" style="margin-bottom:16px">
+      <section class="fm-panel">
+        <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-journal-text"></i> Family ledger</h2>
+          <button class="adm-btn adm-btn-secondary adm-btn-sm" id="famCsv" type="button"><i class="bi bi-download"></i> CSV</button></div>
+        <ul class="fm-timeline" id="famLedger"></ul>
+      </section>
+      <section class="fm-panel">
+        <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-receipt-cutoff"></i> Today's combined bill</h2></div>
+        <ul class="fam-bill" id="famToday"></ul>
+        <p class="fm-page-sub" style="margin-top:10px">Play, café, retail and party items for this family today. Items on the tab are owed until settled at the POS.</p>
+      </section>
+    </div>
+
+    <div class="fm-tabs" role="tablist" id="famTabs">
+      <button class="active" data-tab="tickets" type="button">Tickets &amp; visits</button>
+      <button data-tab="parties" type="button">Parties</button>
+      <button data-tab="orders" type="button">Café &amp; retail</button>
+      <button data-tab="waivers" type="button">Waivers</button>
+    </div>
+    <div class="adm-table-wrap" id="famTabBody"></div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const CUSTOMER_ID = {{ customer_id|tojson }};
+const ICONS = { play: ['bi-ticket-perforated', ''], party: ['bi-balloon-heart', 'is-party'], cafe: ['bi-cup-hot', 'is-pos'], retail: ['bi-bag', 'is-pos'], package: ['bi-hourglass-split', ''], event: ['bi-calendar-event', 'is-party'] };
+let data = null;
+let tab = 'tickets';
+
+function renderTab() {
+  const el = document.getElementById('famTabBody');
+  if (!data) return;
+  if (tab === 'tickets') {
+    const rows = data.tickets.map((t) => `<tr><td class="adm-fw-600">${escapeHtml(t.ticketNumber)}</td><td>${escapeHtml(t.childName)}</td><td>${escapeHtml(t.ticketTypeName)}</td><td>${fmDateTime(t.createdAt)}</td><td>${fmTag(t.status)}</td><td class="fm-num">${fmMoney(t.price)}</td></tr>`);
+    const visits = data.visits.filter((v) => !v.ticketed).map((v) => `<tr><td class="adm-fw-600">${escapeHtml(v.billNumber)}</td><td>${escapeHtml(v.childName)}</td><td>Quick check-in · ${v.minutes} min</td><td>${fmDateTime(v.checkInTime)}</td><td>${escapeHtml(checkinStatusLabel ? checkinStatusLabel(v.status) : v.status)}</td><td class="fm-num">${fmMoney(v.amount)}</td></tr>`);
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Number</th><th>Kid</th><th>Pass</th><th>Issued</th><th>Status</th><th class="fm-num">Amount</th></tr></thead><tbody>${rows.concat(visits).join('') || '<tr><td colspan="6" class="adm-table-empty">No visits yet.</td></tr>'}</tbody></table>`;
+  } else if (tab === 'parties') {
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Booking</th><th>Date</th><th>Party</th><th>Status</th><th class="fm-num">Total</th><th class="fm-num">Paid</th><th class="fm-num">Balance</th></tr></thead><tbody>${data.parties.map((b) => `<tr><td class="adm-fw-600">${escapeHtml(b.bookingNumber)}</td><td>${fmDate(b.partyDate)} ${escapeHtml(b.startTime)}</td><td>${escapeHtml(b.packageName)} · ${escapeHtml(b.roomName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</td><td>${fmTag(b.status)}</td><td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(b.amountPaid)}</td><td class="fm-num">${fmMoney(Math.max(0, b.balanceDue))}</td></tr>`).join('') || '<tr><td colspan="7" class="adm-table-empty">No party bookings.</td></tr>'}</tbody></table>`;
+  } else if (tab === 'orders') {
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Invoice</th><th>When</th><th>Items</th><th>Status</th><th class="fm-num">Total</th></tr></thead><tbody>${data.orders.map((o) => `<tr><td class="adm-fw-600">${escapeHtml(o.orderNumber)}</td><td>${fmDateTime(o.createdAt)}</td><td>${o.lines.map((l) => `${escapeHtml(l.name)} × ${l.quantity}`).join(', ')}</td><td>${fmTag(o.status)}</td><td class="fm-num">${fmMoney(o.total)}</td></tr>`).join('') || '<tr><td colspan="5" class="adm-table-empty">No café or retail orders.</td></tr>'}</tbody></table>`;
+  } else {
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Signed</th><th>Version</th><th>Signed by</th><th>Kids</th><th>Channel</th><th>Valid until</th></tr></thead><tbody>${data.waivers.map((w) => `<tr><td>${fmDateTime(w.signedAt)}</td><td>v${w.versionNumber}</td><td>${escapeHtml(w.parentName)}</td><td>${w.children.map(escapeHtml).join(', ')}</td><td>${w.channel === 'counter' ? 'At counter' : 'Own phone'}</td><td>${fmDate(w.expiresAt)}</td></tr>`).join('') || '<tr><td colspan="6" class="adm-table-empty">No waiver signed yet.</td></tr>'}</tbody></table>`;
+  }
+}
+
+document.getElementById('famTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  document.querySelectorAll('#famTabs button').forEach((x) => x.classList.toggle('active', x === b));
+  renderTab();
+});
+
+function render(d) {
+  data = d;
+  const c = d.customer;
+  const name = formatParentName(c.name, c.phone, 'Parent');
+  document.getElementById('famName').textContent = name;
+  document.getElementById('famAvatar').textContent = (name[0] || '?').toUpperCase();
+  document.getElementById('famContact').textContent = [c.phone, c.email].filter(Boolean).join(' · ');
+  document.getElementById('famKids').innerHTML = d.children.map((k) => `<span class="fm-tag fm-tag-blue"><i class="bi bi-emoji-smile"></i> ${escapeHtml(k.name)}${k.age != null ? ' · ' + k.age + ' yrs' : ''}</span>`).join('') || '<span class="fm-page-sub">No kids on file</span>';
+  document.getElementById('famWaiver').innerHTML = d.waiverValid
+    ? '<span class="fm-tag fm-tag-green"><i class="bi bi-shield-check"></i> Waiver on file</span>'
+    : '<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> No valid waiver</span>';
+  document.getElementById('famTicketLink').href = `/admin/ticket-counter?phone=${encodeURIComponent(c.phone)}`;
+  document.getElementById('famPosLink').href = `/admin/pos?phone=${encodeURIComponent(c.phone)}`;
+  document.getElementById('fLifetime').textContent = fmMoney(d.totals.net);
+  document.getElementById('fLifetimeNote').textContent = d.totals.refunds ? `${fmMoney(d.totals.refunds)} refunded` : `${d.totals.count} transactions`;
+  document.getElementById('fTab').textContent = fmMoney(d.openTab);
+  document.getElementById('fParty').textContent = fmMoney(d.partyBalanceDue);
+  document.getElementById('fPartyNote').textContent = `${d.parties.length} booking${d.parties.length === 1 ? '' : 's'}`;
+  document.getElementById('fVisits').textContent = d.tickets.length + d.visits.filter((v) => !v.ticketed).length;
+
+  document.getElementById('famLedger').innerHTML = d.ledger.length ? d.ledger.map((r) => {
+    const [icon, cls] = r.kind === 'refund' ? ['bi-arrow-counterclockwise', 'is-refund'] : (ICONS[r.module] || ['bi-receipt', '']);
+    return `<li><span class="fm-tl-icon ${cls}"><i class="bi ${icon}"></i></span>
+      <div><div class="fm-tl-title">${escapeHtml(r.description)}</div><div class="fm-tl-sub">${escapeHtml(r.reference || '')} · ${fmDateTime(r.at)} · ${escapeHtml(fmMethod(r.method))}</div></div>
+      <div class="fm-num adm-fw-600 ${r.amount < 0 ? 'fm-neg' : ''}">${fmMoney(r.amount)}</div></li>`;
+  }).join('') : '<li class="fm-empty" style="display:block"><i class="bi bi-journal"></i>No transactions yet.</li>';
+
+  const t = d.today;
+  document.getElementById('famToday').innerHTML = t.items.length
+    ? t.items.map((i) => `<li><span>${escapeHtml(i.label)} ${i.status === 'tab' ? '<span class="fm-tag fm-tag-yellow">tab</span>' : ''}<div class="fm-page-sub">${escapeHtml(i.reference)}</div></span><span class="fm-num">${fmMoney(i.amount)}</span></li>`).join('')
+      + `<li class="fam-total"><span>Total today</span><span class="fm-num">${fmMoney(t.total)}</span></li>`
+      + (t.owed ? `<li><span class="fm-tag fm-tag-yellow">Still owed on tab</span><span class="fm-num adm-fw-600">${fmMoney(t.owed)}</span></li>` : '')
+    : '<li class="fm-page-sub" style="border:0">Nothing for this family today.</li>';
+  renderTab();
+}
+
+document.getElementById('famCsv').addEventListener('click', () => {
+  if (!data) return;
+  downloadCsv(`family-${data.customer.phone}-ledger.csv`, ['Date', 'Module', 'Reference', 'Description', 'Method', 'Amount'],
+    data.ledger.map((r) => [fmDateTime(r.at), r.moduleLabel, r.reference, r.description, fmMethod(r.method), r.amount]));
+});
+
+async function load() {
+  try { render(await fmGet(`/api/fm/families/${CUSTOMER_ID}`)); }
+  catch (e) { document.getElementById('famName').textContent = e.message; }
+}
+document.addEventListener('admin-session-ready', load);
+</script>
+{% endblock %}

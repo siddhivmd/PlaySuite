@@ -1,0 +1,101 @@
+{% extends "admin/base.html" %}
+{% block title %}Tablets | Funkey Monkey{% endblock %}
+{% block description %}Tablet (self check-in) accounts.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Tablets</div>
+    <div class="adm-topbar-actions">
+      <button class="adm-btn adm-btn-primary adm-btn-lg" data-bs-toggle="modal" data-bs-target="#addAccountModal"><i class="bi bi-person-plus"></i> Add Tablet</button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <!-- The address to open on the tablet, ready to copy. -->
+    <div class="adm-card">
+      <div class="adm-card-title"><i class="bi bi-tablet-landscape"></i> Tablet link</div>
+      <p class="adm-text-secondary" style="margin-bottom:10px;">
+        Open this link in the browser on the tablet at the entrance and sign in once with a tablet
+        account below. It stays signed in: parents register themselves and ask to be checked in,
+        and reception approves each request from <strong>Check-in Requests</strong>.
+        To sign a tablet out, set its account Inactive here.
+      </p>
+      <div class="adm-search-row">
+        <input type="text" class="adm-form-control kiosk-link-field" readonly aria-label="Tablet link">
+        <button type="button" class="adm-btn adm-btn-primary kiosk-link-copy"><i class="bi bi-clipboard"></i> Copy Link</button>
+        <a class="adm-btn adm-btn-secondary kiosk-link-open" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right"></i> Open</a>
+      </div>
+    </div>
+
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Search
+        <div class="adm-search-wrap">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Name or email" autocomplete="off">
+          <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
+        </div>
+      </label>
+      <span class="adm-filter-spacer"></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExportCsv"><i class="bi bi-file-earmark-spreadsheet"></i> Export CSV</button>
+    </div>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple adm-table-comfortable" id="accountsTable">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th class="adm-col-action">Action</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+{% include "admin/partials/account-modals.html" %}
+{% endblock %}
+{% block scripts_extra %}
+<script>
+// The tablet page on this same site, whatever address the portal is on.
+const KIOSK_URL = `${window.location.origin}/kiosk`;
+
+function fillKioskLinks() {
+  document.querySelectorAll('.kiosk-link-field').forEach((el) => { el.value = KIOSK_URL; });
+  document.querySelectorAll('.kiosk-link-open').forEach((el) => { el.href = KIOSK_URL; });
+}
+
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('.kiosk-link-copy')) return;
+  try {
+    await navigator.clipboard.writeText(KIOSK_URL);
+    showToast('Tablet link copied.');
+  } catch (_) {
+    // No clipboard access (plain http, an old browser): select it to copy by hand.
+    const field = e.target.closest('.adm-search-row, .adm-form-group').querySelector('.kiosk-link-field');
+    field.focus();
+    field.select();
+    showToast('Press Ctrl+C to copy the link.');
+  }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  initAccountsPage('kiosk');
+  // The Add Tablet form says where the new account signs in.
+  const form = document.getElementById('addAccountForm');
+  if (form && !form.querySelector('.kiosk-link-field')) {
+    form.insertAdjacentHTML('afterbegin', `
+      <div class="adm-form-group">
+        <label class="adm-form-label">Sign in on the tablet at</label>
+        <div class="adm-search-row">
+          <input type="text" class="adm-form-control kiosk-link-field" readonly>
+          <button type="button" class="adm-btn adm-btn-secondary kiosk-link-copy"><i class="bi bi-clipboard"></i> Copy</button>
+        </div>
+      </div>`);
+  }
+  fillKioskLinks();
+});
+</script>
+{% endblock %}

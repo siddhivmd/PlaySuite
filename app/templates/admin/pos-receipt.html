@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Receipt {{ order.orderNumber }}</title>
+<style>
+  @page { size: 80mm auto; margin: 4mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9ecef; font: 12px/1.4 "Consolas", "Courier New", monospace; color: #111; }
+  .bar { position: sticky; top: 0; display: flex; gap: 8px; justify-content: center; padding: 10px; background: #1a2230; }
+  .bar button { font: 600 14px "Segoe UI", system-ui, sans-serif; padding: 8px 18px; border-radius: 999px; border: 0; cursor: pointer; }
+  .bar .print { background: #0e7c66; color: #fff; }
+  .bar .close { background: #fff; color: #1a2230; }
+  .paper { width: 80mm; max-width: 100%; margin: 16px auto; background: #fff; padding: 5mm 4mm; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  .c { text-align: center; }
+  .b { font-weight: 700; }
+  .brand { font: 800 18px "Segoe UI", system-ui, sans-serif; letter-spacing: -.02em; }
+  .muted { color: #555; }
+  hr { border: 0; border-top: 1px dashed #777; margin: 6px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { padding: 1px 0; vertical-align: top; }
+  th { text-align: left; font-weight: 700; border-bottom: 1px solid #111; }
+  .r { text-align: right; white-space: nowrap; }
+  .total td { font-size: 15px; font-weight: 800; padding-top: 4px; }
+  .tag { display: inline-block; border: 1px solid #111; padding: 0 6px; font-weight: 700; margin-top: 4px; }
+  @media print { body { background: #fff; } .bar { display: none; } .paper { box-shadow: none; margin: 0; width: auto; padding: 0; } }
+</style>
+</head>
+<body>
+<div class="bar"><button class="print" onclick="window.print()">Print receipt</button><button class="close" onclick="window.close()">Close</button></div>
+<div class="paper">
+  <div class="c">
+    <div class="brand">{{ firm.name }}</div>
+    {% if firm.address %}<div class="muted">{{ firm.address }}</div>{% endif %}
+    {% if firm.phone %}<div class="muted">Ph: {{ firm.phone }}</div>{% endif %}
+    {% if settings.gstin %}<div class="muted">GSTIN: {{ settings.gstin }}</div>{% endif %}
+    <div class="b" style="margin-top:4px">TAX INVOICE</div>
+  </div>
+  <hr>
+  <table>
+    <tr><td>Bill No</td><td class="r b">{{ order.orderNumber }}</td></tr>
+    <tr><td>Date</td><td class="r">{{ created }}</td></tr>
+    {% if order.customerName or order.phone %}<tr><td>Customer</td><td class="r">{{ order.customerName or '' }} {{ order.phone[-4:] and ('·· ' ~ order.phone[-4:]) }}</td></tr>{% endif %}
+    {% if order.childName %}<tr><td>Play session</td><td class="r">{{ order.childName }}</td></tr>{% endif %}
+    {% if order.partyBookingNumber %}<tr><td>Party</td><td class="r">{{ order.partyBookingNumber }}</td></tr>{% endif %}
+    <tr><td>Served by</td><td class="r">{{ order.createdByName or '' }}</td></tr>
+  </table>
+  <hr>
+  <table>
+    <tr><th>Item</th><th class="r">Qty</th><th class="r">Amount</th></tr>
+    {% for line in order.lines %}
+    <tr><td>{{ line.name }}<div class="muted">@ {{ '%.2f'|format(line.unitPrice) }} · GST {{ line.gstRate|int }}%</div></td><td class="r">{{ line.quantity }}</td><td class="r">{{ '%.2f'|format(line.lineTotal) }}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+  <table>
+    <tr><td>Subtotal</td><td class="r">{{ '%.2f'|format(order.subtotal) }}</td></tr>
+    {% if order.discountAmount > 0 %}<tr><td>Discount</td><td class="r">-{{ '%.2f'|format(order.discountAmount) }}</td></tr>{% endif %}
+    <tr class="total"><td>TOTAL (incl. GST)</td><td class="r">Rs. {{ '%.2f'|format(order.total) }}</td></tr>
+  </table>
+  <hr>
+  <table>
+    <tr><th>GST</th><th class="r">Taxable</th><th class="r">CGST</th><th class="r">SGST</th></tr>
+    {% for row in order.gst.rows %}
+    <tr><td>{{ row.rate|int }}%</td><td class="r">{{ '%.2f'|format(row.taxable) }}</td><td class="r">{{ '%.2f'|format(row.cgst) }}</td><td class="r">{{ '%.2f'|format(row.sgst) }}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+  {% if order.status == 'tab' %}
+    <div class="c"><span class="tag">ON TAB — PAY AT EXIT</span></div>
+  {% else %}
+  <table>
+    {% for p in order.payments %}
+    <tr><td>{% if p.kind == 'refund' %}Refund · {% endif %}{{ method_label.get(p.method, p.method) }}</td><td class="r">{% if p.kind == 'refund' %}-{% endif %}{{ '%.2f'|format(p.amount) }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if order.status in ('refunded', 'partially_refunded') %}<div class="c"><span class="tag">{{ 'REFUNDED' if order.status == 'refunded' else 'PART REFUNDED' }}</span></div>{% endif %}
+  {% if order.status == 'void' %}<div class="c"><span class="tag">VOID</span></div>{% endif %}
+  {% endif %}
+  <hr>
+  <div class="c muted">{{ settings.invoice_footer }}</div>
+  <div class="c muted" style="margin-top:2px">Prices include GST.</div>
+</div>
+</body>
+</html>

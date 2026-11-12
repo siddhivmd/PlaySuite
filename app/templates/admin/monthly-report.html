@@ -1,0 +1,242 @@
+{% extends "admin/base.html" %}
+{% block title %}Monthly Report | Funkey Monkey{% endblock %}
+{% block description %}Monthly totals and per-manager cancel/refund breakdown.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Monthly Report</div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-filter-row">
+      <label class="adm-inline-label">Month
+        <select class="adm-form-select" id="filterMonth">
+          <option value="1">January</option>
+          <option value="2">February</option>
+          <option value="3">March</option>
+          <option value="4">April</option>
+          <option value="5">May</option>
+          <option value="6">June</option>
+          <option value="7">July</option>
+          <option value="8">August</option>
+          <option value="9">September</option>
+          <option value="10">October</option>
+          <option value="11">November</option>
+          <option value="12">December</option>
+        </select>
+      </label>
+      <label class="adm-inline-label">Year
+        <select class="adm-form-select" id="filterYear"></select>
+      </label>
+    </div>
+
+    <div class="adm-hero-card">
+      <div class="adm-hero-pill" id="mrBillCount">Total Bills: 0</div>
+      <div class="adm-hero-value" id="mrRevenue">₹0</div>
+    </div>
+
+    <div class="adm-card-title adm-mt">Collection</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Cash Collection</div><div class="adm-summary-tile-value" id="mrCash">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">UPI Collection</div><div class="adm-summary-tile-value" id="mrUpi">₹0</div></div>
+    </div>
+
+    <!-- Birthday parties, school picnics and others: in the revenue above,
+         shown here on their own. -->
+    <div class="adm-card-title adm-mt">Play &amp; Event Bookings</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Play Revenue</div><div class="adm-summary-tile-value" id="mrPlay">₹0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Event Bookings</div><div class="adm-summary-tile-value" id="mrEvents">₹0</div></div>
+    </div>
+
+    <div class="adm-card-title adm-mt">Cancellations &amp; Refunds</div>
+    <div class="adm-summary-grid">
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Cancelled</div><div class="adm-summary-tile-value" id="mrCancelledCount" style="color:var(--adm-red);">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Refunded</div><div class="adm-summary-tile-value" id="mrRefundTotal" style="color:var(--adm-red);">₹0</div></div>
+    </div>
+
+    <div class="adm-card-title adm-mt">By Manager — who cancelled/refunded whom</div>
+    <div class="adm-cancel-list" id="mrByManager"></div>
+  </div>
+</main>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+let currentCancellations = [];
+let expandedManagers = new Set();
+
+function populateYearOptions() {
+  const yearSelect = document.getElementById('filterYear');
+  const now = getServerNow ? getServerNow() : new Date();
+  const currentYear = now.getFullYear();
+  const years = [];
+  for (let y = currentYear; y >= currentYear - 4; y--) years.push(y);
+  yearSelect.innerHTML = years.map((y) => `<option value="${y}">${y}</option>`).join('');
+  yearSelect.value = String(currentYear);
+  document.getElementById('filterMonth').value = String(now.getMonth() + 1);
+}
+
+async function loadMonthlyReport() {
+  const year = document.getElementById('filterYear').value;
+  const month = document.getElementById('filterMonth').value;
+  const report = await apiGet(`/api/dashboard/monthly-report?year=${year}&month=${month}`);
+  if (!report) return;
+
+  const s = report.summary;
+  document.getElementById('mrBillCount').textContent = `Total Bills: ${s.totalBills}`;
+  document.getElementById('mrRevenue').textContent = `₹${s.totalRevenue.toLocaleString()}`;
+  document.getElementById('mrCash').textContent = `₹${s.cashCollection.toLocaleString()}`;
+  document.getElementById('mrUpi').textContent = `₹${s.upiCollection.toLocaleString()}`;
+  // ?? 0 / ?? totalRevenue: a server from before bookings counted reads as
+  // all play, no bookings.
+  document.getElementById('mrPlay').textContent = `₹${(s.playRevenue ?? s.totalRevenue).toLocaleString()}`;
+  document.getElementById('mrEvents').textContent = `₹${(s.eventAmount ?? 0).toLocaleString()} (${s.eventBookings ?? 0} booked)`;
+  document.getElementById('mrCancelledCount').textContent = s.cancelledCount;
+  document.getElementById('mrRefundTotal').textContent = `₹${s.refundTotal.toLocaleString()}`;
+
+  currentCancellations = report.cancellations || [];
+  renderByManager();
+}
+
+// Only an explicit month/year change should collapse every expanded manager
+// card — the same reload also runs silently on a 15s poll to pick up other
+// logins' changes, and that must not yank a card shut out from under someone
+// mid-read.
+function loadMonthlyReportForNewPeriod() {
+  expandedManagers = new Set();
+  loadMonthlyReport();
+}
+
+let expandedCancelItems = new Set();
+
+function renderByManager() {
+  const box = document.getElementById('mrByManager');
+  const groups = {};
+  currentCancellations.forEach((row) => {
+    const name = row.managerName && row.managerName.trim() ? row.managerName : 'Unknown';
+    if (!groups[name]) groups[name] = [];
+    groups[name].push(row);
+  });
+
+  const managers = Object.keys(groups)
+    .map((name) => ({
+      name,
+      rows: groups[name],
+      refundTotal: groups[name].reduce((sum, r) => sum + Number(r.refundAmount || 0), 0),
+    }))
+    .sort((a, b) => b.refundTotal - a.refundTotal);
+
+  if (managers.length === 0) {
+    box.innerHTML = '<div class="adm-text-secondary">No cancellations/refunds this month.</div>';
+    return;
+  }
+
+  box.innerHTML = managers.map((m) => {
+    const expanded = expandedManagers.has(m.name);
+    const detailRows = m.rows.map((r) => {
+      const isExpanded = expandedCancelItems.has(r.id);
+      const cancelledAt = r.cancelledAt ? parseUTCDate(r.cancelledAt) : null;
+      const cancelledAtStr = cancelledAt
+        ? `${cancelledAt.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })} at ${cancelledAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        : '—';
+      const safeChildName = (r.childName || '').replace(/'/g, "\\'");
+
+      return `
+        <div class="adm-cancel-item ${isExpanded ? 'expanded' : ''}" id="cancelItem_${r.id}">
+          <div class="adm-cancel-item-header" onclick="toggleCancelItem(${r.id})">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+              <i class="bi bi-chevron-down adm-cancel-item-chevron"></i>
+              <div>
+                <div class="adm-list-row-name">${escapeHtml(r.childName)}</div>
+                <div class="adm-list-row-meta">${escapeHtml(r.reason)} — ${cancelledAt ? cancelledAt.toLocaleDateString() : '—'}</div>
+              </div>
+            </div>
+            <div class="adm-cancel-item-right">
+              <span class="adm-cancel-item-amount">₹${escapeHtml(r.refundAmount)}</span>
+            </div>
+          </div>
+          <div class="adm-cancel-item-body">
+            <div class="adm-cancel-item-grid">
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Customer / Parent</span>
+                <span class="adm-cancel-field-value">${escapeHtml(r.customerName || '—')} (${escapeHtml(r.phone || '—')})</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Bill Number</span>
+                <span class="adm-cancel-field-value">${escapeHtml(r.billNumber || '—')}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Refund Number</span>
+                <span class="adm-cancel-field-value">${escapeHtml(r.refundNumber || '—')}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Cancelled By</span>
+                <span class="adm-cancel-field-value">${escapeHtml(r.managerName || '—')}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Cancellation Time</span>
+                <span class="adm-cancel-field-value">${cancelledAtStr}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Reason</span>
+                <span class="adm-cancel-field-value">${escapeHtml(r.reason || '—')}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Refund Amount</span>
+                <span class="adm-cancel-field-value" style="color:var(--adm-red); font-weight:700;">₹${escapeHtml(r.refundAmount)}</span>
+              </div>
+              <div class="adm-cancel-field">
+                <span class="adm-cancel-field-label">Parent Notified</span>
+                <span class="adm-cancel-field-value">${r.notified ? '<span class="adm-status-pill status-green">Sent</span>' : '<span class="adm-status-pill status-red">Failed</span>'}</span>
+              </div>
+            </div>
+            <div class="adm-cancel-item-actions">
+              ${r.checkinId ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="event.stopPropagation(); openRefundSlipPdf(${r.checkinId})" title="View Refund Slip"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="adm-cancel-card ${expanded ? 'expanded' : ''}">
+        <div class="adm-cancel-card-header" data-manager="${escapeHtml(m.name)}" onclick="toggleManagerGroup(this.dataset.manager)">
+          <div><div class="adm-list-row-name">${escapeHtml(m.name)}</div><div class="adm-cancel-meta">${m.rows.length} cancellation${m.rows.length === 1 ? '' : 's'}</div></div>
+          <div class="adm-cancel-right">
+            <span class="adm-cancel-amount">₹${m.refundTotal.toLocaleString()}</span>
+            <i class="bi bi-chevron-down adm-cancel-chevron"></i>
+          </div>
+        </div>
+        <div class="adm-cancel-detail">${detailRows}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleManagerGroup(name) {
+  if (expandedManagers.has(name)) expandedManagers.delete(name);
+  else expandedManagers.add(name);
+  renderByManager();
+}
+
+function toggleCancelItem(id) {
+  if (expandedCancelItems.has(id)) expandedCancelItems.delete(id);
+  else expandedCancelItems.add(id);
+  renderByManager();
+}
+
+
+document.getElementById('filterMonth').addEventListener('change', loadMonthlyReportForNewPeriod);
+document.getElementById('filterYear').addEventListener('change', loadMonthlyReportForNewPeriod);
+
+document.addEventListener('DOMContentLoaded', () => {
+  populateYearOptions();
+  // Keeps this month's totals and per-manager breakdown from ever reading as
+  // stale when another login (same firm) creates, checks out, or cancels a
+  // session — matches the polling already used on the other live tables.
+  startPolling(loadMonthlyReport, 15000);
+});
+document.addEventListener('admin-session-ready', loadMonthlyReport);
+</script>
+{% endblock %}

@@ -1,0 +1,347 @@
+{% extends "admin/base.html" %}
+{% block title %}Events | Funkey Monkey{% endblock %}
+{% block description %}Birthday parties, school picnics and other bookings, with kids' birthdays by month.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Events</div>
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-primary" id="btnAddBooking"><i class="bi bi-plus-lg"></i> <span id="addBookingLabel">Book Birthday Party</span></button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="adm-tabs adm-choice-group" id="eventTabs"></div>
+
+    <!-- Birthday Party: kids' upcoming birthdays (who to invite), then the
+         parties booked. -->
+    <section id="tabBirthday">
+      <div class="adm-bday-stats">
+        <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statToday">0</div><div class="adm-bday-stat-label">Birthdays today</div></div>
+        <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statNext15">0</div><div class="adm-bday-stat-label">In the next 15 days</div></div>
+        <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statMonth">0</div><div class="adm-bday-stat-label">This month</div></div>
+      </div>
+
+      <div class="adm-card">
+        <div class="adm-bday-head">
+          <div class="adm-card-title" style="margin:0;"><i class="bi bi-cake2"></i> Kids' Birthdays</div>
+          <div class="adm-bday-head-actions">
+            <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnViewAll"><i class="bi bi-list-ul"></i> View All Birthdays</button>
+            <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnBirthdayCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
+          </div>
+        </div>
+        <!-- Twelve months, each with how many birthdays fall in it. -->
+        <div class="adm-month-grid" id="monthGrid"></div>
+        <div class="adm-text-secondary adm-mt" id="birthdayCaption"></div>
+        <div class="adm-table-wrap adm-mt">
+          <table class="adm-table adm-table-simple" id="birthdayTable">
+            <thead>
+              <tr><th>Kid</th><th>Birthday</th><th>Turns</th><th>When</th><th>Parent</th><th>Mobile</th></tr>
+            </thead>
+            <tbody id="birthdayBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="adm-card-title adm-mt">Birthday Party Bookings</div>
+    </section>
+
+    <!-- The bookings of whichever tab is open. -->
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple" id="bookingsTable">
+        <thead><tr><th>Date</th><th>Booking</th><th>Contact</th><th>Amount</th><th>Paid Via</th><th>Receipt No.</th><th class="adm-col-action">Action</th></tr></thead>
+        <tbody id="bookingsBody"></tbody>
+      </table>
+    </div>
+
+    <section id="tabNotices" class="adm-role-gate" data-roles="super_admin manager">
+      <div class="adm-card-title adm-mt">Birthday Wishes Sent on WhatsApp</div>
+      <div class="adm-table-wrap">
+        <table class="adm-table adm-table-simple" id="noticesTable">
+          <thead><tr><th>Sent</th><th>Kid</th><th>Birthday</th><th>Mobile</th></tr></thead>
+          <tbody id="noticesBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="bookingOverlay" style="display:none;">
+  <div class="adm-confirm-card adm-sheet">
+    <div class="adm-confirm-title" id="bookingTitle">Book Birthday Party</div>
+    <div class="adm-sheet-body">
+    <div class="adm-form-stack" id="bookingForm">
+      <div><label class="adm-form-label" for="bTitle" id="bTitleLabel">Party for</label><input type="text" class="adm-form-control" id="bTitle" maxlength="120"></div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="bDate">Date</label><input type="date" class="adm-form-control" id="bDate"></div>
+        <div><label class="adm-form-label" for="bAmount">Amount (₹)</label><input type="number" class="adm-form-control" id="bAmount" min="0" step="1" inputmode="decimal"></div>
+      </div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="bContactName">Contact name</label><input type="text" class="adm-form-control" id="bContactName" maxlength="120"></div>
+        <div><label class="adm-form-label" for="bContactPhone">Contact number <span class="adm-text-secondary">(receipt on WhatsApp)</span></label><input type="tel" class="adm-form-control" id="bContactPhone" maxlength="10" inputmode="numeric"></div>
+      </div>
+      <div><label class="adm-form-label">Paid via</label><div class="adm-choice-group" id="bMethod"></div></div>
+      <div><label class="adm-form-label" for="bNotes">Notes <span class="adm-text-secondary">(optional)</span></label><textarea class="adm-form-control" id="bNotes" rows="2" maxlength="1000"></textarea></div>
+    </div>
+    <div class="adm-field-error" id="bookingError"></div>
+    </div>
+    <div class="adm-confirm-actions">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnBookingCancel">Cancel</button>
+      <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnBookingSave"><i class="bi bi-check2"></i> Save &amp; Receipt</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const TABS = {
+  birthday_party: { label: 'Birthday Party', icon: 'bi-cake2', add: 'Book Birthday Party', titleLabel: 'Party for (kid\'s name)' },
+  school_picnic: { label: 'School Picnic', icon: 'bi-bus-front', add: 'Book School Picnic', titleLabel: 'School / class' },
+  other: { label: 'Others', icon: 'bi-three-dots', add: 'Add Booking', titleLabel: 'What is it for' },
+};
+let activeTab = 'birthday_party';
+let allBirthdays = [];
+let selectedMonth = new Date().getMonth() + 1;   // 'all' for View All
+let bookings = [];
+let editingBooking = null;
+let bookingPicker = null;
+
+function formatDay(iso) {
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${String(d).padStart(2, '0')} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
+}
+
+renderChoiceButtons(document.getElementById('eventTabs'),
+  Object.entries(TABS).map(([value, t]) => ({ value, label: `<i class="bi ${t.icon}"></i> ${t.label}` })),
+  activeTab, (tab) => {
+    activeTab = tab;
+    document.getElementById('tabBirthday').hidden = tab !== 'birthday_party';
+    document.getElementById('tabNotices').hidden = tab !== 'birthday_party';
+    document.getElementById('addBookingLabel').textContent = TABS[tab].add;
+    loadBookings();
+  });
+
+// ── Kids' birthdays ──────────────────────────────────────────────────────
+// Fetched once; the month tiles, the counts and the list are all drawn from it.
+async function loadBirthdays() {
+  allBirthdays = (await apiGet('/api/events/birthdays')) || [];
+  const thisMonth = new Date().getMonth() + 1;
+  document.getElementById('statToday').textContent = allBirthdays.filter((r) => r.daysToGo === 0).length;
+  document.getElementById('statNext15').textContent = allBirthdays.filter((r) => r.daysToGo != null && r.daysToGo <= 15).length;
+  document.getElementById('statMonth').textContent = allBirthdays.filter((r) => Number(r.dob.slice(5, 7)) === thisMonth).length;
+  renderMonthGrid();
+  renderBirthdays();
+}
+
+function renderMonthGrid() {
+  const counts = Array(12).fill(0);
+  allBirthdays.forEach((r) => { counts[Number(r.dob.slice(5, 7)) - 1] += 1; });
+  const thisMonth = new Date().getMonth() + 1;
+  document.getElementById('monthGrid').innerHTML = MONTHS.map((m, i) => {
+    const month = i + 1;
+    const classes = ['adm-month-tile'];
+    if (month === selectedMonth) classes.push('is-active');
+    if (month === thisMonth) classes.push('is-current');
+    return `<button type="button" class="${classes.join(' ')}" data-month="${month}">
+      <span class="adm-month-name">${m.slice(0, 3)}</span>
+      <span class="adm-month-count">${counts[i] ? `${counts[i]} 🎂` : '—'}</span>
+    </button>`;
+  }).join('');
+  document.getElementById('btnViewAll').classList.toggle('adm-btn-primary', selectedMonth === 'all');
+}
+
+document.getElementById('monthGrid').addEventListener('click', (e) => {
+  const tile = e.target.closest('[data-month]');
+  if (!tile) return;
+  selectedMonth = Number(tile.dataset.month);
+  renderMonthGrid();
+  renderBirthdays();
+});
+document.getElementById('btnViewAll').addEventListener('click', () => {
+  selectedMonth = 'all';
+  renderMonthGrid();
+  renderBirthdays();
+});
+
+function shownBirthdays() {
+  return selectedMonth === 'all'
+    ? allBirthdays
+    : allBirthdays.filter((r) => Number(r.dob.slice(5, 7)) === selectedMonth);
+}
+
+function whenText(days) {
+  if (days === 0) return '<span class="adm-status-pill status-green adm-pill-sm">Today 🎉</span>';
+  if (days === 1) return '<span class="adm-status-pill status-yellow adm-pill-sm">Tomorrow</span>';
+  if (days <= 15) return `<span class="adm-status-pill status-yellow adm-pill-sm">In ${days} days</span>`;
+  return `<span class="adm-text-secondary">In ${days} days</span>`;
+}
+
+function renderBirthdays() {
+  const rows = shownBirthdays();
+  document.getElementById('birthdayCaption').textContent = selectedMonth === 'all'
+    ? `All ${rows.length} birthday${rows.length === 1 ? '' : 's'} on file`
+    : `${rows.length} birthday${rows.length === 1 ? '' : 's'} in ${MONTHS[selectedMonth - 1]}`;
+  document.getElementById('birthdayBody').innerHTML = rows.length
+    ? rows.map((r) => `<tr>
+        <td class="adm-fw-600">${escapeHtml(r.childName)}</td>
+        <td class="adm-nowrap">${escapeHtml(formatDay(r.dob).slice(0, 6))}</td>
+        <td>${r.turns != null ? escapeHtml(r.turns) : '—'}</td>
+        <td>${r.daysToGo != null ? whenText(r.daysToGo) : '—'}</td>
+        <td>${escapeHtml(formatParentName(r.parentName, r.phone))}</td>
+        <td>${phoneCellHtml(r)}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="adm-table-empty">No birthdays this month. Only kids with a date of birth on file appear here.</td></tr>';
+}
+
+document.getElementById('btnBirthdayCsv').addEventListener('click', () => {
+  downloadCsv('birthdays.csv', ['Kid', 'Date of Birth', 'Turns', 'Days to go', 'Parent', 'Mobile', 'Alternate Mobile'],
+    shownBirthdays().map((r) => [r.childName, r.dob, r.turns, r.daysToGo, r.parentName, formatPhoneCsv(r.phone), formatPhoneCsv(r.altPhone || '')]));
+});
+
+async function loadNotices() {
+  if (!['super_admin', 'manager'].includes(getAdminRole())) return;
+  const rows = (await apiGet('/api/events/birthday-notices')) || [];
+  document.getElementById('noticesBody').innerHTML = rows.length
+    ? rows.map((n) => `<tr><td class="adm-nowrap">${parseUTCDate(n.createdAt).toLocaleDateString()}</td><td>${escapeHtml(n.childName)}</td><td>${escapeHtml(formatDay(n.birthday))}</td><td>${escapeHtml(n.phone)}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="adm-table-empty">No birthday wishes sent yet. Turn them on in Settings.</td></tr>';
+}
+
+// ── Bookings ─────────────────────────────────────────────────────────────
+async function loadBookings() {
+  bookings = (await apiGet(`/api/events?category=${activeTab}`)) || [];
+  const canDelete = ['super_admin', 'manager'].includes(getAdminRole());
+  document.getElementById('bookingsBody').innerHTML = bookings.length
+    ? bookings.map((b, i) => `<tr>
+        <td class="adm-nowrap">${escapeHtml(formatDay(b.date))}</td>
+        <td class="adm-fw-600">${escapeHtml(b.title)}${b.notes ? `<div class="adm-text-secondary">${escapeHtml(b.notes)}</div>` : ''}</td>
+        <td>${escapeHtml(b.contactName || '—')}${b.contactPhone ? `<div class="adm-text-secondary">${escapeHtml(b.contactPhone)}</div>` : ''}</td>
+        <td>${formatRupees(b.amount)}</td>
+        <td>${escapeHtml(paymentText(b))}</td>
+        <td class="adm-doc-number">${escapeHtml(b.receiptNumber || '—')}</td>
+        <td class="adm-action-stack">
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${i}"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>
+          ${b.contactPhone ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-whatsapp="${i}"><i class="bi bi-whatsapp"></i> ${b.receiptSent ? 'Sent ✓' : 'WhatsApp'}</button>` : ''}
+          <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-edit="${i}"><i class="bi bi-pencil-square"></i> Edit</button>
+          ${canDelete ? `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" data-delete="${i}"><i class="bi bi-trash3"></i> Delete</button>` : ''}
+        </td></tr>`).join('')
+    : `<tr><td colspan="7" class="adm-table-empty">No ${TABS[activeTab].label.toLowerCase()} bookings yet.</td></tr>`;
+}
+
+function openBookingReceipt(booking, opened) {
+  const w = opened || window.open('', '_blank');
+  if (!w) { showToast('Please allow popups on this site to view receipts.'); return; }
+  fetchAndOpenReceipt(`/api/events/${booking.id}/receipt.pdf`, w);
+}
+
+document.getElementById('bookingsBody').addEventListener('click', async (e) => {
+  const whatsapp = e.target.closest('[data-whatsapp]');
+  if (whatsapp) {
+    const b = bookings[Number(whatsapp.dataset.whatsapp)];
+    if (b.receiptSent && !confirm('The receipt was already sent. Send it again?')) return;
+    whatsapp.disabled = true;
+    const { ok, data } = await apiSend(`/api/events/${b.id}/send-receipt`, 'POST', {});
+    showToast(ok ? `Receipt sent on WhatsApp to ${b.contactPhone}.` : (data.error || 'Could not send on WhatsApp.'));
+    loadBookings();
+    return;
+  }
+  const receipt = e.target.closest('[data-receipt]');
+  const edit = e.target.closest('[data-edit]');
+  const del = e.target.closest('[data-delete]');
+  if (receipt) openBookingReceipt(bookings[Number(receipt.dataset.receipt)]);
+  if (edit) openBooking(bookings[Number(edit.dataset.edit)]);
+  if (del) {
+    const b = bookings[Number(del.dataset.delete)];
+    if (!b || !confirm(`Delete "${b.title}"?`)) return;
+    await apiSend(`/api/events/${b.id}`, 'DELETE', {});
+    loadBookings();
+  }
+});
+
+function openBooking(booking) {
+  editingBooking = booking || null;
+  const tab = TABS[activeTab];
+  document.getElementById('bookingTitle').textContent = booking ? `Edit ${tab.label}` : tab.add;
+  document.getElementById('bTitleLabel').textContent = tab.titleLabel;
+  document.getElementById('bTitle').value = booking ? booking.title : '';
+  document.getElementById('bDate').value = booking ? booking.date : '';
+  document.getElementById('bContactName').value = booking ? booking.contactName : '';
+  document.getElementById('bContactPhone').value = booking ? booking.contactPhone : '';
+  document.getElementById('bAmount').value = booking ? booking.amount : '';
+  document.getElementById('bNotes').value = booking ? booking.notes : '';
+  document.getElementById('bookingError').textContent = '';
+  bookingPicker = mountPaymentPicker(document.getElementById('bMethod'), booking ? booking.amount : 0);
+  if (booking && booking.paymentMethod) {
+    const btn = document.querySelector(`#bMethod .adm-choice-btn[data-value="${booking.paymentMethod}"]`);
+    if (btn) btn.click();
+  }
+  document.getElementById('bookingOverlay').style.display = 'flex';
+  document.getElementById('bTitle').focus();
+}
+
+document.getElementById('bAmount').addEventListener('input', (e) => {
+  if (bookingPicker) bookingPicker.setTotal(Number(e.target.value) || 0);
+});
+document.getElementById('bContactPhone').addEventListener('input', (e) => {
+  e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
+});
+document.getElementById('btnAddBooking').addEventListener('click', () => openBooking(null));
+document.getElementById('btnBookingCancel').addEventListener('click', () => {
+  document.getElementById('bookingOverlay').style.display = 'none';
+});
+enableEnterToNext(document.getElementById('bookingForm'));
+
+document.getElementById('btnBookingSave').addEventListener('click', async () => {
+  const error = (message) => { document.getElementById('bookingError').textContent = message; };
+  const rawAmount = document.getElementById('bAmount').value.trim();
+  const body = {
+    category: activeTab,
+    title: document.getElementById('bTitle').value.trim(),
+    date: document.getElementById('bDate').value,
+    contactName: document.getElementById('bContactName').value.trim(),
+    contactPhone: document.getElementById('bContactPhone').value.trim(),
+    amount: Number(rawAmount),
+    notes: document.getElementById('bNotes').value.trim(),
+    ...bookingPicker.payload(),
+  };
+  if (!body.title) return error(`Enter ${TABS[activeTab].titleLabel.toLowerCase()}.`);
+  if (!body.date) return error('Choose the date.');
+  if (rawAmount === '' || !Number.isFinite(body.amount) || body.amount < 0) return error('Enter the amount collected.');
+  if (body.contactPhone && mobileNumberValidationError(body.contactPhone)) return error(mobileNumberValidationError(body.contactPhone));
+  const splitError = bookingPicker.error();
+  if (splitError) return error(splitError);
+
+  const btn = document.getElementById('btnBookingSave');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  // Opened now, while this is still the click: a window opened after the
+  // request comes back is blocked as a popup.
+  const receiptWindow = editingBooking ? null : window.open('', '_blank');
+  let result;
+  try {
+    result = editingBooking
+      ? await apiSend(`/api/events/${editingBooking.id}`, 'PATCH', body)
+      : await apiSend('/api/events', 'POST', body);
+  } finally {
+    btn.disabled = false;
+  }
+  if (!result.ok) {
+    if (receiptWindow) receiptWindow.close();
+    return error(result.data.error || 'Could not save.');
+  }
+  document.getElementById('bookingOverlay').style.display = 'none';
+  await loadBookings();
+  // A new booking hands over its receipt straight away.
+  if (receiptWindow) openBookingReceipt(result.data, receiptWindow);
+  if (result.data.receiptQueued) showToast(`Receipt is on its way on WhatsApp to ${result.data.contactPhone}.`);
+});
+
+document.addEventListener('admin-session-ready', () => {
+  loadBirthdays();
+  loadBookings();
+  loadNotices();
+});
+</script>
+{% endblock %}
