@@ -19,7 +19,21 @@ roles and security, and a regression pass over the original play-zone console.
 
 ## 1. Test environment
 
-### 1.1 Starting the system
+### 1.1 Where to test
+
+Test on the hosted demo — nothing to install:
+
+| What | Link |
+|---|---|
+| Public website | https://funkeymonkey.idyllictechnology.com |
+| Party booking portal | https://funkeymonkey.idyllictechnology.com/party/book |
+| Safety waiver | https://funkeymonkey.idyllictechnology.com/waiver |
+| Staff login | https://funkeymonkey.idyllictechnology.com/login |
+
+The demo data on the hosted site is reset by the developers before each test round and before the
+client demo. Everything you create there is test data.
+
+Developers who want their own copy (e.g. to fix a bug, section 16) can run it locally:
 
 ```powershell
 cd funkeymonkey
@@ -29,8 +43,8 @@ python scripts\seed_funkeymonkey_demo.py          # builds demo\funkeymonkey_dem
 $env:DEMO='1'; flask --app wsgi run --host 0.0.0.0 --port 5000
 ```
 
-* Staff console: `http://<server>:5000/login` · Public site: `http://<server>:5000/`
-* Reset all data at any time: stop the server, run the seed script again, start the server.
+* Local staff console: `http://localhost:5000/login` · public site: `http://localhost:5000/`
+* Reset local data at any time: stop the server, run the seed script again, start the server.
 * Run the seed again **on each test day** — sample data is placed relative to the current date.
 
 ### 1.2 Accounts (password `Demo@2026`)
@@ -83,7 +97,7 @@ Useful values: band codes and ticket numbers appear on the **Play Sessions** pag
 | SM-03 | each role | Sign in with each of the 8 accounts | Lands on the home page in 1.2; sidebar shows only that role's links | |
 | SM-04 | Super Admin | Click every sidebar link | Every page loads; no blank page, no "Something went wrong" | |
 | SM-05 | — | Open `/about`, `/birthday`, `/does-not-exist` | `/about` → home; `/birthday` → party portal; unknown → Funkey Monkey 404 page | |
-| SM-06 | — | Search every public page and receipt for "FunZone", "Rajdeep", "Sambhajinagar" | Not found anywhere | |
+| SM-06 | — | Check every public page, receipt and PDF for old branding or another business's name, address or phone | Only Funkey Monkey details appear anywhere | |
 
 ---
 
@@ -540,7 +554,29 @@ Last run: **789 passed** (12 Nov 2026).
 
 ---
 
-## 16. Sign-off
+## 16. Fixing bugs — code access and pull requests
+
+You have access to the code: **https://github.com/idyllic2016/funkey-monkey**. If you find a bug
+you can fix, fix it and raise a pull request (PR). Never push directly to `main` — the live demo
+site is deployed from `main`.
+
+1. Clone once: `git clone git@github.com:idyllic2016/funkey-monkey.git` and set it up as in section 1.1.
+2. Start from the latest `main`: `git checkout main` then `git pull`.
+3. Create a branch named after the test case: `git checkout -b fix/GT-02-duplicate-scan`.
+4. Make the change and test it locally (the failing test case + the smoke test).
+5. Run the automated tests (section 15) — at least the module you touched.
+6. Commit with a clear message, e.g. `Fix GT-02: duplicate scan shown as valid`.
+7. Push the branch: `git push -u origin fix/GT-02-duplicate-scan`.
+8. Open a PR to `main` on GitHub. In the description write: the test case ID, what was wrong,
+   what you changed, how you tested it, and screenshots for anything visual.
+9. Ask for a review. After it is merged, the change is deployed to the demo site (see `DEPLOYMENT.md`).
+
+Rules: one bug per PR; keep PRs small; don't change other modules' behaviour without mentioning it;
+never commit `.env`, passwords or database files.
+
+---
+
+## 17. Sign-off
 
 | Area | Tester | Date | P0 pass | P1 pass | Open bugs | Signed |
 |---|---|---|---|---|---|---|
