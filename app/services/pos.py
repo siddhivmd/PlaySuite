@@ -674,17 +674,27 @@ def refund_order(firm, order, data):
     lines_by_id = {line.id: line for line in order.lines}
     amount, restocks = 0.0, []
     if data.get("lines"):
+        asked = {}  # lineId -> quantity, so the same line sent twice is added up
         for item in data["lines"]:
             line = lines_by_id.get((item or {}).get("lineId"))
             if line is None:
                 raise FmError("That item is not on this order")
-            qty = _number((item or {}).get("quantity"), "quantity", 1, line.quantity, integer=True)
+            left = line.quantity - (line.refunded_qty or 0)
+            if left <= 0:
+                raise FmError(f"{line.name} has already been fully refunded", 409)
+            qty = _number((item or {}).get("quantity"), "quantity", 1, left, integer=True)
+            asked[line.id] = asked.get(line.id, 0) + qty
+            if asked[line.id] > left:
+                raise FmError(f"Only {left} × {line.name} can still be refunded")
+        for line_id, qty in asked.items():
+            line = lines_by_id[line_id]
             amount += money(line.line_total) * qty / line.quantity
             restocks.append((line, qty))
         amount = round(amount, 2)
     elif data.get("full"):
         amount = refundable
-        restocks = [(line, line.quantity) for line in order.lines]
+        restocks = [(line, line.quantity - (line.refunded_qty or 0))
+                    for line in order.lines if line.quantity - (line.refunded_qty or 0) > 0]
     else:
         amount = _number(data.get("amount"), "refund amount", 0.01, 10_000_000)
     amount = min(amount, refundable)
@@ -697,6 +707,8 @@ def refund_order(firm, order, data):
             product = Product.query.filter_by(id=line.product_id).with_for_update().first() if line.product_id else None
             if product and product.track_stock:
                 _move(product, qty, "refund", reference=order.order_number, note=reason)
+    for line, qty in restocks:
+        line.refunded_qty = (line.refunded_qty or 0) + qty
     order.amount_refunded = round(money(order.amount_refunded) + amount, 2)
     order.status = "refunded" if order.amount_refunded >= money(order.total) - 0.009 else "partially_refunded"
     fm.audit("pos.refund", "pos_order", order.id, orderNumber=order.order_number, amount=amount,

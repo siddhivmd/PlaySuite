@@ -240,7 +240,12 @@ def checkout_checkin(checkin_id):
         )
     except VisitError as exc:
         return _refused(exc)
-    return jsonify(checkin.to_dict())
+    # Same warning the gate exit scan gives: café/retail orders put on this
+    # kid's (or family's) tab and not yet paid. Checking out at reception used
+    # to let the family leave without anyone being told.
+    from ..services.pos import open_tab_summary
+    tab = open_tab_summary(customer_id=checkin.customer_id, checkin_id=checkin.id, firm_id=checkin.firm_id)
+    return jsonify({**checkin.to_dict(), "openTab": {"count": tab["count"], "total": tab["total"]}})
 
 
 @checkins_bp.route("/<int:checkin_id>/extend", methods=["PATCH"])

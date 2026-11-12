@@ -411,6 +411,12 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
     }
     showCheckoutDone(data);
     renderPlayingTable();
+    // Café/retail orders left on the family's tab: collect before they leave.
+    if (data.openTab && data.openTab.count > 0) {
+      alert(`Unpaid café tab: ₹${Number(data.openTab.total).toLocaleString('en-IN')} `
+        + `(${data.openTab.count} order${data.openTab.count === 1 ? '' : 's'}). `
+        + 'Collect it at Point of Sale before the family leaves.');
+    }
     // One fewer on the shelf: the next checkout's suggestions and check use it.
     if (returnGift || extraGift) syncGiftCatalog();
   } finally {

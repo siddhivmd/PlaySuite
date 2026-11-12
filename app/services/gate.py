@@ -219,6 +219,8 @@ def fm_minutes(minutes):
 def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     """Cancels a ticket (manager). Optional refund recorded as a payment of
     kind "refund" against the ticket's order. Does not commit."""
+    # Locked: a double-click (or two managers) must not void and refund twice.
+    db.session.refresh(ticket, with_for_update=True)
     if ticket.status == "void":
         raise fm.FmError("This ticket is already void", 409)
     if ticket.inside:
@@ -227,7 +229,19 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     if not reason:
         raise fm.FmError("Give a reason for voiding the ticket")
     refund_amount = fm.money(refund_amount)
-    if refund_amount < 0 or refund_amount > fm.money(ticket.price):
+    # A visit cancelled on the Live Floor was already refunded there (a
+    # Cancellation row, counted by the ledger); only what is left may be
+    # refunded again here.
+    refundable = fm.money(ticket.price)
+    if ticket.checkin_id:
+        from ..models import Cancellation
+        already = sum(fm.money(c.refund_amount)
+                      for c in Cancellation.query.filter_by(checkin_id=ticket.checkin_id))
+        refundable = max(fm.money(refundable - already), 0.0)
+    if refund_amount < 0 or refund_amount > refundable:
+        if refundable < fm.money(ticket.price):
+            raise fm.FmError(f"This visit was already refunded {fm.rupees(fm.money(ticket.price) - refundable)} "
+                             f"when it was cancelled; at most {fm.rupees(refundable)} more can be refunded")
         raise fm.FmError(f"Refund can be up to {fm.rupees(ticket.price)}")
     ticket.status = "void"
     ticket.void_reason = reason

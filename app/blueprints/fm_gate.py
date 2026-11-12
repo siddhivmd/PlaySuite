@@ -11,6 +11,8 @@ Public (no sign-in; addressed by unguessable token)
     POST /api/public/waivers                sign the waiver
 Staff API — see the route docstrings below.
 """
+from datetime import timedelta
+
 from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
@@ -18,10 +20,14 @@ from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSig
 from ..models import Child, Customer
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
-from ..services import gate, ticketing, waivers
+from ..services import gate, ratelimit, ticketing, waivers
 from ..services.notify import notify
 
 gate_bp = Blueprint("gate", __name__)
+
+# Public waiver signing (no sign-in): see public_sign_waiver.
+WAIVERS_PER_PHONE_PER_DAY = 5
+WAIVERS_PER_IP_PER_HOUR = 60
 
 
 def _fail(exc):
@@ -115,9 +121,18 @@ def public_sign_waiver():
     if firm is None:
         return jsonify({"error": "Not available"}), 404
     data = request.get_json(silent=True) or {}
+    # Anyone can call this, so it is throttled: a few signings per mobile
+    # number a day (each one messages that number), and a cap per device/IP
+    # that a busy counter tablet stays well under.
+    ip = ratelimit.client_ip()
+    phone = str(data.get("phone") or "").strip()[:30]
+    if (ratelimit.too_many("waiver_phone", phone, WAIVERS_PER_PHONE_PER_DAY, timedelta(days=1))
+            or ratelimit.too_many("waiver_ip", ip, WAIVERS_PER_IP_PER_HOUR, timedelta(hours=1))):
+        return jsonify({"error": "Too many waivers have been signed from here. Please ask at the counter."}), 429
     try:
-        row = waivers.sign(firm, data, ip_address=request.headers.get("X-Forwarded-For", request.remote_addr),
-                           user_agent=request.headers.get("User-Agent"))
+        row = waivers.sign(firm, data, ip_address=ip, user_agent=request.headers.get("User-Agent"))
+        ratelimit.record("waiver_phone", phone)
+        ratelimit.record("waiver_ip", ip)
         db.session.commit()
     except fm.FmError as exc:
         return _fail(exc)

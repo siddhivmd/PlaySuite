@@ -1,9 +1,12 @@
+from datetime import timedelta
+
 import jwt
 from flask import Blueprint, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from ..extensions import db
 from ..models import AdminUser, AuthToken, Cancellation, CheckinSession, Firm
+from ..services import ratelimit
 from ..services.features import NOT_ENABLED, new_features_enabled
 from ..services.validation import has_markup_chars, markup_chars_error
 from ..security import (
@@ -32,15 +35,39 @@ MANAGER_CREATABLE_ROLES = (
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
 
+# Password-guessing brake: this many wrong passwords in the window, for one
+# email from one IP (or from one IP across all emails), and that caller must
+# wait until the window has passed.
+# Keyed by email *and* IP as well as by IP alone: a guesser somewhere else
+# can't lock the real person out at the counter.
+LOGIN_WINDOW = timedelta(minutes=15)
+MAX_FAILURES_PER_EMAIL_IP = 10
+MAX_FAILURES_PER_IP = 30
+
+
+def login_blocked(email, ip):
+    return (ratelimit.too_many("login_ip", ip, MAX_FAILURES_PER_IP, LOGIN_WINDOW)
+            or ratelimit.too_many("login_email_ip", f"{email}|{ip}", MAX_FAILURES_PER_EMAIL_IP, LOGIN_WINDOW))
+
+
 @auth_bp.route("/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
+    email = (data.get("email") or "").strip().lower()[:255]
     password = data.get("password") or ""
+    ip = ratelimit.client_ip()
+
+    if login_blocked(email, ip):
+        minutes = int(LOGIN_WINDOW.total_seconds() // 60)
+        return jsonify({"error": f"Too many wrong passwords. Wait {minutes} minutes and try again."}), 429
 
     admin = AdminUser.query.filter_by(email=email).first()
     if not admin or not check_password_hash(admin.password_hash, password):
+        ratelimit.record("login_ip", ip)
+        ratelimit.record("login_email_ip", f"{email}|{ip}")
+        db.session.commit()
         return jsonify({"error": "Invalid email or password"}), 401
+    ratelimit.clear("login_email_ip", f"{email}|{ip}")
     if not admin.active:
         return jsonify({"error": "This account has been deactivated"}), 403
 
@@ -279,6 +306,14 @@ def update_admin_user(user_id):
         user.name = data["name"].strip()
     if "password" in data and data["password"]:
         user.password_hash = generate_password_hash(data["password"])
+        # A reset is usually because someone else may know the old password:
+        # sign that account out everywhere (except the request making the
+        # change, if someone resets their own).
+        this_login = getattr(g, "auth_token", None)
+        others = AuthToken.query.filter(AuthToken.admin_id == user.id, AuthToken.revoked.is_(False))
+        if this_login is not None:
+            others = others.filter(AuthToken.id != this_login.id)
+        others.update({AuthToken.revoked: True}, synchronize_session=False)
     # Transferring someone between zones is a real event (a branch opens, a
     # manager moves), so it's allowed — but only explicitly, and only to a
     # zone that exists and is still open.
@@ -345,7 +380,8 @@ MIN_PASSWORD_LENGTH = 6
 
 
 @auth_bp.route("/change-password", methods=["POST"])
-@role_required("super_admin", "manager", "staff", firm_optional=True)
+@role_required("super_admin", "manager", "staff", "gate_operator", "party_manager",
+               "cafe_staff", "retail_staff", "accountant", firm_optional=True)
 def change_own_password():
     """``{"currentPassword": "...", "newPassword": "..."}``.
 

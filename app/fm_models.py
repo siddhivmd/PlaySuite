@@ -653,6 +653,7 @@ class PosOrderLine(db.Model):
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=5)
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    refunded_qty = db.Column(db.Integer, nullable=False, default=0)
 
     def to_dict(self):
         return {
@@ -660,6 +661,7 @@ class PosOrderLine(db.Model):
             "unitPrice": _money(self.unit_price), "quantity": self.quantity,
             "gstRate": _money(self.gst_rate), "lineTotal": _money(self.line_total),
             "taxAmount": _money(self.tax_amount),
+            "refundedQty": self.refunded_qty or 0,
         }
 
 
