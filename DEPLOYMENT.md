@@ -52,7 +52,11 @@ Logins after a reset: see `docs/FUNKEY_MONKEY_DEMO.md` (password `Demo@2026`).
 
 ## 4. HTTPS
 
-After the DNS record resolves to `201.18.207.114`:
+**Enabled 12 Nov 2026** — Let's Encrypt certificate for `funkeymonkey.idyllictechnology.com`
+(HTTP redirects to HTTPS), renewed automatically by `certbot.timer`. Check with
+`sudo certbot certificates -d funkeymonkey.idyllictechnology.com`.
+
+To issue it again (e.g. on a rebuild), once the DNS record resolves to `201.18.207.114`:
 
 ```bash
 sudo certbot --nginx -d funkeymonkey.idyllictechnology.com --redirect
