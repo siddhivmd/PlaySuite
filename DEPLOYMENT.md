@@ -1,322 +1,119 @@
-# Kids Funkey Monkey --- Deployment Guide
+# Funkey Monkey — Deployment Guide
 
-This document describes the current **production deployment on the
-Hostinger VPS** and the simple steps to update it in the future.
+Demo & testing deployment, set up 12 November 2026.
 
-## 1. Quick Update (Use This First)
+## 1. Details
 
-After pushing your code changes to the GitHub `main` branch, connect to
-the Hostinger VPS over SSH and run:
+| Setting | Value |
+|---|---|
+| Domain | `funkeymonkey.idyllictechnology.com` (DNS **A** record → `201.18.207.114`) |
+| Server | VPS `201.18.207.114` (hostname `srv2119129`), Ubuntu 24.04 |
+| Project directory | `/var/www/funkeymonkey` |
+| Git repository | `git@github.com:idyllic2016/funkey-monkey.git`, branch `main` |
+| Python virtualenv | `/var/www/funkeymonkey/venv` |
+| WSGI app | `wsgi:app` (Gunicorn, 1 worker × 8 threads) |
+| systemd service | `funkeymonkey.service` (runs as system user `funkeymonkey`) |
+| Gunicorn bind | `127.0.0.1:8003` |
+| Nginx site | `/etc/nginx/sites-available/funkeymonkey` (symlinked in `sites-enabled`) |
+| Static files | served by nginx from `/var/www/funkeymonkey/app/static/` |
+| Environment file | `/var/www/funkeymonkey/.env` (root:funkeymonkey, mode 640 — never commit) |
+| Database | SQLite demo database `/var/www/funkeymonkey/demo/funkeymonkey_demo.db` (`DEMO=1`) |
 
-``` bash
+The server also hosts other applications (`atsbackend` :8001, `jobsbackend` :8002, docker :5001,
+MySQL, MongoDB, Qdrant). **Do not change their services, ports, nginx files or databases.**
+Funkey Monkey does not use the server's MySQL.
+
+Request flow: browser → nginx (80/443) → Gunicorn `127.0.0.1:8003` → Flask → SQLite.
+
+## 2. Update after pushing to `main`
+
+```bash
 cd /var/www/funkeymonkey
 git pull origin main
+venv/bin/pip install -r requirements.txt      # only if requirements.txt changed
 sudo systemctl restart funkeymonkey
+sudo systemctl status funkeymonkey --no-pager
 ```
 
-Check the service if needed:
+If `git pull` reports local changes, stop and inspect them; don't `reset --hard` blindly.
 
-``` bash
-sudo systemctl status funkeymonkey
-```
+## 3. Reset the demo data
 
-Then open https://funkeymonkey.example and confirm the site works.
+Rebuilds two weeks of sample data dated **today** (run it on the morning of a demo or a test round):
 
-**If `requirements.txt` has changed**, install the updated Python
-dependencies before restarting:
-
-``` bash
+```bash
 cd /var/www/funkeymonkey
-source venv/bin/activate
-pip install -r requirements.txt
-deactivate
-sudo systemctl restart funkeymonkey
+sudo systemctl stop funkeymonkey
+sudo -u funkeymonkey env HOME=/tmp venv/bin/python scripts/seed_funkeymonkey_demo.py
+sudo systemctl start funkeymonkey
 ```
 
-If `requirements.txt` has not changed, you can skip the
-dependency-installation commands.
+Logins after a reset: see `docs/FUNKEY_MONKEY_DEMO.md` (password `Demo@2026`).
 
-> Run `git pull origin main` from the project directory. If Git reports
-> a local-change or permission error, stop and inspect the error rather
-> than deleting files or changing permissions blindly.
+## 4. HTTPS
 
-### Scheduled jobs (Oct 2026 release)
+After the DNS record resolves to `201.18.207.114`:
 
-Automatic check-out, expiring held entries and tablet requests, and the
-daily birthday WhatsApp wishes run **inside the app** every minute
-(`app/services/scheduler.py`) -- no cron line is needed. Every job is safe
-to run from several gunicorn workers at once. To check one round by hand:
-
-``` bash
-cd /var/www/funkeymonkey && FLASK_APP=wsgi:app venv/bin/flask run-scheduled
-```
-
-Nothing happens until an Admin switches **Automatic Check-out** or
-**Birthday Messages** on in Settings for a zone. The birthday template must
-be approved in Meta's WhatsApp Manager first (docs/OCT_2026_FEATURES_API.md,
-section 11). `SCHEDULER_ENABLED=false` in `.env` turns the scheduler off.
-
-------------------------------------------------------------------------
-
-## 2. Production Details
-
-  Setting                      Value
-  ---------------------------- ----------------------------------------------
-  Application                  Kids Funkey Monkey
-  Production domain            https://funkeymonkey.example
-  WWW domain                   https://www.funkeymonkey.example
-  VPS                          Hostinger
-  VPS public IP                `82.112.238.8`
-  Operating system             Ubuntu 24.04.5 LTS
-  Project directory            `/var/www/funkeymonkey`
-  Git repository               `git@github.com:idyllic2016/funkeymonkey.git`
-  Branch                       `main`
-  Python virtual environment   `/var/www/funkeymonkey/venv`
-  WSGI application             `wsgi:app`
-  systemd service              `funkeymonkey.service`
-  Gunicorn bind address        `127.0.0.1:8006`
-  Nginx site config            `/etc/nginx/sites-available/funkeymonkey`
-  Nginx enabled config         `/etc/nginx/sites-enabled/funkeymonkey`
-  Static files                 `/var/www/funkeymonkey/app/static/`
-  Environment file             `/var/www/funkeymonkey/.env`
-  MySQL database               `funkeymonkey`
-  MySQL database user          `ispl_local`
-
-**Security:** Do not add database passwords, API tokens, or other
-secrets to this document or commit the `.env` file to Git.
-
-------------------------------------------------------------------------
-
-## 3. Application Architecture
-
-The production request flow is:
-
-1.  Visitors open the site over HTTPS.
-2.  Nginx handles HTTPS and serves static files.
-3.  Nginx forwards application requests to Gunicorn at `127.0.0.1:8006`.
-4.  Gunicorn runs the Flask application through `wsgi:app`.
-5.  The application connects to the local MySQL database.
-
-The application is managed by `systemd`, so it can start automatically
-after a server reboot and restart after a failure according to its
-service configuration.
-
-------------------------------------------------------------------------
-
-## 4. Useful Commands
-
-### Check application status
-
-``` bash
-sudo systemctl status funkeymonkey
-```
-
-### Restart the application
-
-``` bash
-sudo systemctl restart funkeymonkey
-```
-
-### View recent application logs
-
-``` bash
-sudo journalctl -u funkeymonkey -n 100 --no-pager
-```
-
-### Follow application logs live
-
-``` bash
-sudo journalctl -u funkeymonkey -f
-```
-
-### Check Nginx configuration
-
-``` bash
-sudo nginx -t
-```
-
-### Reload Nginx after an Nginx configuration change
-
-Only do this if you changed an Nginx configuration:
-
-``` bash
+```bash
+sudo certbot --nginx -d funkeymonkey.idyllictechnology.com --redirect
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-### Check Nginx status
+Certbot only edits the Funkey Monkey site file and renews automatically.
 
-``` bash
-sudo systemctl status nginx
+## 5. Useful commands
+
+```bash
+sudo systemctl status funkeymonkey --no-pager
+sudo journalctl -u funkeymonkey -n 100 --no-pager      # recent logs
+sudo journalctl -u funkeymonkey -f                     # follow logs
+curl -I -H "Host: funkeymonkey.idyllictechnology.com" http://127.0.0.1/login
+sudo nginx -t                                          # always before reloading nginx
 ```
 
-------------------------------------------------------------------------
+Only reload nginx (`systemctl reload nginx`) after `nginx -t` succeeds — a reload is graceful and
+does not interrupt the other sites.
 
-## 5. Deployment Steps in Detail
+## 6. How it was installed (for a rebuild)
 
-For normal code updates, use the **Quick Update** commands in Section 1.
-The steps below are for reference when a more detailed deployment is
-needed.
+1. `useradd --system --no-create-home --shell /usr/sbin/nologin funkeymonkey`
+2. `git clone git@github.com:idyllic2016/funkey-monkey.git /var/www/funkeymonkey`
+3. `python3 -m venv venv && venv/bin/pip install -r requirements.txt`
+4. `.env` with `APP_ENV=production`, `DEMO=1`, random `FLASK_SECRET_KEY`, `JWT_SECRET_KEY`,
+   `PAYMENT_SIM_SECRET`, `PAYMENT_SIM_WEBHOOK_SECRET`, `SCHEDULER_ENABLED=true`
+   (see `.env.example`); `chown root:funkeymonkey .env && chmod 640 .env`
+5. `mkdir demo && chown funkeymonkey:funkeymonkey demo`, then the reset command in section 3
+6. systemd unit:
 
-1.  Push the intended changes to the repository's `main` branch.
-2.  SSH into the Hostinger VPS.
-3.  Go to `/var/www/funkeymonkey`.
-4.  Run `git pull origin main`.
-5.  If Python dependencies changed, activate `venv` and run
-    `pip install -r requirements.txt`.
-6.  Restart the application with `sudo systemctl restart funkeymonkey`.
-7.  Check `sudo systemctl status funkeymonkey` and review logs if the
-    service does not start.
-8.  Open both production URLs and test the important functionality.
+```ini
+[Unit]
+Description=Funkey Monkey (Flask / Gunicorn) - demo & testing
+After=network.target
 
-Do not delete the project directory, recreate the database, or re-import
-a backup for an ordinary code update.
+[Service]
+User=funkeymonkey
+Group=funkeymonkey
+WorkingDirectory=/var/www/funkeymonkey
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=funkeymonkey
+Environment=HOME=/run/funkeymonkey
+ExecStart=/var/www/funkeymonkey/venv/bin/gunicorn --workers 1 --threads 8 --timeout 60 --bind 127.0.0.1:8003 --access-logfile - wsgi:app
+Restart=always
+RestartSec=3
 
-------------------------------------------------------------------------
-
-## 6. Environment Configuration
-
-The production environment file is:
-
-``` text
-/var/www/funkeymonkey/.env
+[Install]
+WantedBy=multi-user.target
 ```
 
-It contains environment-specific configuration, including sensitive
-values. Keep it private and do not paste its contents into chat, logs,
-GitHub, or this document.
+One worker on purpose: the demo database is SQLite and the app runs its own scheduler.
 
-If the application needs a new environment variable, update the
-production `.env` file carefully and restart the service afterward. Do
-not overwrite the entire production `.env` with an example file from the
-repository.
+7. nginx site: `listen 80`, `server_name funkeymonkey.idyllictechnology.com`, `/static/` aliased to
+   `app/static/`, everything else `proxy_pass http://127.0.0.1:8003` with `Host`, `X-Real-IP`,
+   `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`; `client_max_body_size 5m`.
+8. `nginx -t && systemctl reload nginx`, then HTTPS (section 4).
 
-------------------------------------------------------------------------
+## 7. Moving to production later
 
-## 7. Database
-
-The production MySQL database is named `funkeymonkey` and is hosted on
-the Hostinger VPS. The application uses the MySQL user `ispl_local`.
-
-For routine code deployments, **do not drop, recreate, or re-import the
-database**.
-
-Before any database migration or destructive database operation:
-
--   Confirm the target server and database name.
--   Take a fresh database backup.
--   Review the migration and its impact.
--   Verify the backup exists and is usable before proceeding.
-
-Database credentials must remain in the private `.env` file and must not
-be recorded here.
-
-------------------------------------------------------------------------
-
-## 8. Nginx and HTTPS
-
--   Nginx site configuration: `/etc/nginx/sites-available/funkeymonkey`
--   Enabled site configuration: `/etc/nginx/sites-enabled/funkeymonkey`
--   Application upstream: `http://127.0.0.1:8006`
--   HTTPS domains: `funkeymonkey.example` and
-    `www.funkeymonkey.example`
-
-HTTPS certificates were installed with Certbot for both domains, and
-HTTP redirects to HTTPS.
-
-If changing Nginx configuration, test it first:
-
-``` bash
-sudo nginx -t
-```
-
-Only if the test passes, reload Nginx:
-
-``` bash
-sudo systemctl reload nginx
-```
-
-Avoid changing Nginx configuration for other applications on the VPS.
-
-------------------------------------------------------------------------
-
-## 9. Troubleshooting
-
-### Site is unavailable
-
-Check the application and web server:
-
-``` bash
-sudo systemctl status funkeymonkey
-sudo systemctl status nginx
-sudo journalctl -u funkeymonkey -n 100 --no-pager
-```
-
-### Application service fails after an update
-
-Review the error logs:
-
-``` bash
-sudo journalctl -u funkeymonkey -n 100 --no-pager
-```
-
-Common things to check include Python errors, missing dependencies,
-invalid environment configuration, and database connectivity.
-
-### Code update fails
-
-Confirm the current directory and Git status:
-
-``` bash
-cd /var/www/funkeymonkey
-git status
-```
-
-If Git reports local changes, inspect them before deciding how to
-proceed. Do not use destructive commands such as `git reset --hard`
-unless you intentionally want to discard local changes and have
-confirmed what will be lost.
-
-### Nginx configuration test fails
-
-Do not reload Nginx until the configuration test passes. Review the
-reported file and line, correct the issue, and run `sudo nginx -t`
-again.
-
-------------------------------------------------------------------------
-
-## 10. Migration and Server Notes
-
--   **Current production host:** Hostinger VPS (`82.112.238.8`).
--   **Current production project path:** `/var/www/funkeymonkey`.
--   **Current application port:** `8006`.
--   The old Kids Funkey Monkey application deployment was removed from the AWS
-    EC2 instance after migration.
--   The AWS EC2 instance itself was **not terminated** because it hosts
-    other applications. Do not stop or terminate that instance as part
-    of a Kids Funkey Monkey deployment.
--   Other applications are running on the Hostinger VPS. Do not change
-    their services, ports, Nginx configurations, or databases when
-    updating Kids Funkey Monkey.
-
-------------------------------------------------------------------------
-
-## 11. Deployment Checklist
-
-For a normal code update:
-
--   [ ] Changes are pushed to GitHub `main`.
--   [ ] Run `cd /var/www/funkeymonkey`.
--   [ ] Run `git pull origin main`.
--   [ ] Install dependencies only if `requirements.txt` changed.
--   [ ] Run `sudo systemctl restart funkeymonkey`.
--   [ ] Check `sudo systemctl status funkeymonkey`.
--   [ ] Test `https://funkeymonkey.example`.
--   [ ] Check application logs if anything fails.
-
-**Normal update command sequence:**
-
-``` bash
-cd /var/www/funkeymonkey
-git pull origin main
-sudo systemctl restart funkeymonkey
-```
+For real trading, switch from the demo SQLite file to MySQL: create a dedicated database and user,
+set `DEMO` unset and `DB_*` in `.env`, run `flask --app wsgi init-db`, and raise Gunicorn workers.
+Take a backup before any database change.
