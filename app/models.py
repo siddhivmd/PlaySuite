@@ -258,6 +258,11 @@ class CheckinSession(db.Model):
     created_by_name = db.Column(db.String(120), nullable=True)
 
     check_in_time = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    # The real first entry of a visit reopened by a gate re-entry. While such a
+    # kid is back inside, check_in_time is the countdown base (time left +
+    # planned minutes, which the Android app also counts down from), so lists,
+    # exports and reports show this instead (``entered_at``).
+    first_entry_at = db.Column(db.DateTime, nullable=True)
     planned_duration = db.Column(db.Integer, nullable=False)
     base_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     paid_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
@@ -388,6 +393,14 @@ class CheckinSession(db.Model):
     # number beside the main one, and a lazy load would be a query per row.
     customer = db.relationship("Customer", lazy="joined", foreign_keys=[customer_id])
 
+    @property
+    def entered_at(self):
+        """When the kid really came in (first_entry_at while a re-entered kid
+        is back inside, else check_in_time)."""
+        if self.status == "checked_in" and self.first_entry_at is not None:
+            return self.first_entry_at
+        return self.check_in_time
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -403,6 +416,9 @@ class CheckinSession(db.Model):
             "billNumber": self.bill_number,
             "createdByName": self.created_by_name,
             "checkInTime": to_iso_utc(self.check_in_time),
+            # When the kid really came in: for display. checkInTime stays the
+            # countdown base (see first_entry_at).
+            "enteredAt": to_iso_utc(self.entered_at),
             "plannedDuration": self.planned_duration,
             "baseAmount": float(self.base_amount),
             "paidAmount": float(self.paid_amount) if self.paid_amount is not None else 0,

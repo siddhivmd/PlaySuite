@@ -6,6 +6,8 @@ API:    /api/pos/* — see docs/FUNKEY_MONKEY_API.md (POS section).
 Revenue rule: only ``payments`` rows with source_type="pos_order" are money
 received. A "tab" order is owed, not revenue, until it is settled.
 """
+from datetime import datetime
+
 from flask import Blueprint, g, jsonify, render_template, request
 
 from ..extensions import db

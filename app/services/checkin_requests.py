@@ -186,6 +186,15 @@ def approve(request_row, admin, *, payment_method, upi_amount, expected_amount=N
             conflict = visits.open_session_error(child, firm)
             if conflict:
                 raise conflict
+            # A gate ticket with time left today: no second visit from the
+            # tablet (a manager can still check the kid in at reception).
+            from .gate import _left_text, reentry_ticket
+
+            held = reentry_ticket(child.id)
+            if held:
+                raise visits.VisitError(
+                    409, f"{child.name} has a gate ticket ({held[0].ticket_number}) with {_left_text(held[1])} "
+                         "left today. Scan it at the gate instead.", code="TICKET_TIME_LEFT")
         participants_state["children"] = children
         return customer, children
 

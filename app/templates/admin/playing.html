@@ -85,8 +85,21 @@
     <div class="adm-confirm-row adm-mt" id="ccCollectRow" hidden><span>To collect now</span><strong id="ccCollectTotal">—</strong></div>
     <div class="adm-info-line adm-text-secondary" id="ccTabLoading" hidden><i class="bi bi-hourglass-split"></i> <span>Checking the café tab…</span></div>
 
+    <!-- A kid who came in through the gate: leaving for good closes the ticket;
+         coming back later keeps the time left for a re-entry at the gate. -->
+    <div id="ccLeavingWrap" hidden>
+      <label class="adm-form-label adm-mt">Is the kid leaving for good?</label>
+      <div class="adm-choice-group" id="ccLeaving"></div>
+      <div class="adm-info-line adm-text-secondary" id="ccLeavingNote"></div>
+    </div>
+
     <div id="returnGiftChoiceStep">
-      <div class="adm-confirm-question"><i class="bi bi-gift"></i> Give a return gift?</div>
+      <div class="adm-confirm-question" id="ccGiftQuestion"><i class="bi bi-gift"></i> Give a return gift?</div>
+      <!-- Checked out before and back in through the gate: the gift was already
+           answered at the first check-out, so it isn't asked (or given) again. -->
+      <div class="adm-info-line adm-text-secondary" id="ccGiftDoneNote" hidden>
+        <i class="bi bi-gift"></i> <span id="ccGiftDoneText"></span>
+      </div>
       <!-- A package allows one return gift per hour; past that only No is offered. -->
       <div class="adm-info-line adm-text-secondary" id="packageGiftLimitNote" hidden>
         <i class="bi bi-info-circle"></i> <span>This kid's package has had all its return gifts (one per hour).</span>
@@ -354,18 +367,42 @@ function resetReturnGiftStep() {
   setReturnGiftNameError(null);
 }
 
+const LEAVING_CHOICES = [
+  { value: 'final', label: '<i class="bi bi-house-door"></i> Leaving for good' },
+  { value: 'return', label: '<i class="bi bi-arrow-repeat"></i> Coming back later' },
+];
+function updateLeavingNote(value) {
+  document.getElementById('ccLeavingNote').textContent = value === 'return'
+    ? 'Their time left is kept: scan the ticket at the gate when they come back (uses one re-entry).'
+    : 'The ticket is closed: the gate will not let them back in on it.';
+}
+
 function askCheckout(id) {
   const item = latestPlaying.find((c) => c.id === id);
   if (!item) return;
   pendingCheckout = item;
   document.getElementById('ccKidName').textContent = item.childName;
-  document.getElementById('ccTime').textContent = parseUTCDate(item.checkInTime)
+  // The real entry time (checkInTime is the countdown base after a re-entry).
+  document.getElementById('ccTime').textContent = parseUTCDate(item.enteredAt || item.checkInTime)
     .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   resetReturnGiftStep();
   resetExtraGift();
   const giftsUsedUp = item.packageGiftsLeft === 0;
-  document.getElementById('btnReturnGiftYes').hidden = giftsUsedUp;
-  document.getElementById('packageGiftLimitNote').hidden = !giftsUsedUp;
+  // Answered at an earlier check-out (the kid came back in through the gate).
+  const giftAnswered = item.returnGift === true || item.returnGift === false;
+  document.getElementById('btnReturnGiftYes').hidden = giftsUsedUp || giftAnswered;
+  document.getElementById('packageGiftLimitNote').hidden = !giftsUsedUp || giftAnswered;
+  document.getElementById('ccGiftQuestion').style.display = giftAnswered ? 'none' : '';
+  document.getElementById('ccGiftDoneNote').hidden = !giftAnswered;
+  document.getElementById('ccGiftDoneText').textContent = giftAnswered
+    ? `Return gift already answered at the first check-out: ${returnGiftLabel(item.returnGift, item.returnGiftName)}.` : '';
+  document.getElementById('btnReturnGiftNo').textContent = giftAnswered ? 'Check out' : 'No';
+  // Came in through the gate: leaving for good, or coming back later?
+  document.getElementById('ccLeavingWrap').hidden = !item.gateInside;
+  if (item.gateInside) {
+    renderChoiceButtons(document.getElementById('ccLeaving'), LEAVING_CHOICES, 'final', updateLeavingNote);
+    updateLeavingNote('final');
+  }
   // Socks are not asked about: a kid who bought them takes them home.
   document.getElementById('returnGiftChoiceStep').style.display = 'block';
   document.getElementById('checkoutConfirmOverlay').style.display = 'flex';
@@ -552,6 +589,9 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
     if (returnGift && returnGiftName) payload.returnGiftName = returnGiftName;
     if (extraGift) payload.extraGift = extraGift;
     if (tab) payload.tab = tab;
+    if (pendingCheckout.gateInside) {
+      payload.leaving = choiceGroupValue(document.getElementById('ccLeaving')) || 'final';
+    }
     const { ok, data } = await apiSend(`/api/checkins/${pendingCheckout.id}`, 'PATCH', payload);
     document.getElementById('checkoutConfirmOverlay').style.display = 'none';
     if (!ok) {

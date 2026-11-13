@@ -47,6 +47,7 @@ const FM_STATUS_TAGS = {
     // tickets
     not_entered: ['Not entered', 'fm-tag-blue'], active: ['Active', 'fm-tag-green'],
     exited: ['Exited', 'fm-tag-muted'], expired: ['Expired', 'fm-tag-red'], void: ['Void', 'fm-tag-muted'],
+    closed: ['Left for the day', 'fm-tag-muted'],
     // parties
     pending: ['Pending payment', 'fm-tag-yellow'], partially_paid: ['Partially paid', 'fm-tag-violet'],
     confirmed: ['Confirmed', 'fm-tag-green'], completed: ['Completed', 'fm-tag-blue'],
