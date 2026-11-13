@@ -755,6 +755,8 @@
     $('doneTotal').textContent = fmMoney(order.total);
     $('doneNumber').textContent = order.orderNumber;
     $('doneChange').textContent = change ? `Return change: ${fmMoney(change)}` : '';
+    // Unpaid: a bill (payment due), not a receipt.
+    $('btnDoneReceipt').innerHTML = `<i class="bi bi-printer"></i> ${tab ? 'Print bill' : 'Receipt'}`;
     fmOpenModal('doneModal');
     resetSale();
     loadCatalog();
@@ -855,8 +857,9 @@
     fmCloseModal('settleModal');
     openPay({
       amount: settleCtx.tab.total, title: 'Settle tab', subtitle: `${ids.length} tab order${ids.length === 1 ? '' : 's'} · amount due`,
+      canSendReceipt: true,  // paid now: the bills become receipts
       onConfirm: async (payments, extra) => {
-        const res = await fmSend('/api/pos/tabs/settle', 'POST', { orderIds: ids, payments });
+        const res = await fmSend('/api/pos/tabs/settle', 'POST', { orderIds: ids, payments, sendReceipt: extra.sendReceipt });
         fmCloseModal('payModal');
         flash(`Tab settled · ${fmMoney(res.total)}${extra.change ? ' · change ' + fmMoney(extra.change) : ''}`);
         if (state.link && state.link.customer.id === settleCtx.customerId) {
@@ -886,7 +889,7 @@
       <div class="fm-num"><strong>${fmMoney(o.total)}</strong>${o.amountRefunded ? `<div class="fm-neg" style="font-size:.8rem;">−${fmMoney(o.amountRefunded)}</div>` : ''}</div>
       <div class="pos-order-items">${o.lines.map((l) => `${l.quantity}× ${escapeHtml(l.name)}`).join(', ')}</div>
       <div class="pos-order-actions">
-        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${o.id}"><i class="bi bi-printer"></i> Receipt</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${o.id}"><i class="bi bi-printer"></i> ${['paid', 'partially_refunded', 'refunded'].includes(o.status) ? 'Receipt' : 'Bill'}</button>
         ${state.settings.isManager && ['paid', 'partially_refunded'].includes(o.status) ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-refund="${o.id}"><i class="bi bi-arrow-counterclockwise"></i> Refund</button>` : ''}
         ${state.settings.isManager && o.status === 'tab' ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-writeoff="${o.id}"><i class="bi bi-journal-x"></i> Write off</button>
           <button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-void="${o.id}"><i class="bi bi-x-circle"></i> Void</button>` : ''}

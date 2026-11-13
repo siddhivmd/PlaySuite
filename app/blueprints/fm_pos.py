@@ -248,9 +248,20 @@ def create_order():
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
-    if data.get("sendReceipt") and order.phone:
+    if data.get("sendReceipt") and order.phone and order.status in RECEIPT_STATUSES:
         _send_receipt(order)
     return jsonify(pos.order_detail(order)), 201
+
+
+# A receipt says the money was received: only for orders that were paid. An
+# unpaid tab is a bill (printed as "payment due"; the family gets a tab
+# reminder, not a receipt), and a void or written-off order has no receipt.
+RECEIPT_STATUSES = ("paid", "partially_refunded", "refunded")
+NO_RECEIPT_REASONS = {
+    "tab": "This order is on a tab and not paid yet. Send a tab reminder from Open tabs instead.",
+    "void": "This order was voided, so there is no receipt to send.",
+    "written_off": "This order was written off unpaid, so there is no receipt to send.",
+}
 
 
 def _send_receipt(order):
@@ -311,6 +322,8 @@ def send_receipt(order_id):
         order = pos.get_order(g.firm_id, order_id)
     except FmError as exc:
         return _fail(exc)
+    if order.status not in RECEIPT_STATUSES:
+        return jsonify({"error": NO_RECEIPT_REASONS.get(order.status, "This order has no receipt to send.")}), 409
     if not order.phone:
         return jsonify({"error": "Link a family to send the receipt"}), 400
     _send_receipt(order)
@@ -420,11 +433,17 @@ def remind_tab():
 @role_required(*fm.POS)
 @firm_required
 def settle_tab():
+    data = request.get_json(silent=True) or {}
     try:
-        orders = pos.settle_tab(_firm(), request.get_json(silent=True) or {})
+        orders = pos.settle_tab(_firm(), data)
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
+    # Now paid: each bill becomes a receipt, sent if the till asked for it.
+    if data.get("sendReceipt"):
+        for order in orders:
+            if order.phone:
+                _send_receipt(order)
     return jsonify({"orders": [pos.order_detail(o) for o in orders],
                     "total": round(sum(money(o.total) for o in orders), 2)})
 

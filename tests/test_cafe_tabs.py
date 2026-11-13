@@ -313,6 +313,40 @@ def test_write_off_is_manager_only_and_restocks_nothing(client, staff, manager, 
     assert "WRITTEN OFF" in receipt
 
 
+# ── Bill, not receipt, until paid ───────────────────────────────────────
+
+def test_an_unpaid_tab_prints_as_a_bill_and_gets_no_receipt(client, staff, firm):
+    customer, _ = make_family("9811100030")
+    order = client.post("/api/pos/orders", json={
+        "items": [{"productId": product(firm, "CF-BV-001").id, "quantity": 1}], "mode": "tab",
+        "customerId": customer.id, "sendReceipt": True}, headers=staff).get_json()
+    assert NotificationLog.query.filter_by(event="pos_receipt").count() == 0
+
+    bill = client.get(f"/api/pos/orders/{order['id']}/receipt.html", headers=staff).get_data(as_text=True)
+    assert "<title>Bill " in bill and "PAYMENT DUE" in bill and "This is not a receipt" in bill
+
+    refused = client.post(f"/api/pos/orders/{order['id']}/send-receipt", headers=staff)
+    assert refused.status_code == 409 and "tab reminder" in refused.get_json()["error"]
+    assert NotificationLog.query.filter_by(event="pos_receipt").count() == 0
+
+    # Settled: the same bill number is now a receipt, sent when asked.
+    settled = client.post("/api/pos/tabs/settle", json={
+        "orderIds": [order["id"]], "payments": [{"method": "cash", "amount": 99}], "sendReceipt": True}, headers=staff)
+    assert settled.status_code == 200, settled.get_json()
+    assert NotificationLog.query.filter_by(event="pos_receipt").count() == 1
+    receipt = client.get(f"/api/pos/orders/{order['id']}/receipt.html", headers=staff).get_data(as_text=True)
+    assert "<title>Receipt " in receipt and "PAYMENT DUE" not in receipt
+    assert client.post(f"/api/pos/orders/{order['id']}/send-receipt", headers=staff).status_code == 200
+
+
+def test_no_receipt_for_a_written_off_order(client, staff, manager, firm):
+    customer, _ = make_family("9811100031")
+    order = on_tab(client, staff, firm, customerId=customer.id)
+    client.post(f"/api/pos/orders/{order['id']}/write-off", json={"reason": "Unreachable"}, headers=manager)
+    refused = client.post(f"/api/pos/orders/{order['id']}/send-receipt", headers=staff)
+    assert refused.status_code == 409 and "written off" in refused.get_json()["error"]
+
+
 # ── 5: the unpaid tabs list and reminders ───────────────────────────────
 
 def _age(order_id, days):

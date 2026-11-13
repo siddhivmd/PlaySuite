@@ -3,7 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Receipt {{ order.orderNumber }}</title>
+{#- A receipt says the money was received. An unpaid tab is a bill (payment
+    due), and a void or written-off order is neither: same bill number and
+    GST lines, but never worded as paid. -#}
+{% set paid = order.status in ('paid', 'partially_refunded', 'refunded') %}
+{% set doc = 'Receipt' if paid else 'Bill' %}
+<title>{{ doc }} {{ order.orderNumber }}</title>
 <style>
   @page { size: 80mm auto; margin: 4mm; }
   * { box-sizing: border-box; }
@@ -28,7 +33,7 @@
 </style>
 </head>
 <body>
-<div class="bar"><button class="print" onclick="window.print()">Print receipt</button><button class="close" onclick="window.close()">Close</button></div>
+<div class="bar"><button class="print" onclick="window.print()">Print {{ doc|lower }}</button><button class="close" onclick="window.close()">Close</button></div>
 <div class="paper">
   <div class="c">
     <div class="brand">{{ firm.name }}</div>
@@ -36,6 +41,9 @@
     {% if firm.phone %}<div class="muted">Ph: {{ firm.phone }}</div>{% endif %}
     {% if settings.gstin %}<div class="muted">GSTIN: {{ settings.gstin }}</div>{% endif %}
     <div class="b" style="margin-top:4px">TAX INVOICE</div>
+    {% if order.status == 'tab' %}<div class="tag">BILL — PAYMENT DUE</div>
+    {% elif order.status == 'written_off' %}<div class="tag">BILL — NOT PAID (WRITTEN OFF)</div>
+    {% elif order.status == 'void' %}<div class="tag">CANCELLED BILL</div>{% endif %}
   </div>
   <hr>
   <table>
@@ -57,7 +65,7 @@
   <table>
     <tr><td>Subtotal</td><td class="r">{{ '%.2f'|format(order.subtotal) }}</td></tr>
     {% if order.discountAmount > 0 %}<tr><td>Discount</td><td class="r">-{{ '%.2f'|format(order.discountAmount) }}</td></tr>{% endif %}
-    <tr class="total"><td>TOTAL (incl. GST)</td><td class="r">Rs. {{ '%.2f'|format(order.total) }}</td></tr>
+    <tr class="total"><td>{{ 'AMOUNT DUE' if order.status == 'tab' else 'TOTAL' }} (incl. GST)</td><td class="r">Rs. {{ '%.2f'|format(order.total) }}</td></tr>
   </table>
   <hr>
   <table>
@@ -68,7 +76,8 @@
   </table>
   <hr>
   {% if order.status == 'tab' %}
-    <div class="c"><span class="tag">ON TAB — PAY AT EXIT</span></div>
+    <div class="c"><span class="tag">NOT PAID — ON TAB, PAY AT EXIT</span></div>
+    <div class="c muted" style="margin-top:2px">This is not a receipt. A receipt is issued once paid.</div>
   {% elif order.status == 'written_off' %}
     <div class="c"><span class="tag">WRITTEN OFF — NOT PAID</span></div>
   {% else %}
