@@ -69,6 +69,8 @@
   <hr>
   {% if order.status == 'tab' %}
     <div class="c"><span class="tag">ON TAB — PAY AT EXIT</span></div>
+  {% elif order.status == 'written_off' %}
+    <div class="c"><span class="tag">WRITTEN OFF — NOT PAID</span></div>
   {% else %}
   <table>
     {% for p in order.payments %}

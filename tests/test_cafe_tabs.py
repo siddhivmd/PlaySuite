@@ -1,0 +1,304 @@
+"""Café tabs: collected (or let go with a reason) at check-out, held at the
+gate when the branch asks, written off rather than voided when never paid,
+listed by age with reminders, limited by the branch's tab rules, and flagged
+on the Daily Summary."""
+from datetime import datetime, timedelta
+
+import pytest
+
+from app.extensions import db
+from app.fm_models import AuditLog, FmSettings, NotificationLog, Payment, PosOrder, Product
+from app.models import CheckinSession, Child
+from tests.conftest import headers, login, make_family, make_user
+
+
+@pytest.fixture
+def firm(firms):
+    return firms[0]
+
+
+@pytest.fixture
+def staff(client, firm):
+    make_user("tabs.staff@fm.in", "staff", firm.id)
+    return headers(login(client, "tabs.staff@fm.in"))
+
+
+@pytest.fixture
+def manager(client, firm):
+    make_user("tabs.manager@fm.in", "manager", firm.id)
+    return headers(login(client, "tabs.manager@fm.in"))
+
+
+def product(firm, sku):
+    return Product.query.filter_by(firm_id=firm.id, sku=sku).first()
+
+
+def check_in(client, auth, customer, child, minutes=60):
+    res = client.post("/api/checkins", json={"customerId": customer.id, "childIds": [child.id],
+                                             "plannedDuration": minutes, "paymentMethod": "cash"}, headers=auth)
+    assert res.status_code == 201, res.get_json()
+    return res.get_json()[0]["id"]
+
+
+def on_tab(client, auth, firm, sku="CF-BV-001", qty=1, **link):
+    res = client.post("/api/pos/orders", json={
+        "items": [{"productId": product(firm, sku).id, "quantity": qty}], "mode": "tab", **link}, headers=auth)
+    assert res.status_code == 201, res.get_json()
+    return res.get_json()
+
+
+def checkout(client, auth, checkin_id, **extra):
+    return client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False, **extra}, headers=auth)
+
+
+def tab_revenue(firm):
+    return round(sum(float(p.amount) for p in Payment.query.filter_by(
+        firm_id=firm.id, source_type="pos_order", kind="payment")), 2)
+
+
+def settings(firm):
+    return FmSettings.query.filter_by(firm_id=firm.id).one()
+
+
+# ── 1 + 2: the tab at check-out ─────────────────────────────────────────
+
+def test_check_out_shows_and_collects_the_tab(client, staff, firm):
+    customer, child = make_family("9811100001")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, qty=2, checkinId=visit)  # 2 × 99
+
+    tab = client.get(f"/api/checkins/{visit}/tab", headers=staff).get_json()
+    assert tab["count"] == 1 and tab["total"] == 198.0
+
+    res = checkout(client, staff, visit, tab={"orderIds": [order["id"]], "action": "settle", "paymentMethod": "upi"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["status"] == "checked_out"
+    assert res.get_json()["tab"] == {"action": "settled", "count": 1, "total": 198.0}
+    db.session.expire_all()
+    assert db.session.get(PosOrder, order["id"]).status == "paid"
+    assert tab_revenue(firm) == 198.0
+
+
+def test_tab_can_be_paid_cash_plus_upi_at_check_out(client, staff, firm):
+    customer, child = make_family("9811100002")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, qty=2, checkinId=visit)
+    res = checkout(client, staff, visit, tab={"orderIds": [order["id"]], "action": "settle",
+                                              "paymentMethod": "split", "upiAmount": 150})
+    assert res.status_code == 200, res.get_json()
+    methods = sorted((p.method, float(p.amount)) for p in Payment.query.filter_by(source_id=order["id"],
+                                                                                    source_type="pos_order"))
+    assert methods == [("cash", 48.0), ("upi", 150.0)]
+
+
+def test_leaving_the_tab_unpaid_needs_a_reason_and_is_recorded(client, staff, firm):
+    customer, child = make_family("9811100003")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, checkinId=visit)
+
+    refused = checkout(client, staff, visit, tab={"orderIds": [order["id"]], "action": "leave", "reason": " "})
+    assert refused.status_code == 400
+    assert db.session.get(CheckinSession, visit).status == "checked_in"
+
+    res = checkout(client, staff, visit, tab={"orderIds": [order["id"]], "action": "leave",
+                                              "reason": "Dad will pay tomorrow"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["tab"]["action"] == "left"
+    db.session.expire_all()
+    row = db.session.get(PosOrder, order["id"])
+    assert row.status == "tab" and row.unpaid_note == "Dad will pay tomorrow"
+    assert AuditLog.query.filter_by(action="pos.tab_left_unpaid").count() == 1
+    assert tab_revenue(firm) == 0.0
+
+
+def test_a_tab_that_changed_meanwhile_stops_the_check_out(client, staff, firm):
+    customer, child = make_family("9811100004")
+    visit = check_in(client, staff, customer, child)
+    on_tab(client, staff, firm, checkinId=visit)
+    # The screen was opened before the order was added: it sends an empty tab.
+    res = checkout(client, staff, visit, tab={"orderIds": []})
+    assert res.status_code == 409
+    assert res.get_json()["openTab"]["count"] == 1
+    assert db.session.get(CheckinSession, visit).status == "checked_in"
+
+
+def test_an_older_client_still_checks_out_and_the_tab_stays_owed(client, staff, firm):
+    customer, child = make_family("9811100005")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, checkinId=visit)
+    res = checkout(client, staff, visit)  # no "tab" key: the Android app today
+    assert res.status_code == 200
+    assert res.get_json()["tab"] == {"action": "unpaid", "count": 1, "total": 99.0}
+    assert db.session.get(PosOrder, order["id"]).status == "tab"
+    report = client.get("/api/pos/tabs/unpaid", headers=staff).get_json()
+    assert report["families"][0]["stillPlaying"] is False
+
+
+def test_family_tab_waits_for_the_last_kid(client, staff, firm):
+    customer, first = make_family("9811100006", kid_name="Aarav")
+    second = Child(parent_id=customer.id, name="Diya", gender="Female")
+    db.session.add(second)
+    db.session.commit()
+    visit_a = check_in(client, staff, customer, first)
+    visit_b = check_in(client, staff, customer, second)
+    family_order = on_tab(client, staff, firm, customerId=customer.id)  # not on either kid
+    kid_order = on_tab(client, staff, firm, sku="CF-SN-001", checkinId=visit_a)
+
+    # Diya still playing: Aarav's check-out collects only his own order.
+    assert [o["id"] for o in client.get(f"/api/checkins/{visit_a}/tab", headers=staff).get_json()["orders"]] \
+        == [kid_order["id"]]
+    assert checkout(client, staff, visit_a, tab={"orderIds": [kid_order["id"]], "action": "settle",
+                                                 "paymentMethod": "cash"}).status_code == 200
+    # Diya is the last one out: the family's tab comes with her.
+    tab = client.get(f"/api/checkins/{visit_b}/tab", headers=staff).get_json()
+    assert [o["id"] for o in tab["orders"]] == [family_order["id"]]
+
+
+# ── 3: the gate can hold the exit ───────────────────────────────────────
+
+def test_gate_holds_the_exit_until_the_tab_is_paid(client, firm):
+    from tests.test_fm_gate import scan, sell, sign_waiver
+
+    make_user("reception@fm.in", "staff", firm.id)
+    staff = headers(login(client, "reception@fm.in"))
+    make_user("mgr@fm.in", "manager", firm.id)
+    manager = headers(login(client, "mgr@fm.in"))
+    sign_waiver(client)
+    ticket = sell(client, staff, firm).get_json()["tickets"][0]
+    assert scan(client, staff, ticket["qrPayload"])["result"] == "valid"
+    on_tab(client, staff, firm, gateTicketId=ticket["id"])
+
+    settings(firm).gate_hold_unpaid_tab = True
+    db.session.commit()
+    held = scan(client, staff, ticket["qrPayload"], direction="out")
+    assert held["result"] == "unpaid_tab" and held["accepted"] is False
+    assert "café tab" in held["message"]
+    assert held["ticket"]["inside"] is True
+
+    # A manager can still let them out by hand.
+    out = client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "out", "reason": "Will pay online"},
+                      headers=manager).get_json()
+    assert out["result"] == "exit"
+
+
+def test_gate_lets_them_out_with_a_warning_when_the_setting_is_off(client, firm):
+    from tests.test_fm_gate import scan, sell, sign_waiver
+
+    make_user("reception@fm.in", "staff", firm.id)
+    staff = headers(login(client, "reception@fm.in"))
+    sign_waiver(client)
+    ticket = sell(client, staff, firm).get_json()["tickets"][0]
+    scan(client, staff, ticket["qrPayload"])
+    on_tab(client, staff, firm, gateTicketId=ticket["id"])
+    out = scan(client, staff, ticket["qrPayload"], direction="out")
+    assert out["result"] == "exit" and "Unpaid café tab" in out["message"]
+
+
+# ── 4: write off ────────────────────────────────────────────────────────
+
+def test_write_off_is_manager_only_and_restocks_nothing(client, staff, manager, firm):
+    customer, _ = make_family("9811100007")
+    pizza = product(firm, "CF-PZ-001")
+    order = on_tab(client, staff, firm, sku="CF-PZ-001", customerId=customer.id)
+    stock_after_sale = product(firm, "CF-PZ-001").stock_qty
+
+    assert client.post(f"/api/pos/orders/{order['id']}/write-off", json={"reason": "x"},
+                       headers=staff).status_code == 403
+    assert client.post(f"/api/pos/orders/{order['id']}/write-off", json={},
+                       headers=manager).status_code == 400
+    res = client.post(f"/api/pos/orders/{order['id']}/write-off", json={"reason": "Family unreachable"},
+                      headers=manager)
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["status"] == "written_off"
+    db.session.expire_all()
+    assert db.session.get(Product, pizza.id).stock_qty == stock_after_sale
+    assert tab_revenue(firm) == 0.0
+    assert client.get(f"/api/pos/tabs?customerId={customer.id}", headers=staff).get_json()["count"] == 0
+    summary = client.get("/api/pos/summary", headers=staff).get_json()
+    assert summary["writtenOff"] == 1 and summary["writtenOffTotal"] == 249.0
+    # Done once: neither written off again nor voided afterwards.
+    assert client.post(f"/api/pos/orders/{order['id']}/write-off", json={"reason": "again"},
+                       headers=manager).status_code == 409
+    assert client.post(f"/api/pos/orders/{order['id']}/void", json={"reason": "again"},
+                       headers=manager).status_code == 409
+    receipt = client.get(f"/api/pos/orders/{order['id']}/receipt.html", headers=staff).get_data(as_text=True)
+    assert "WRITTEN OFF" in receipt
+
+
+# ── 5: the unpaid tabs list and reminders ───────────────────────────────
+
+def _age(order_id, days):
+    row = db.session.get(PosOrder, order_id)
+    row.created_at = datetime.utcnow() - timedelta(days=days)
+    db.session.commit()
+
+
+def test_unpaid_tabs_are_grouped_by_age(client, staff, firm):
+    today_family, _ = make_family("9811100008")
+    week_family, _ = make_family("9811100009")
+    old_family, _ = make_family("9811100010")
+    on_tab(client, staff, firm, customerId=today_family.id)
+    _age(on_tab(client, staff, firm, customerId=week_family.id)["id"], 3)
+    _age(on_tab(client, staff, firm, customerId=old_family.id)["id"], 10)
+
+    report = client.get("/api/pos/tabs/unpaid", headers=staff).get_json()
+    assert [f["age"] for f in report["families"]] == ["older", "week", "today"]  # oldest debt first
+    assert report["buckets"]["today"]["count"] == 1 and report["total"] == 297.0
+
+    only_today = client.get(f"/api/pos/tabs/unpaid?date={datetime.utcnow() + timedelta(hours=5, minutes=30):%Y-%m-%d}",
+                            headers=staff).get_json()
+    assert only_today["count"] == 1
+    assert client.get("/api/pos/tabs/unpaid?date=nope", headers=staff).status_code == 400
+
+
+def test_reminder_is_logged_and_not_repeated_within_12_hours(client, staff, firm):
+    customer, _ = make_family("9811100011")
+    on_tab(client, staff, firm, customerId=customer.id)
+    res = client.post("/api/pos/tabs/remind", json={"customerId": customer.id}, headers=staff)
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["total"] == 99.0
+    log = NotificationLog.query.filter_by(event="tab_reminder").one()
+    assert "Rs. 99" in log.body and log.recipient == "9811100011"
+    assert client.post("/api/pos/tabs/remind", json={"customerId": customer.id}, headers=staff).status_code == 409
+    report = client.get("/api/pos/tabs/unpaid", headers=staff).get_json()
+    assert report["families"][0]["lastReminderAt"]
+
+    nobody, _ = make_family("9811100012")
+    assert client.post("/api/pos/tabs/remind", json={"customerId": nobody.id}, headers=staff).status_code == 400
+
+
+# ── 6: tab rules ────────────────────────────────────────────────────────
+
+def test_tab_rules_default_off_and_save(client, manager, firm):
+    data = client.get("/api/fm/settings", headers=manager).get_json()
+    assert data["posTabLimit"] == 0 and data["posTabBlockOld"] is False and data["gateHoldUnpaidTab"] is False
+    saved = client.patch("/api/fm/settings", json={"posTabLimit": 500, "posTabBlockOld": True,
+                                                   "gateHoldUnpaidTab": True}, headers=manager)
+    assert saved.status_code == 200, saved.get_json()
+    assert saved.get_json()["posTabLimit"] == 500
+    assert client.patch("/api/fm/settings", json={"posTabLimit": -1}, headers=manager).status_code == 400
+
+
+def test_tab_limit(client, staff, firm):
+    customer, _ = make_family("9811100013")
+    settings(firm).pos_tab_limit = 200
+    db.session.commit()
+    on_tab(client, staff, firm, qty=2, customerId=customer.id)  # 198, under the limit
+    over = client.post("/api/pos/orders", json={"items": [{"productId": product(firm, "CF-BV-001").id, "quantity": 1}],
+                                                "mode": "tab", "customerId": customer.id}, headers=staff)
+    assert over.status_code == 409
+    assert "limit" in over.get_json()["error"]
+
+
+def test_no_new_tab_while_an_older_one_is_unpaid_when_switched_on(client, staff, firm):
+    customer, _ = make_family("9811100014")
+    _age(on_tab(client, staff, firm, customerId=customer.id)["id"], 2)
+    on_tab(client, staff, firm, customerId=customer.id)  # allowed while the rule is off
+
+    settings(firm).pos_tab_block_old = True
+    db.session.commit()
+    refused = client.post("/api/pos/orders", json={"items": [{"productId": product(firm, "CF-BV-001").id,
+                                                              "quantity": 1}],
+                                                   "mode": "tab", "customerId": customer.id}, headers=staff)
+    assert refused.status_code == 409
+    assert "still owes" in refused.get_json()["error"]

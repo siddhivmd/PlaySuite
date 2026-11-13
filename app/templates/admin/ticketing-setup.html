@@ -52,6 +52,12 @@
             <div><label class="adm-form-label" for="rCapacity">Play arena capacity (kids)</label><input type="number" class="adm-form-control" id="rCapacity" min="1" max="5000"></div>
           </div>
           <div><label class="adm-form-label" for="rDiscount">Most reception can discount without a manager (%)</label><input type="number" class="adm-form-control" id="rDiscount" min="0" max="100" style="max-width:200px"></div>
+
+          <div class="adm-card-title adm-mt" style="margin-bottom:0"><i class="bi bi-cup-hot"></i> Café tabs</div>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rAllowTab" style="width:20px;height:20px"> Allow café &amp; shop orders on a tab (paid at check-out)</label>
+          <div><label class="adm-form-label" for="rTabLimit">Most one family can owe on tabs (₹, 0 = no limit)</label><input type="number" class="adm-form-control" id="rTabLimit" min="0" max="100000" step="1" style="max-width:200px"></div>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rTabBlockOld" style="width:20px;height:20px"> No new tab while the family still owes from an earlier day</label>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rHoldUnpaidTab" style="width:20px;height:20px"> Hold the gate exit until the café tab is paid (a manager's manual exit still lets them out)</label>
         </div>
         <div class="fm-error" id="rulesError"></div>
         <button type="submit" class="adm-btn adm-btn-primary adm-mt"><i class="bi bi-check2"></i> Save rules</button>
@@ -221,6 +227,8 @@ async function loadRules() {
   $('rWaiverRequired').checked = s.waiverRequired; $('rWaiverDays').value = s.waiverValidityDays;
   $('rValidity').value = s.ticketValidityHours; $('rReentry').checked = s.reentryAllowed;
   $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
+  $('rAllowTab').checked = s.posAllowTab; $('rTabLimit').value = s.posTabLimit || 0;
+  $('rTabBlockOld').checked = !!s.posTabBlockOld; $('rHoldUnpaidTab').checked = !!s.gateHoldUnpaidTab;
 }
 $('rulesForm').addEventListener('submit', async (e) => {
   e.preventDefault(); $('rulesError').textContent = '';
@@ -230,8 +238,10 @@ $('rulesForm').addEventListener('submit', async (e) => {
       ticketValidityHours: Number($('rValidity').value), reentryAllowed: $('rReentry').checked,
       maxReentries: Number($('rMaxReentries').value), playCapacity: Number($('rCapacity').value),
       staffDiscountLimitPercent: Number($('rDiscount').value),
+      posAllowTab: $('rAllowTab').checked, posTabLimit: Number($('rTabLimit').value || 0),
+      posTabBlockOld: $('rTabBlockOld').checked, gateHoldUnpaidTab: $('rHoldUnpaidTab').checked,
     });
-    showToast('Gate rules saved');
+    showToast('Rules saved');
   } catch (err) { $('rulesError').textContent = err.message; }
 });
 

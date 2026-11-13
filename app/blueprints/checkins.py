@@ -5,7 +5,8 @@ from flask import Blueprint, Response, g, jsonify, request
 from ..extensions import db
 from ..models import Cancellation, CheckinSession, Child, Customer, Firm
 from ..security import firm_required, firm_scope, get_scoped, role_required
-from ..services import background, notifications, packages, visits
+from ..services import background, notifications, packages, pos, visits
+from ..services.fm_common import FmError
 from ..services.analytics import _resolve_ist_date_bounds
 from ..services.billing import parse_socks_quantity, parse_socks_sizes
 from ..services.features import new_features_enabled, new_features_required
@@ -229,6 +230,43 @@ def checkout_checkin(checkin_id):
     except VisitError as exc:
         return _refused(exc)
 
+    # The kid's unpaid café tab (pos.checkout_tab): collected here, or let go
+    # with a reason. A client that doesn't send "tab" at all (the Android app
+    # until it learns about tabs) checks out as before; the tab stays owed and
+    # shows on the unpaid tabs list as left without paying.
+    tab_request = data.get("tab")
+    tab_orders = pos.checkout_tab(checkin)
+    tab_done = None
+    if tab_request is not None:
+        if not isinstance(tab_request, dict):
+            return jsonify({"error": "tab must be an object"}), 400
+        sent_ids = tab_request.get("orderIds") or []
+        if not isinstance(sent_ids, list) or not all(type(i) is int for i in sent_ids):
+            return jsonify({"error": "tab.orderIds must be a list of order ids"}), 400
+        if sorted(sent_ids) != sorted(o.id for o in tab_orders):
+            return jsonify({"error": "The café tab changed while this was open (an order was added or paid). "
+                                     "Close this and check out again.",
+                            "openTab": pos.tab_summary(tab_orders)}), 409
+        action = tab_request.get("action")
+        if tab_orders:
+            total = round(sum(float(o.total) for o in tab_orders), 2)
+            try:
+                if action == "settle":
+                    parts = pos.payments_from_picker(tab_request, total)
+                    pos.settle_tab(firm, {"orderIds": [o.id for o in tab_orders],
+                                          "payments": [{"method": m, "amount": a} for m, a in parts]})
+                    db.session.commit()
+                    tab_done = {"action": "settled", "count": len(tab_orders), "total": total}
+                elif action == "leave":
+                    reason = pos._clean_text(tab_request.get("reason"), "reason for leaving the tab unpaid", 200,
+                                             required=True)
+                    tab_done = {"action": "left", "count": len(tab_orders), "total": total, "reason": reason}
+                else:
+                    return jsonify({"error": "Choose whether the café tab is paid now or left unpaid"}), 400
+            except FmError as exc:
+                db.session.rollback()
+                return jsonify({"error": exc.message}), exc.status
+
     try:
         visits.check_out(
             checkin,
@@ -240,7 +278,27 @@ def checkout_checkin(checkin_id):
         )
     except VisitError as exc:
         return _refused(exc)
-    return jsonify(checkin.to_dict())
+    body = checkin.to_dict()
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
+        db.session.commit()
+    if tab_done:
+        body["tab"] = tab_done
+    elif tab_orders:
+        body["tab"] = {"action": "unpaid", "count": len(tab_orders),
+                       "total": round(sum(float(o.total) for o in tab_orders), 2)}
+    return jsonify(body)
+
+
+@checkins_bp.route("/<int:checkin_id>/tab", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def checkout_tab(checkin_id):
+    """What the check-out screen should collect from the café tab."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify(pos.tab_summary(pos.checkout_tab(checkin)))
 
 
 @checkins_bp.route("/<int:checkin_id>/extend", methods=["PATCH"])

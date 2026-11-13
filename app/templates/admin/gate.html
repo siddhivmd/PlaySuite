@@ -76,6 +76,7 @@ const RESULT_UI = {
   no_waiver: ['bi-file-earmark-x-fill', 'NO WAIVER'],
   void: ['bi-slash-circle-fill', 'VOID'],
   not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
+  unpaid_tab: ['bi-cup-hot-fill', 'PAY CAFÉ TAB'],
 };
 
 renderChoiceButtons($('dirChoice'), [
@@ -122,7 +123,7 @@ function showResult(r) {
     meta = `<div class="gt-result-who">${escapeHtml(t.childName)}</div>
       <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
   }
-  const tab = r.tab && r.tab.amount > 0 ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
   const box = $('resultBox');
   box.className = `gt-result is-${r.result}`;
   box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
@@ -198,7 +199,7 @@ $('btnFocusMode').addEventListener('click', () => {
   focusInput();
 });
 
-const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn' };
+const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', unpaid_tab: 'warn' };
 async function loadStats() {
   const s = await apiGet('/api/gate/stats');
   if (!s) return;

@@ -107,6 +107,8 @@
     <div class="adm-card" id="stepPay" style="display:none;">
       <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-green"><i class="bi bi-cash-coin"></i></span> <span>Checking In</span></div>
       <div class="adm-kid-chip-row" id="payKidChips"></div>
+      <!-- A returning family that still owes on a café tab: a reminder to collect it. -->
+      <div class="adm-refund-note adm-mt" id="payTabNote" hidden></div>
 
       <div class="adm-form-stack adm-mt">
         <div>
@@ -811,7 +813,24 @@ document.getElementById('btnSaveNewParentKid').addEventListener('click', async (
 
 // `restore` is a held entry's form, picked up: its plans, socks and notes are
 // put back instead of starting fresh.
+// Café tabs live with the family, so one left unpaid on an earlier visit is
+// still owed. Best-effort: a failed lookup just shows nothing.
+let payTabSeq = 0;
+async function showFamilyTabNote(customerId) {
+  const note = document.getElementById('payTabNote');
+  note.hidden = true;
+  if (!customerId) return;
+  const seq = ++payTabSeq;
+  const tab = await apiGet(`/api/pos/tabs?customerId=${customerId}`);
+  if (seq !== payTabSeq || !tab || !tab.count) return;
+  const since = parseUTCDate(tab.orders[0].createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  note.innerHTML = `<i class="bi bi-cup-hot"></i> This family has an unpaid café tab of <strong>${escapeHtml(formatRupees(tab.total))}</strong> `
+    + `(${tab.count} order${tab.count === 1 ? '' : 's'}, since ${escapeHtml(since)}). Please collect it at the café counter.`;
+  note.hidden = false;
+}
+
 function goToPayment(restore) {
+  showFamilyTabNote(activeCustomer && activeCustomer.id);
   const chipRow = document.getElementById('payKidChips');
   chipRow.innerHTML = selectedChildren.map((c) => `<span class="adm-kid-chip">${escapeHtml(c.name)}</span>`).join('');
   const restoredPlans = {};

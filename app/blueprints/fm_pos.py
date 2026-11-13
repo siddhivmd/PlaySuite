@@ -330,6 +330,20 @@ def void_order(order_id):
     return jsonify(pos.order_detail(order))
 
 
+@pos_bp.route("/api/pos/orders/<int:order_id>/write-off", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def write_off_order(order_id):
+    """A tab the family never paid for: closed as a loss, nothing restocked."""
+    try:
+        order = pos.get_order(g.firm_id, order_id, lock=True)
+        pos.write_off_order(_firm(), order, (request.get_json(silent=True) or {}).get("reason"))
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(pos.order_detail(order))
+
+
 @pos_bp.route("/api/pos/orders/<int:order_id>/refund", methods=["POST"])
 @role_required(*fm.MANAGERS)
 @firm_required
@@ -372,6 +386,34 @@ def tabs():
         fam["count"] += 1
         fam["total"] = round(fam["total"] + money(o.total), 2)
     return jsonify(list(families.values()))
+
+
+@pos_bp.route("/api/pos/tabs/unpaid", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def unpaid_tabs():
+    """Every unpaid tab by family and age (?date=YYYY-MM-DD: only that day's)."""
+    day = None
+    raw = request.args.get("date")
+    if raw:
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    return jsonify(pos.unpaid_report(g.firm_id, day))
+
+
+@pos_bp.route("/api/pos/tabs/remind", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def remind_tab():
+    """WhatsApp reminder to a family of what is on their tab."""
+    try:
+        result = pos.remind_family(g.firm_id, (request.get_json(silent=True) or {}).get("customerId"))
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(result)
 
 
 @pos_bp.route("/api/pos/tabs/settle", methods=["POST"])

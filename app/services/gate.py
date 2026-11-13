@@ -11,6 +11,8 @@ a ticket and answers one of:
     no_waiver     waiver required and the family has no valid signature
     void          the ticket was cancelled
     not_inside    an exit scan for a kid who is not inside
+    unpaid_tab    exit held: the family owes on a café tab (only when the
+                  branch's "hold exit" setting is on)
     invalid       nothing matches
 
 Every scan, accepted or not, is written to ``gate_scans``.
@@ -146,10 +148,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
                            operator, code, manual, now)
         overstay = int((now - ticket.play_ends_at).total_seconds() // 60) \
             if ticket.play_ends_at and now > ticket.play_ends_at else 0
+        tab = open_tab(ticket)
+        # Branch setting: no exit while the family owes on a café tab. The
+        # kid stays inside until it is settled; a manager's manual exit
+        # (manual=True, with a reason) still lets them out.
+        if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
+            return _result(ticket, "unpaid_tab",
+                           f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
+                           "Send the parent to the café counter, then scan again.",
+                           "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
         ticket.status = "exited"
-        tab = open_tab(ticket)
         message = f"Goodbye {ticket.child_name}!" + (f" Overstayed {overstay} min." if overstay else "")
         if tab["amount"] > 0:
             message += f" Unpaid café tab {fm.rupees(tab['amount'])} — collect before leaving."
