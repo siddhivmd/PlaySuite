@@ -51,6 +51,7 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        ("fm_settings", "waiver_before_sale", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "overtime_payment_method", "VARCHAR(20)"),
         ("checkin_sessions", "extended", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "extension_amount", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
