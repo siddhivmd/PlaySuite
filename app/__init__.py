@@ -170,6 +170,9 @@ def _ensure_schema(app):
         ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
         ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("events", "receipt_sent_at", "DATETIME NULL"),
+        # Waivers name each kid they cover (NULL = an older, name-only one).
+        ("waiver_signatures", "child_ids_json", "TEXT NULL"),
+        ("waiver_signatures", "request_id", "INT NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
