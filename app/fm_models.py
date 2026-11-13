@@ -68,6 +68,13 @@ class FmSettings(db.Model):
 
     # POS
     pos_allow_tab = db.Column(db.Boolean, nullable=False, default=True)
+    # Most a family may owe on tabs at once (rupees); 0 = no limit.
+    pos_tab_limit = db.Column(db.Integer, nullable=False, default=0)
+    # Refuse a new tab while the family still owes for an earlier day.
+    pos_tab_block_old = db.Column(db.Boolean, nullable=False, default=False)
+    # The gate refuses an exit scan while the kid's family has an unpaid tab
+    # (a manager's manual exit still lets them out).
+    gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
                                default="Thank you for playing at Funkey Monkey!")
@@ -92,6 +99,9 @@ class FmSettings(db.Model):
             "partyOpenTime": self.party_open_time,
             "partyCloseTime": self.party_close_time,
             "posAllowTab": self.pos_allow_tab,
+            "posTabLimit": self.pos_tab_limit or 0,
+            "posTabBlockOld": bool(self.pos_tab_block_old),
+            "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
             "gstin": self.gstin,
             "invoiceFooter": self.invoice_footer,
         }
@@ -250,7 +260,7 @@ class GateScan(db.Model):
     ticket_id = db.Column(db.Integer, db.ForeignKey("gate_tickets.id"), nullable=True, index=True)
     raw_code = db.Column(db.String(120), nullable=False, default="")
     direction = db.Column(db.String(10), nullable=False, default="in")  # in | out
-    # valid | reentry | exit | invalid | expired | already_used | no_waiver | void | not_inside
+    # valid | reentry | exit | invalid | expired | already_used | no_waiver | void | not_inside | unpaid_tab
     result = db.Column(db.String(20), nullable=False)
     message = db.Column(db.String(200), nullable=False, default="")
     manual = db.Column(db.Boolean, nullable=False, default=False)  # a manager override
@@ -641,7 +651,9 @@ class Product(db.Model):
 
 class PosOrder(db.Model):
     """A café/retail bill. ``status``: tab (open, owed on a play session or
-    family), paid, void, refunded. Paid money lives in ``payments``."""
+    family), paid, void (rung up by mistake, items restocked), written_off
+    (eaten but never paid, nothing restocked), refunded. Paid money lives in
+    ``payments``."""
     __tablename__ = "pos_orders"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -661,6 +673,8 @@ class PosOrder(db.Model):
     total = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     amount_refunded = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     notes = db.Column(db.String(300), nullable=False, default="")
+    # Why a tab was let go unpaid at check-out, or written off.
+    unpaid_note = db.Column(db.String(200), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     paid_at = db.Column(db.DateTime, nullable=True)
@@ -677,6 +691,7 @@ class PosOrder(db.Model):
             "subtotal": _money(self.subtotal), "discountAmount": _money(self.discount_amount),
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "amountRefunded": _money(self.amount_refunded), "notes": self.notes,
+            "unpaidNote": self.unpaid_note or "",
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),
             "paidAt": to_iso_utc(self.paid_at), "lines": [line.to_dict() for line in self.lines],
         }

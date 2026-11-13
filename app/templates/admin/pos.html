@@ -163,6 +163,7 @@
     <div class="fm-modal-body" id="settleBody"></div>
     <div class="fm-modal-foot">
       <button class="adm-btn adm-btn-secondary" data-close="settleModal">Close</button>
+      <button class="adm-btn adm-btn-secondary" id="btnSettleRemind"><i class="bi bi-whatsapp"></i> Send reminder</button>
       <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnSettlePay"><i class="bi bi-wallet2"></i> Collect payment</button>
     </div>
   </div>
@@ -396,6 +397,7 @@
     const sessions = context.activeSessions || [];
     const parties = (context.parties || []).filter((p) => p.isToday);
     const tab = context.tab || { count: 0, total: 0 };
+    const owedSince = oldTabSince(tab);
     el.innerHTML = `<div class="pos-link-card">
       <div class="pos-link-avatar">${escapeHtml(name.slice(0, 1).toUpperCase())}</div>
       <div class="pos-link-main">
@@ -403,7 +405,7 @@
         <div class="pos-link-sub">${escapeHtml(customer.phone)}${context.kids && context.kids.length ? ' · ' + escapeHtml(context.kids.join(', ')) : ''}</div>
         <div class="pos-link-tags">
           ${sessions.length ? `<span class="fm-tag fm-tag-green"><i class="bi bi-controller"></i> ${sessions.length} playing</span>` : '<span class="fm-tag fm-tag-muted">Not playing now</span>'}
-          ${tab.count ? `<button type="button" class="fm-tag fm-tag-yellow" id="btnLinkTab" style="border:0;cursor:pointer;">Tab ${fmMoney(tab.total)} · settle</button>` : ''}
+          ${tab.count ? `<button type="button" class="fm-tag ${owedSince ? 'fm-tag-red' : 'fm-tag-yellow'}" id="btnLinkTab" style="border:0;cursor:pointer;">${owedSince ? `<i class="bi bi-exclamation-triangle-fill"></i> Owes ${fmMoney(tab.total)} since ${escapeHtml(owedSince)}` : `Tab ${fmMoney(tab.total)}`} · settle</button>` : ''}
         </div>
         ${sessions.length || parties.length ? `<div class="pos-session-pick" aria-label="Link to">
           ${sessions.map((s) => `<button type="button" data-checkin="${s.checkinId}" data-ticket="${s.ticketId || ''}" class="${state.link.checkinId === s.checkinId ? 'active' : ''}">🎟️ ${escapeHtml(s.childName)}</button>`).join('')}
@@ -734,7 +736,10 @@
     if (!state.cart.length) return;
     if (!state.link) { flash('Link a family or scan a wristband to add to their tab', true); openLink(); return; }
     const who = state.link.checkinId ? (state.link.context.activeSessions.find((s) => s.checkinId === state.link.checkinId) || {}).childName : null;
-    if (!confirm(`Add ${fmMoney(totals().total)} to ${who ? who + "'s" : "the family's"} tab? It is paid at exit.`)) return;
+    const owed = state.link.context.tab || { count: 0, total: 0 };
+    const since = oldTabSince(owed);
+    const warning = since ? `\n\nWarning: this family still owes ${fmMoney(owed.total)} from ${since}. Consider settling that first.` : '';
+    if (!confirm(`Add ${fmMoney(totals().total)} to ${who ? who + "'s" : "the family's"} tab? It is paid at exit.${warning}`)) return;
     try {
       const order = await fmSend('/api/pos/orders', 'POST', orderBody('tab'));
       showDone(order, 0);
@@ -750,6 +755,8 @@
     $('doneTotal').textContent = fmMoney(order.total);
     $('doneNumber').textContent = order.orderNumber;
     $('doneChange').textContent = change ? `Return change: ${fmMoney(change)}` : '';
+    // Unpaid: a bill (payment due), not a receipt.
+    $('btnDoneReceipt').innerHTML = `<i class="bi bi-printer"></i> ${tab ? 'Print bill' : 'Receipt'}`;
     fmOpenModal('doneModal');
     resetSale();
     loadCatalog();
@@ -759,18 +766,62 @@
   $('btnDoneReceipt').onclick = () => { if (state.lastOrder) fmOpenAuthed(`/api/pos/orders/${state.lastOrder.id}/receipt.html`); };
 
   // ── Tabs ────────────────────────────────────────────────────────────
-  $('btnTabs').onclick = async () => {
+  // The day (e.g. "12 Nov") the family's oldest unpaid tab order is from, when
+  // that is before today; '' for no tab or one from today.
+  function oldTabSince(tab) {
+    if (!tab || !tab.count || !tab.orders || !tab.orders.length) return '';
+    const istDay = (d) => d.toLocaleDateString('en-CA', { timeZone: FM_IST });
+    const first = parseUTCDate(tab.orders[0].createdAt);
+    return istDay(first) < istDay(new Date()) ? tabDay(tab.orders[0].createdAt) : '';
+  }
+
+  // Every unpaid tab, by age, with who left without paying and when they were
+  // last reminded. Settle / remind / write off from each family's row.
+  const TAB_AGES = [['today', 'Today'], ['week', '1–7 days old'], ['older', 'Older than a week']];
+  function tabDay(iso) { return fmDate(iso, { year: undefined }); }
+  async function loadUnpaidTabs() {
+    const report = await apiGet('/api/pos/tabs/unpaid');
+    if (!report) { $('tabsBody').innerHTML = '<div class="fm-empty">Could not load the tabs.</div>'; return; }
+    if (!report.families.length) { $('tabsBody').innerHTML = '<div class="fm-empty"><i class="bi bi-emoji-smile"></i>No open tabs.</div>'; return; }
+    $('tabsBody').innerHTML = `<div class="adm-text-secondary" style="margin-bottom:8px;">${report.count} unpaid order${report.count === 1 ? '' : 's'} · ${fmMoney(report.total)} owed</div>` +
+      TAB_AGES.map(([key, label]) => {
+        const rows = report.families.filter((r) => r.age === key);
+        if (!rows.length) return '';
+        return `<div class="adm-card-title" style="margin:12px 0 6px;font-size:.95rem;">${label} · ${fmMoney(report.buckets[key].total)}</div>` +
+          rows.map((r) => `<div class="pos-result" style="cursor:default;">
+            <i class="bi bi-journal-text" style="font-size:1.5rem;color:${key === 'today' ? '#7a5600' : '#b91c1c'}"></i>
+            <span class="pos-result-main"><strong>${escapeHtml(r.customerName && r.customerName !== '—' ? r.customerName : r.phone)}</strong>
+              ${r.stillPlaying ? '<span class="fm-tag fm-tag-green">Playing now</span>' : '<span class="fm-tag fm-tag-red">Left without paying</span>'}<br>
+              <span class="adm-text-secondary">${escapeHtml(r.phone)} · ${r.count} order${r.count === 1 ? '' : 's'} · since ${escapeHtml(tabDay(r.oldestDay))}${r.lastReminderAt ? ' · reminded ' + escapeHtml(tabDay(r.lastReminderAt) + ' ' + fmTime(r.lastReminderAt)) : ''}</span>
+              ${r.note ? `<br><span class="adm-text-secondary" style="font-size:.8rem;"><i class="bi bi-chat-left-text"></i> ${escapeHtml(r.note)}</span>` : ''}</span>
+            <strong class="fm-num">${fmMoney(r.total)}</strong>
+            <span style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-cid="${r.customerId}" data-name="${escapeHtml(r.customerName || r.phone)}"><i class="bi bi-wallet2"></i> Open</button>
+              ${r.stillPlaying ? '' : `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-remind="${r.customerId}"><i class="bi bi-whatsapp"></i> Remind</button>`}
+            </span></div>`).join('');
+      }).join('');
+  }
+  $('btnTabs').onclick = () => {
     $('tabsBody').innerHTML = '<div class="fm-empty">Loading…</div>';
     fmOpenModal('tabsModal');
-    const rows = await apiGet('/api/pos/tabs') || [];
-    $('tabsBody').innerHTML = rows.length ? rows.map((r) => `<button type="button" class="pos-result" data-cid="${r.customerId}" data-name="${escapeHtml(r.customerName || r.phone)}">
-        <i class="bi bi-journal-text" style="font-size:1.5rem;color:#7a5600"></i>
-        <span class="pos-result-main"><strong>${escapeHtml(r.customerName && r.customerName !== '—' ? r.customerName : r.phone)}</strong><br>
-        <span class="adm-text-secondary">${escapeHtml(r.phone)} · ${r.count} order${r.count === 1 ? '' : 's'}</span></span>
-        <strong class="fm-num">${fmMoney(r.total)}</strong></button>`).join('')
-      : '<div class="fm-empty"><i class="bi bi-emoji-smile"></i>No open tabs.</div>';
+    loadUnpaidTabs();
   };
-  $('tabsBody').addEventListener('click', (e) => {
+  async function sendReminder(customerId, button) {
+    if (button) button.disabled = true;
+    try {
+      const res = await fmSend('/api/pos/tabs/remind', 'POST', { customerId });
+      showToast(`Reminder for ${fmMoney(res.total)} sent to ${res.sentTo}`);
+      return true;
+    } catch (err) {
+      showToast(err.message);
+      return false;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+  $('tabsBody').addEventListener('click', async (e) => {
+    const r = e.target.closest('[data-remind]');
+    if (r) { if (await sendReminder(Number(r.dataset.remind), r)) loadUnpaidTabs(); return; }
     const b = e.target.closest('[data-cid]'); if (!b) return;
     fmCloseModal('tabsModal'); openSettle(Number(b.dataset.cid), b.dataset.name);
   });
@@ -779,24 +830,36 @@
   async function openSettle(customerId, name) {
     const tab = await fmGet('/api/pos/tabs?customerId=' + customerId).catch((e) => { showToast(e.message); return null; });
     if (!tab) return;
-    settleCtx = { customerId, tab };
+    settleCtx = { customerId, name, tab };
     $('settleTitle').textContent = `Settle tab · ${name || ''}`;
     $('settleBody').innerHTML = tab.count ? `<ul class="fm-summary" style="list-style:none;padding:0;margin:0;">
-      ${tab.orders.map((o) => `<li class="pos-order-row"><div><strong>${escapeHtml(o.orderNumber)}</strong> <span class="adm-text-secondary">${fmTime(o.createdAt)}</span></div>
-      <div class="fm-num"><strong>${fmMoney(o.total)}</strong></div><div class="pos-order-items">${escapeHtml(o.items)}</div></li>`).join('')}</ul>
+      ${tab.orders.map((o) => `<li class="pos-order-row"><div><strong>${escapeHtml(o.orderNumber)}</strong> <span class="adm-text-secondary">${escapeHtml(tabDay(o.createdAt))} ${fmTime(o.createdAt)}</span>
+        ${o.unpaidNote ? `<div class="adm-text-secondary" style="font-size:.8rem;"><i class="bi bi-chat-left-text"></i> ${escapeHtml(o.unpaidNote)}</div>` : ''}</div>
+      <div class="fm-num"><strong>${fmMoney(o.total)}</strong></div><div class="pos-order-items">${escapeHtml(o.items)}</div>
+      ${state.settings.isManager ? `<div class="pos-order-actions"><button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-writeoff="${o.id}"><i class="bi bi-journal-x"></i> Write off</button></div>` : ''}</li>`).join('')}</ul>
       <div class="pos-totals-row pos-grand" style="margin-top:8px;"><span>Total due</span><span class="fm-num">${fmMoney(tab.total)}</span></div>`
       : '<div class="fm-empty">Nothing on this tab.</div>';
     $('btnSettlePay').disabled = !tab.count;
+    $('btnSettleRemind').disabled = !tab.count;
     fmOpenModal('settleModal');
   }
+  $('settleBody').addEventListener('click', (e) => {
+    const w = e.target.closest('[data-writeoff]'); if (!w || !settleCtx) return;
+    const o = settleCtx.tab.orders.find((x) => x.id === Number(w.dataset.writeoff));
+    if (!o) return;
+    fmCloseModal('settleModal');
+    openRefund({ id: o.id, orderNumber: o.orderNumber, total: o.total }, 'writeoff');
+  });
+  $('btnSettleRemind').onclick = () => { if (settleCtx) sendReminder(settleCtx.customerId, $('btnSettleRemind')); };
   $('btnSettlePay').onclick = () => {
     if (!settleCtx || !settleCtx.tab.count) return;
     const ids = settleCtx.tab.orders.map((o) => o.id);
     fmCloseModal('settleModal');
     openPay({
       amount: settleCtx.tab.total, title: 'Settle tab', subtitle: `${ids.length} tab order${ids.length === 1 ? '' : 's'} · amount due`,
+      canSendReceipt: true,  // paid now: the bills become receipts
       onConfirm: async (payments, extra) => {
-        const res = await fmSend('/api/pos/tabs/settle', 'POST', { orderIds: ids, payments });
+        const res = await fmSend('/api/pos/tabs/settle', 'POST', { orderIds: ids, payments, sendReceipt: extra.sendReceipt });
         fmCloseModal('payModal');
         flash(`Tab settled · ${fmMoney(res.total)}${extra.change ? ' · change ' + fmMoney(extra.change) : ''}`);
         if (state.link && state.link.customer.id === settleCtx.customerId) {
@@ -816,6 +879,7 @@
         ['Collected', fmMoney(summary.collected)], ['Café', fmMoney(summary.cafeSales)], ['Retail', fmMoney(summary.retailSales)],
         ['Cash', fmMoney(summary.byMethod.cash)], ['UPI', fmMoney(summary.byMethod.upi)], ['Card', fmMoney(summary.byMethod.card)],
         ['On tabs', fmMoney(summary.openTabTotal)],
+        ...(summary.writtenOff ? [['Written off', fmMoney(summary.writtenOffTotal)]] : []),
       ].map(([k, v]) => `<div><span>${k}</span><strong class="fm-num">${v}</strong></div>`).join('');
     }
     const list = orders || [];
@@ -825,9 +889,10 @@
       <div class="fm-num"><strong>${fmMoney(o.total)}</strong>${o.amountRefunded ? `<div class="fm-neg" style="font-size:.8rem;">−${fmMoney(o.amountRefunded)}</div>` : ''}</div>
       <div class="pos-order-items">${o.lines.map((l) => `${l.quantity}× ${escapeHtml(l.name)}`).join(', ')}</div>
       <div class="pos-order-actions">
-        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${o.id}"><i class="bi bi-printer"></i> Receipt</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${o.id}"><i class="bi bi-printer"></i> ${['paid', 'partially_refunded', 'refunded'].includes(o.status) ? 'Receipt' : 'Bill'}</button>
         ${state.settings.isManager && ['paid', 'partially_refunded'].includes(o.status) ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-refund="${o.id}"><i class="bi bi-arrow-counterclockwise"></i> Refund</button>` : ''}
-        ${state.settings.isManager && o.status === 'tab' ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-void="${o.id}"><i class="bi bi-x-circle"></i> Void</button>` : ''}
+        ${state.settings.isManager && o.status === 'tab' ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-writeoff="${o.id}"><i class="bi bi-journal-x"></i> Write off</button>
+          <button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-void="${o.id}"><i class="bi bi-x-circle"></i> Void</button>` : ''}
       </div></div>`).join('') : '<div class="fm-empty"><i class="bi bi-receipt"></i>No sales yet today.</div>';
     state.salesOrders = list;
   }
@@ -835,6 +900,7 @@
   $('salesList').addEventListener('click', (e) => {
     const r = e.target.closest('[data-receipt]'); if (r) { fmOpenAuthed(`/api/pos/orders/${r.dataset.receipt}/receipt.html`); return; }
     const f = e.target.closest('[data-refund]'); if (f) { openRefund(state.salesOrders.find((o) => o.id === Number(f.dataset.refund)), 'refund'); return; }
+    const w = e.target.closest('[data-writeoff]'); if (w) { openRefund(state.salesOrders.find((o) => o.id === Number(w.dataset.writeoff)), 'writeoff'); return; }
     const v = e.target.closest('[data-void]'); if (v) openRefund(state.salesOrders.find((o) => o.id === Number(v.dataset.void)), 'void');
   });
 
@@ -842,12 +908,17 @@
   function openRefund(order, kind) {
     if (!order) return;
     refundCtx = { order, kind };
-    $('refundTitle').textContent = (kind === 'void' ? 'Void tab order ' : 'Refund ') + order.orderNumber;
-    $('refundMethodWrap').hidden = kind === 'void';
+    const unpaid = kind === 'void' || kind === 'writeoff';
+    $('refundTitle').textContent = ({ void: 'Void tab order ', writeoff: 'Write off tab order ' }[kind] || 'Refund ') + order.orderNumber;
+    $('refundMethodWrap').hidden = unpaid;
     $('refundReason').value = ''; $('refundError').textContent = '';
-    $('btnRefundGo').textContent = kind === 'void' ? 'Void order' : 'Refund';
+    $('btnRefundGo').textContent = { void: 'Void order', writeoff: 'Write off' }[kind] || 'Refund';
     if (kind === 'void') {
-      $('refundLines').innerHTML = `<p>This tab order (${fmMoney(order.total)}) was never paid. Voiding cancels it and puts the items back in stock.</p>`;
+      $('refundLines').innerHTML = `<p>This tab order (${fmMoney(order.total)}) was never paid. Voiding cancels it and <strong>puts the items back in stock</strong>.</p>
+        <p class="adm-text-secondary">Only for an order rung up by mistake. If the items were eaten or taken and the family won't pay, use <strong>Write off</strong> instead.</p>`;
+    } else if (kind === 'writeoff') {
+      $('refundLines').innerHTML = `<p>The family did not pay this tab order (${fmMoney(order.total)}). Writing it off closes it as a loss.
+        Nothing goes back to stock, and it shows as written off in reports.</p>`;
     } else {
       const paidMethod = (order.payments.find((p) => p.kind === 'payment') || {}).method || 'cash';
       renderChoiceButtons($('refundMethod'), ['cash', 'upi', 'card'].map((m) => ({ value: m, label: fmMethod(m) })), paidMethod);
@@ -864,6 +935,14 @@
     try {
       if (kind === 'void') {
         await fmSend(`/api/pos/orders/${order.id}/void`, 'POST', { reason });
+      } else if (kind === 'writeoff') {
+        await fmSend(`/api/pos/orders/${order.id}/write-off`, 'POST', { reason });
+        showToast(`${order.orderNumber} written off`);
+        refreshTabsCount();
+        if (state.link) {
+          state.link.context = await fmGet('/api/pos/context/' + state.link.customer.id);
+          renderLink();
+        }
       } else {
         const lines = [...document.querySelectorAll('#refundLines [data-line]')]
           .map((i) => ({ lineId: Number(i.dataset.line), quantity: Number(i.value || 0) })).filter((x) => x.quantity > 0);

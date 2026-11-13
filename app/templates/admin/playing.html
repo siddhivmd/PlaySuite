@@ -64,6 +64,27 @@
       </div>
     </div>
 
+    <!-- The kid's unpaid café tab (and, for the family's last kid, the
+         family's): paid with the check-out, or let go with a reason that goes
+         on the unpaid tabs list. Hidden when there is nothing on it. -->
+    <div class="adm-package-box adm-mt" id="ccTabBox" hidden>
+      <div class="adm-confirm-row"><span><i class="bi bi-cup-hot"></i> Unpaid café tab</span><strong id="ccTabTotal">—</strong></div>
+      <div class="adm-text-secondary" id="ccTabItems" style="font-size:.85rem;"></div>
+      <div class="adm-choice-group adm-mt" id="ccTabAction"></div>
+      <div id="ccTabPayWrap">
+        <label class="adm-form-label adm-mt">Tab Paid Via</label>
+        <div class="adm-choice-group" id="ccTabMethod"></div>
+      </div>
+      <div id="ccTabLeaveWrap" hidden>
+        <label class="adm-form-label adm-mt" for="ccTabReason">Why is it left unpaid?</label>
+        <input type="text" class="adm-form-control" id="ccTabReason" maxlength="200" placeholder="e.g. Parent will pay on the next visit" autocomplete="off">
+      </div>
+      <div class="adm-field-error" id="ccTabError"></div>
+    </div>
+    <!-- Everything to take from the parent now: the café tab and any extra gift. -->
+    <div class="adm-confirm-row adm-mt" id="ccCollectRow" hidden><span>To collect now</span><strong id="ccCollectTotal">—</strong></div>
+    <div class="adm-info-line adm-text-secondary" id="ccTabLoading" hidden><i class="bi bi-hourglass-split"></i> <span>Checking the café tab…</span></div>
+
     <div id="returnGiftChoiceStep">
       <div class="adm-confirm-question"><i class="bi bi-gift"></i> Give a return gift?</div>
       <!-- A package allows one return gift per hour; past that only No is offered. -->
@@ -104,6 +125,7 @@
     <div class="adm-receipt-row" id="cdSocksRow" style="display:none;"><span id="cdSocksLabel">Socks</span><strong id="cdSocks" style="color:#b45309;">—</strong></div>
     <div class="adm-receipt-row" id="cdExtraGiftRow" style="display:none;"><span id="cdExtraGiftLabel">Extra gift</span><strong id="cdExtraGift" style="color:#b45309;">—</strong></div>
     <div class="adm-receipt-row"><span>Total</span><strong id="cdTotal">—</strong></div>
+    <div class="adm-receipt-row" id="cdTabRow" style="display:none;"><span>Café tab</span><strong id="cdTab">—</strong></div>
     <div class="adm-receipt-row" id="cdSocksTakenRow" style="display:none;"><span>Socks</span><strong id="cdSocksTaken">—</strong></div>
     <div class="adm-receipt-row" id="cdReturnGiftRow" style="display:none;"><span>Return gift</span><strong id="cdReturnGift">—</strong></div>
     <button class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCheckoutDoneReceipt" style="width:100%;"><i class="bi bi-receipt"></i> View Receipt</button>
@@ -202,6 +224,25 @@
       <div class="adm-choice-group" id="crPackageReturn"></div>
       <div class="adm-refund-note" id="crPackageNote"></div>
     </div>
+
+    <!-- The kid's unpaid café tab: the food was eaten even if the play fee is
+         refunded, so it is paid now or left unpaid with a reason. -->
+    <div class="adm-package-box adm-mt" id="crTabBox" hidden>
+      <div class="adm-confirm-row"><span><i class="bi bi-cup-hot"></i> Unpaid café tab</span><strong id="crTabTotal">—</strong></div>
+      <div class="adm-text-secondary" id="crTabItems" style="font-size:.85rem;"></div>
+      <div class="adm-text-secondary" style="font-size:.8rem;">Not part of the refund above: the café items were already had.</div>
+      <div class="adm-choice-group adm-mt" id="crTabAction"></div>
+      <div id="crTabPayWrap">
+        <label class="adm-form-label adm-mt">Tab Paid Via</label>
+        <div class="adm-choice-group" id="crTabMethod"></div>
+      </div>
+      <div id="crTabLeaveWrap" hidden>
+        <label class="adm-form-label adm-mt" for="crTabReason">Why is it left unpaid?</label>
+        <input type="text" class="adm-form-control" id="crTabReason" maxlength="200" placeholder="e.g. Kid injured, family left in a hurry" autocomplete="off">
+      </div>
+      <div class="adm-field-error" id="crTabError"></div>
+    </div>
+    <div class="adm-info-line adm-text-secondary" id="crTabLoading" hidden><i class="bi bi-hourglass-split"></i> <span>Checking the café tab…</span></div>
 
     <div class="adm-confirm-actions adm-mt">
       <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnCancelRefundClose">Close</button>
@@ -328,12 +369,118 @@ function askCheckout(id) {
   // Socks are not asked about: a kid who bought them takes them home.
   document.getElementById('returnGiftChoiceStep').style.display = 'block';
   document.getElementById('checkoutConfirmOverlay').style.display = 'flex';
+  loadCheckoutTab(item);
 }
 
 document.getElementById('btnCheckoutCancel').addEventListener('click', () => {
   pendingCheckout = null;
+  checkoutTab.clear();
   document.getElementById('checkoutConfirmOverlay').style.display = 'none';
 });
+
+// ── Café tab at check-out and at cancel ─────────────────────────────────
+// The kid's unpaid tab, read before the dialog can be confirmed (so it is
+// never skipped because the answer came back late), then paid now or left
+// unpaid with a reason. One section per dialog; its elements share a prefix
+// (cc = check-out, cr = cancel): <p>TabBox, TabTotal, TabItems, TabAction,
+// TabPayWrap, TabMethod, TabLeaveWrap, TabReason, TabError, TabLoading.
+const TAB_ACTIONS = [
+  { value: 'settle', label: '<i class="bi bi-wallet2"></i> Pay now' },
+  { value: 'leave', label: '<i class="bi bi-hourglass"></i> Leave unpaid' },
+];
+
+function makeTabSection(prefix, buttons, onChange) {
+  const el = (name) => document.getElementById(prefix + name);
+  const section = { tab: null, picker: null };
+  section.setError = (message) => {
+    el('TabError').textContent = message || '';
+    el('TabError').classList.toggle('visible', !!message);
+  };
+  section.action = () => choiceGroupValue(el('TabAction')) || 'settle';
+  section.clear = () => {
+    section.tab = null; el('TabBox').hidden = true; section.setError(null);
+    buttons.forEach((id) => { document.getElementById(id).disabled = false; });
+  };
+  section.load = async (item, isCurrent) => {
+    section.clear();
+    el('TabLoading').hidden = false;
+    buttons.forEach((id) => { document.getElementById(id).disabled = true; });
+    let tab = null;
+    try {
+      tab = await apiGet(`/api/checkins/${item.id}/tab`);
+    } finally {
+      if (isCurrent()) {
+        el('TabLoading').hidden = true;
+        // Not known whether there is a tab: confirming now could let the kid
+        // go without it, so the buttons stay off until it can be read.
+        buttons.forEach((id) => { document.getElementById(id).disabled = !tab; });
+        if (!tab) {
+          el('TabBox').hidden = false;
+          el('TabTotal').textContent = '—';
+          el('TabItems').textContent = '';
+          el('TabPayWrap').hidden = true;
+          el('TabLeaveWrap').hidden = true;
+          el('TabAction').innerHTML = '';
+          section.setError('Could not check the café tab. Close this window and try again.');
+        }
+      }
+    }
+    if (!isCurrent() || !tab) return;
+    section.tab = tab;
+    if (tab.count) {
+      el('TabTotal').textContent = formatRupees(tab.total);
+      el('TabItems').innerHTML = tab.orders
+        .map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${formatRupees(o.total)}`).join('<br>');
+      renderChoiceButtons(el('TabAction'), TAB_ACTIONS, 'settle', (value) => {
+        el('TabPayWrap').hidden = value !== 'settle';
+        el('TabLeaveWrap').hidden = value !== 'leave';
+        section.setError(null);
+        onChange();
+        if (value === 'leave') el('TabReason').focus();
+      });
+      el('TabPayWrap').hidden = false;
+      el('TabLeaveWrap').hidden = true;
+      el('TabReason').value = '';
+      section.picker = mountPaymentPicker(el('TabMethod'), tab.total);
+      el('TabBox').hidden = false;
+    }
+    onChange();
+  };
+  // The request's tab field: undefined when the tab could not be read (the
+  // server then treats it as before), null (with the error shown) when the
+  // form is incomplete.
+  section.payload = () => {
+    const tab = section.tab;
+    if (!tab) return undefined;
+    const orderIds = tab.orders.map((o) => o.id);
+    if (!tab.count) return { orderIds };
+    if (section.action() === 'leave') {
+      const reason = el('TabReason').value.trim();
+      if (!reason) { section.setError('Enter why the tab is left unpaid.'); el('TabReason').focus(); return null; }
+      if (/[<>]/.test(reason)) { section.setError('The reason cannot contain < or >.'); return null; }
+      return { action: 'leave', orderIds, reason };
+    }
+    const splitError = section.picker ? section.picker.error() : '';
+    if (splitError) { section.setError(splitError); return null; }
+    return { action: 'settle', orderIds, ...(section.picker ? section.picker.payload() : { paymentMethod: 'cash' }) };
+  };
+  el('TabReason').addEventListener('input', () => section.setError(null));
+  return section;
+}
+
+function updateCollectTotal() {
+  const tab = checkoutTab.tab;
+  const tabDue = tab && tab.count && checkoutTab.action() === 'settle' ? tab.total : 0;
+  const gift = document.getElementById('extraGiftOn').checked ? (Number(document.getElementById('extraGiftPrice').value) || 0) : 0;
+  document.getElementById('ccCollectRow').hidden = !(tabDue > 0 && gift > 0);
+  document.getElementById('ccCollectTotal').textContent = formatRupees(tabDue + gift);
+}
+
+const checkoutTab = makeTabSection('cc', ['btnReturnGiftYes', 'btnReturnGiftNo', 'btnReturnGiftConfirm'], updateCollectTotal);
+const cancelTab = makeTabSection('cr', ['btnCancelRefundConfirm'], () => {});
+function loadCheckoutTab(item) { checkoutTab.load(item, () => pendingCheckout === item); }
+document.getElementById('extraGiftPrice').addEventListener('input', updateCollectTotal);
+document.getElementById('extraGiftOn').addEventListener('change', updateCollectTotal);
 
 // ── Extra gift ──────────────────────────────────────────────────────────
 let extraGiftPicker = null;
@@ -389,6 +536,8 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
   if (!pendingCheckout) return;
   const extraGift = extraGiftPayload();
   if (extraGift === null) return;
+  const tab = checkoutTab.payload();
+  if (tab === null) return;
   // Locked for the round trip: a double-tap must not send a second checkout,
   // and a Yes followed by a quick No must not race each other.
   const buttons = ['btnReturnGiftYes', 'btnReturnGiftNo', 'btnReturnGiftConfirm', 'btnCheckoutCancel']
@@ -402,10 +551,12 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
     const payload = { returnGift };
     if (returnGift && returnGiftName) payload.returnGiftName = returnGiftName;
     if (extraGift) payload.extraGift = extraGift;
+    if (tab) payload.tab = tab;
     const { ok, data } = await apiSend(`/api/checkins/${pendingCheckout.id}`, 'PATCH', payload);
     document.getElementById('checkoutConfirmOverlay').style.display = 'none';
     if (!ok) {
       pendingCheckout = null;
+      checkoutTab.clear();
       alert(data.error || 'Could not check out this kid.');
       return;
     }
@@ -500,6 +651,17 @@ function showCheckoutDone(s) {
   // booking that had socks or an extension on it.
   document.getElementById('cdTotal').textContent =
     `₹${s.totalAmount != null ? s.totalAmount : s.paidAmount}`;
+  // The café tab is its own bill (INV…): shown here so it isn't forgotten.
+  const tabRow = document.getElementById('cdTabRow');
+  if (s.tab && s.tab.count) {
+    const labels = { settled: 'Paid', left: 'Left unpaid', unpaid: 'Still unpaid' };
+    document.getElementById('cdTab').textContent = `${labels[s.tab.action] || ''} ${formatRupees(s.tab.total)}`;
+    document.getElementById('cdTab').style.color = s.tab.action === 'settled' ? '' : '#b91c1c';
+    tabRow.style.display = 'flex';
+  } else {
+    tabRow.style.display = 'none';
+  }
+  checkoutTab.clear();
   // Hidden rather than "No" if the server did not record an answer.
   const giftRow = document.getElementById('cdReturnGiftRow');
   if (s.returnGift === true || s.returnGift === false) {
@@ -817,6 +979,7 @@ function askCancel(id) {
   document.getElementById('crOtherWrapper').style.display = 'none';
   document.getElementById('crReasonOther').value = '';
   document.getElementById('cancelRefundOverlay').style.display = 'flex';
+  cancelTab.load(item, () => pendingCancel === item);
 }
 
 function cancelReasonValue() {
@@ -840,6 +1003,7 @@ function cancelReasonValue() {
 
 document.getElementById('btnCancelRefundClose').addEventListener('click', () => {
   pendingCancel = null;
+  cancelTab.clear();
   document.getElementById('cancelRefundOverlay').style.display = 'none';
 });
 
@@ -870,13 +1034,32 @@ document.getElementById('btnCancelRefundConfirm').addEventListener('click', asyn
   if (!document.getElementById('crPackageWrapper').hidden) {
     body.packageMinutesReturned = parseInt(choiceGroupValue(document.getElementById('crPackageReturn')), 10) || 0;
   }
-  const { ok, data } = await apiSend(`/api/checkins/${pendingCancel.id}/cancel`, 'POST', body);
+  const tab = cancelTab.payload();
+  if (tab === null) return;
+  if (tab) body.tab = tab;
+  const btn = document.getElementById('btnCancelRefundConfirm');
+  btn.disabled = true;
+  let result;
+  try {
+    result = await apiSend(`/api/checkins/${pendingCancel.id}/cancel`, 'POST', body);
+  } finally {
+    btn.disabled = false;
+  }
+  const { ok, data } = result;
   if (!ok) {
+    // The tab changed while the window was open: show it again to confirm.
+    if (data.openTab && pendingCancel) cancelTab.load(pendingCancel, ((item) => () => pendingCancel === item)(pendingCancel));
     alert(data.error || 'Could not cancel this session.');
     return;
   }
   document.getElementById('cancelRefundOverlay').style.display = 'none';
   pendingCancel = null;
+  cancelTab.clear();
+  if (data.tab && data.tab.count) {
+    showToast(data.tab.action === 'settled'
+      ? `Cancelled · café tab ${formatRupees(data.tab.total)} paid`
+      : `Cancelled · café tab ${formatRupees(data.tab.total)} left unpaid`);
+  }
   renderPlayingTable();
 });
 

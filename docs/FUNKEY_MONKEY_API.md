@@ -106,8 +106,26 @@ are released on every read and by the scheduler.
 | POST | `/api/pos/quote`, `/api/pos/orders` | POS | Price; sell: `{items:[{productId,quantity,discount?}], discount?, mode: pay\|tab, payments:[{method,amount}], customerId?, checkinId?, gateTicketId?, partyBookingId?}` |
 | GET | `/api/pos/orders[/<id>]`, `/orders/<id>/receipt.html`, `/summary`, `/tabs` | POS + gate_operator + accountant | Orders, 80 mm receipt, day summary, open tabs |
 | POST | `/api/pos/tabs/settle` | POS | Pay a family's/session's tab in one go |
+| GET | `/api/pos/tabs/unpaid[?date=YYYY-MM-DD]` | POS + gate_operator + accountant | Every unpaid tab by family, grouped by age (today / 1–7 days / older), with "left without paying", the reason and the last reminder |
+| POST | `/api/pos/tabs/remind` | POS | `{customerId}` — WhatsApp reminder of what the family owes (at most one per 12 hours) |
 | POST | `/api/pos/orders/<id>/send-receipt` | POS | Notify the receipt |
-| POST | `/api/pos/orders/<id>/void`, `/refund` | MANAGERS | Void a tab; full/partial refund with restock |
+| POST | `/api/pos/orders/<id>/void`, `/refund` | MANAGERS | Void a tab rung up by mistake (restocks); full/partial refund with restock |
+| POST | `/api/pos/orders/<id>/write-off` | MANAGERS | `{reason}` — a tab the family never paid: status `written_off`, nothing restocked |
+| GET | `/api/checkins/<id>/tab` | super_admin, manager, staff | The unpaid tab a kid's check-out collects (this session/ticket; the whole family's when it is the last kid playing) |
+| PATCH | `/api/checkins/<id>` | super_admin, manager, staff | Check-out also takes `tab: {orderIds, action: settle\|leave, paymentMethod, upiAmount?, reason?}`; a client that omits `tab` checks out as before and the tab stays owed |
+
+A manager's manual check-out (`POST /api/tickets/<id>/override`, `action: out`), voiding a ticket
+(`POST /api/tickets/<id>/void`), cancelling a visit (`POST /api/checkins/<id>/cancel`) and completing a party
+(`POST /api/party/bookings/<id>/complete`, for café orders put on the party's bill) take the same `tab` object.
+Override, void and party completion refuse an unanswered tab with `409` and `openTab`; check-out and cancel
+from a client that omits `tab` go through and the tab stays owed with a note saying how the kid left.
+
+A tab can't be opened on a visit that has already closed (`409`), a family's tab isn't held open by a sibling
+whose ticket hasn't been scanned in, and reminders are refused while the family has a kid playing.
+
+Tab rules in `/api/fm/settings`: `posTabLimit` (₹ a family may owe, 0 = none), `posTabBlockOld` (no new tab
+while an earlier day's is unpaid), `gateHoldUnpaidTab` (the gate answers `unpaid_tab` instead of letting the
+kid out; a manager's manual exit still works).
 | GET / POST / PATCH | `/api/pos/categories`, `/api/pos/products` | read STOCK+FINANCE / write CATALOG_ADMIN | Catalogue |
 | POST / GET | `/api/pos/stock`, `/stock/movements`, `/low-stock`, `/inventory-report` | STOCK (+FINANCE reads) | Purchases, adjustments, history, low stock, valuation |
 

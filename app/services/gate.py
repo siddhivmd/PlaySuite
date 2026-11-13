@@ -11,6 +11,8 @@ a ticket and answers one of:
     no_waiver     waiver required and no valid signature names this kid
     void          the ticket was cancelled
     not_inside    an exit scan for a kid who is not inside
+    unpaid_tab    exit held: the family owes on a café tab (only when the
+                  branch's "hold exit" setting is on)
     invalid       nothing matches
 
 Every scan, accepted or not, is written to ``gate_scans``.
@@ -104,13 +106,26 @@ def seconds_left(ticket, now=None):
     return max(0, int((ticket.play_ends_at - now).total_seconds()))
 
 
-def open_tab(ticket):
-    """Unpaid café/retail orders on this kid's session or family."""
+def exit_tab_orders(ticket):
+    """The unpaid café/retail orders this kid's exit should collect -- the
+    same ones a check-out at reception collects (pos.checkout_tab: this
+    session's, and the family's when it is the last kid playing). Once the
+    session is closed, whatever is still owed on the ticket or family."""
+    from . import pos
+
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    if checkin is not None and checkin.status == "checked_in":
+        return pos.checkout_tab(checkin)
     conditions = [PosOrder.gate_ticket_id == ticket.id, PosOrder.customer_id == ticket.customer_id]
     if ticket.checkin_id:
         conditions.append(PosOrder.checkin_id == ticket.checkin_id)
-    rows = PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
-                                 db.or_(*conditions)).all()
+    return (PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
+                                  db.or_(*conditions)).order_by(PosOrder.created_at).all())
+
+
+def open_tab(ticket):
+    """What the gate screen shows of the tab: count, amount, order numbers."""
+    rows = exit_tab_orders(ticket)
     return {"count": len(rows), "amount": round(sum(fm.money(r.total) for r in rows), 2),
             "orders": [r.order_number for r in rows]}
 
@@ -130,7 +145,8 @@ def _close_session(ticket, now):
         return
     firm = db.session.get(Firm, ticket.firm_id)
     try:
-        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now)
+        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now,
+                         tab_note="Left through the gate without paying the café tab")
     except visits.VisitError:
         db.session.rollback()
 
@@ -181,10 +197,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
                            operator, code, manual, now)
         overstay = int((now - ticket.play_ends_at).total_seconds() // 60) \
             if ticket.play_ends_at and now > ticket.play_ends_at else 0
+        tab = open_tab(ticket)
+        # Branch setting: no exit while the family owes on a café tab. The
+        # kid stays inside until it is settled; a manager's manual exit
+        # (manual=True, with a reason) still lets them out.
+        if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
+            return _result(ticket, "unpaid_tab",
+                           f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
+                           "Send the parent to the café counter, then scan again.",
+                           "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
         ticket.status = "exited"
-        tab = open_tab(ticket)
         message = f"Goodbye {ticket.child_name}!" + (f" Overstayed {overstay} min." if overstay else "")
         if tab["amount"] > 0:
             message += f" Unpaid café tab {fm.rupees(tab['amount'])} — collect before leaving."
