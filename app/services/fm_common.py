@@ -8,6 +8,7 @@ import json
 import secrets
 import string
 from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from flask import g, has_request_context, request
 
@@ -93,10 +94,15 @@ def gst_breakdown(lines):
     rows = []
     for rate in sorted(by_rate):
         row = by_rate[rate]
-        tax = round(row["tax"], 2)
+        # CGST and SGST are each half the rate, so they are always equal: half
+        # the GST, rounded half-up to the paisa. The GST is the two halves and
+        # the taxable value is the rest of the price, so every row adds up:
+        # taxable + CGST + SGST = the GST-inclusive amount.
+        half = float((Decimal(str(round(row["tax"], 2))) / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        tax = round(half * 2, 2)
         rows.append({
             "rate": rate, "taxable": round(row["gross"] - tax, 2),
-            "cgst": round(tax / 2, 2), "sgst": round(tax - round(tax / 2, 2), 2), "tax": tax,
+            "cgst": half, "sgst": half, "tax": tax,
         })
     return {"rows": rows, "tax": round(sum(r["tax"] for r in rows), 2),
             "taxable": round(sum(r["taxable"] for r in rows), 2)}

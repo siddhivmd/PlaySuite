@@ -6,8 +6,6 @@ API:    /api/pos/* — see docs/FUNKEY_MONKEY_API.md (POS section).
 Revenue rule: only ``payments`` rows with source_type="pos_order" are money
 received. A "tab" order is owed, not revenue, until it is settled.
 """
-from datetime import datetime
-
 from flask import Blueprint, g, jsonify, render_template, request
 
 from ..extensions import db
@@ -15,19 +13,38 @@ from ..fm_models import Product, ProductCategory, StockMovement
 from ..models import Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
-from ..services import pos
+from ..services import ledger, pos
 from ..services.fm_common import FmError, money
 from ..services.notify import notify
 
 pos_bp = Blueprint("pos", __name__)
 
-TAB_VIEW = fm.POS + ("gate_operator", "accountant")
+# Orders, receipts, tabs and the day's takings: the till's own roles plus the
+# accountant (finance oversight). Not the gate operator -- the exit check's
+# tab warning is worked out server-side by the gate scan (services.gate), so
+# the gate needs none of these, and they hold every family's bills and phone
+# numbers and the branch's takings.
+TAB_VIEW = fm.POS + ("accountant",)
 REPORT_VIEW = tuple(dict.fromkeys(fm.STOCK + fm.FINANCE))
 
 
 def _fail(exc):
     db.session.rollback()
-    return jsonify({"error": exc.message}), exc.status
+    body = {"error": exc.message}
+    if getattr(exc, "code", None):
+        body["code"] = exc.code  # e.g. "prices_changed": the till reloads its catalogue
+    return jsonify(body), exc.status
+
+
+def _day_arg():
+    """?date=YYYY-MM-DD → (day or None for today, error response or None)."""
+    raw = request.args.get("date")
+    if not raw:
+        return None, None
+    day, error = ledger.parse_day(raw)
+    if error:
+        return None, (jsonify({"error": error}), 400)
+    return day, None
 
 
 def _firm():
@@ -143,6 +160,10 @@ def lookup_product():
     product = pos.lookup_product(g.firm_id, request.args.get("code"))
     if product is None:
         return jsonify({"error": "No product with this barcode or SKU"}), 404
+    try:
+        pos.refuse_if_off_sale(product)
+    except FmError as exc:
+        return _fail(exc)
     return jsonify(product.to_dict())
 
 
@@ -263,13 +284,9 @@ def _send_receipt(order):
 @role_required(*TAB_VIEW)
 @firm_required
 def list_orders():
-    day = None
-    raw = request.args.get("date")
-    if raw:
-        try:
-            day = datetime.strptime(raw, "%Y-%m-%d").date()
-        except ValueError:
-            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    day, error = _day_arg()
+    if error:
+        return error
     rows = pos.orders_for_day(g.firm_id, day, status=request.args.get("status") or None)
     return jsonify([pos.order_detail(o) for o in rows])
 
@@ -358,6 +375,9 @@ def tabs():
     customer_id = request.args.get("customerId", type=int)
     checkin_id = request.args.get("checkinId", type=int)
     ticket_id = request.args.get("gateTicketId", type=int)
+    if any(request.args.get(k) and v is None for k, v in
+           (("customerId", customer_id), ("checkinId", checkin_id), ("gateTicketId", ticket_id))):
+        return jsonify({"error": "customerId, checkinId and gateTicketId must be numbers"}), 400
     if customer_id or checkin_id or ticket_id:
         return jsonify(pos.open_tab_summary(customer_id=customer_id, checkin_id=checkin_id,
                                             gate_ticket_id=ticket_id, firm_id=g.firm_id))
@@ -391,11 +411,7 @@ def settle_tab():
 @role_required(*TAB_VIEW)
 @firm_required
 def summary():
-    day = None
-    raw = request.args.get("date")
-    if raw:
-        try:
-            day = datetime.strptime(raw, "%Y-%m-%d").date()
-        except ValueError:
-            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    day, error = _day_arg()
+    if error:
+        return error
     return jsonify(pos.day_summary(g.firm_id, day))

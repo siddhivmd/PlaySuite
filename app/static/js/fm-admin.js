@@ -7,7 +7,10 @@ const FM_IST = 'Asia/Kolkata';
 function fmMoney(value, { decimals } = {}) {
     const n = Number(value || 0);
     const d = decimals != null ? decimals : (Number.isInteger(n) ? 0 : 2);
-    return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+    const text = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+    // A refund reads "−₹499" (minus sign before the rupee), never "₹-499".
+    // Checked on the rounded text so -0.001 shows as ₹0, not −₹0.
+    return (n < 0 && /[1-9]/.test(text) ? '−₹' : '₹') + text;
 }
 
 function fmDate(iso, opts) {

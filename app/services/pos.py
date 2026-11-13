@@ -17,11 +17,12 @@ from flask import g
 
 from ..extensions import db
 from ..fm_models import (
-    GateTicket, Payment, PartyBooking, PosOrder, PosOrderLine, Product, ProductCategory,
+    GateTicket, Payment, PartyBooking, PosOrder, PosOrderLine, PosRefundLine, Product, ProductCategory,
     StockMovement, Wristband,
 )
 from ..models import CheckinSession, Child, Customer
 from . import fm_common as fm
+from . import ledger
 from .fm_common import FmError, money
 
 QR_PREFIX = "FMK1:"
@@ -123,17 +124,28 @@ def save_product(firm_id, data, product=None):
         if cat is None:
             raise FmError("Choose a category")
         product.category_id = cat.id
+    # A scanned code is looked up as a barcode first, then as a SKU (see
+    # lookup_product), so one product's barcode must never be another
+    # product's SKU -- the scan would ring up the wrong item. Checked both
+    # ways, case-insensitively, the same way the lookup compares them.
+    others = Product.query.filter(Product.firm_id == firm_id, Product.id != (product.id or 0))
     if new or "sku" in data:
         sku = _clean_text(data.get("sku"), "SKU", 40, required=True).upper()
-        if Product.query.filter(Product.firm_id == firm_id, Product.sku == sku,
-                                Product.id != (product.id or 0)).first():
+        if others.filter(Product.sku == sku).first():
             raise FmError("Another product already uses this SKU", 409)
+        clash = others.filter(db.func.upper(Product.barcode) == sku).first()
+        if clash:
+            raise FmError(f"This SKU is the barcode of {clash.name} — scanning it would ring up the wrong "
+                          "product. Choose a different SKU.", 409)
         product.sku = sku
     if new or "barcode" in data:
         barcode = _clean_text(data.get("barcode"), "barcode", 40) or None
-        if barcode and Product.query.filter(Product.firm_id == firm_id, Product.barcode == barcode,
-                                            Product.id != (product.id or 0)).first():
+        if barcode and others.filter(Product.barcode == barcode).first():
             raise FmError("Another product already uses this barcode", 409)
+        clash = others.filter(Product.sku == barcode.upper()).first() if barcode else None
+        if clash:
+            raise FmError(f"This barcode is the SKU of {clash.name} — scanning it would ring up the wrong "
+                          "product. Check the barcode.", 409)
         product.barcode = barcode
     if new or "price" in data:
         product.price = _number(data.get("price"), "price", 0, 1_000_000)
@@ -188,11 +200,30 @@ def _move(product, delta, reason, reference="", note="", unit_cost=None):
     return row
 
 
+# Which products each counter role keeps stock for. Managers (and anyone
+# not listed) are not limited.
+STOCK_KIND_BY_ROLE = {"cafe_staff": "cafe", "retail_staff": "retail"}
+
+
 def stock_entry(firm_id, data):
-    """A purchase entry (stock in) or an adjustment (+/-, with a reason)."""
+    """A purchase entry (stock in) or an adjustment (+/-, with a reason).
+
+    Café staff keep café stock and retail staff retail stock; only a manager
+    may touch another department's stock. A unit cost entered by staff is
+    kept with the entry (it is what the supplier bill says) but only a
+    manager's entry changes the product's cost price, which is catalogue
+    data like the selling price."""
     product = get_product(firm_id, data.get("productId"), lock=True)
     if not product.track_stock:
         raise FmError("Stock is not tracked for this product")
+    admin = getattr(g, "current_admin", None)
+    own_kind = STOCK_KIND_BY_ROLE.get(admin.role) if admin else None
+    if own_kind:
+        cat = db.session.get(ProductCategory, product.category_id)
+        if (cat.kind if cat else "cafe") != own_kind:
+            label = "café" if own_kind == "cafe" else "retail"
+            raise FmError(f"{label.capitalize()} staff can only enter stock for {label} products — "
+                          "ask a manager for this one", 403)
     kind = (data.get("type") or "purchase").strip().lower()
     if kind not in STOCK_REASONS:
         raise FmError("Type must be purchase or adjustment")
@@ -201,7 +232,7 @@ def stock_entry(firm_id, data):
         qty = _number(data.get("quantity"), "quantity", 1, 1_000_000, integer=True)
         cost = data.get("unitCost")
         unit_cost = None if cost in (None, "") else _number(cost, "unit cost", 0, 1_000_000)
-        if unit_cost is not None:
+        if unit_cost is not None and _is_manager():
             product.cost_price = unit_cost
         reference = _clean_text(data.get("reference"), "supplier bill number", 60)
         row = _move(product, qty, "purchase", reference=reference, note=note, unit_cost=unit_cost)
@@ -220,14 +251,33 @@ def stock_entry(firm_id, data):
 
 
 def lookup_product(firm_id, code):
+    """The product a scanned/typed code names: barcode first, then SKU. A
+    product on sale wins over one taken off sale, so an old clash can never
+    hide the right item. May return an inactive product -- callers decide
+    what to say about it (see refuse_if_off_sale)."""
     code = (code or "").strip()
     if not code:
         return None
-    return (Product.query.filter_by(firm_id=firm_id, barcode=code).first()
-            or Product.query.filter(Product.firm_id == firm_id, Product.sku == code.upper()).first())
+    matches = [Product.query.filter_by(firm_id=firm_id, barcode=code).first(),
+               Product.query.filter(Product.firm_id == firm_id, Product.sku == code.upper()).first()]
+    matches = [p for p in matches if p is not None]
+    return next((p for p in matches if p.active), matches[0] if matches else None)
+
+
+def refuse_if_off_sale(product):
+    """Scanning a product that was taken off sale must say so -- the till
+    cannot sell it, and it is not in the till's catalogue."""
+    if product is not None and not product.active:
+        raise FmError(f"{product.name} is not on sale (it was taken off sale in Products & Stock)", 409)
+    return product
 
 
 def inventory_report(firm_id):
+    """Stock on hand and its value. Every tracked product counts in the
+    units and value totals -- one taken off sale is still stock on the shelf,
+    and its row is in the report (marked inactive), so the totals are always
+    the sum of the rows. Low / out-of-stock counts are alerts, so they only
+    count products on sale."""
     rows, totals = [], {"units": 0, "costValue": 0.0, "sellValue": 0.0, "lowStock": 0, "outOfStock": 0}
     cats = {c.id: c for c in categories(firm_id)}
     for p in products(firm_id):
@@ -238,10 +288,12 @@ def inventory_report(firm_id):
             **p.to_dict(), "categoryName": cat.name if cat else "", "kind": cat.kind if cat else "",
             "costValue": cost_value, "sellValue": sell_value,
         })
-        if p.track_stock and p.active:
-            totals["units"] += max(p.stock_qty or 0, 0)
+        if p.track_stock:
+            totals["units"] += p.stock_qty or 0
             totals["costValue"] += cost_value
             totals["sellValue"] += sell_value
+            if not p.active:
+                continue
             if p.stock_qty <= 0:
                 totals["outOfStock"] += 1
             elif p.stock_qty <= p.low_stock_level:
@@ -278,7 +330,7 @@ def resolve_code(firm_id, code):
     code = (code or "").strip()
     if not code:
         raise FmError("Nothing scanned")
-    product = lookup_product(firm_id, code)
+    product = refuse_if_off_sale(lookup_product(firm_id, code))
     if product:
         return {"type": "product", "product": product.to_dict()}
     ticket = _ticket_by_code(firm_id, code)
@@ -413,7 +465,10 @@ def price_cart(firm_id, items, discount=None):
     for item in items:
         product = get_product(firm_id, (item or {}).get("productId"))
         if not product.active:
-            raise FmError(f"{product.name} is not on sale")
+            # Same code as a price change: the till reloads its catalogue,
+            # which takes the item off the bill with a message.
+            raise PricesChanged(f"{product.name} is not on sale any more — it has been taken off the bill. "
+                                "Check the bill and try again.", 400)
         qty = _number((item or {}).get("quantity"), "quantity", 1, 999, integer=True)
         gross = round(money(product.price) * qty, 2)
         disc = _discount_value((item or {}).get("discount"), gross, "line")
@@ -465,7 +520,20 @@ def _check_discount_cap(priced, firm_id):
 
 
 def _read_payments(raw, total):
-    """[{method, amount}] → validated list whose amounts sum to ``total``."""
+    """[{method, amount}] → validated list whose amounts sum to ``total``.
+
+    A bill that comes to ₹0 (e.g. a 100% discount) is complete with no
+    payment at all: nothing is collected, so no payment row is written. Rows
+    of ₹0 sent with it are ignored; any money sent with it is refused."""
+    if round(total, 2) <= 0:
+        rows = raw if isinstance(raw, list) else []
+        paid = 0.0
+        for part in rows:
+            value = (part or {}).get("amount")
+            paid += _number(value, "payment amount", 0, 10_000_000) if value not in (None, "") else 0.0
+        if paid > 0.0049:
+            raise FmError(f"This bill comes to {fm.rupees(0)} — there is nothing to collect")
+        return []
     if not isinstance(raw, list) or not raw:
         raise FmError("Choose how the bill was paid")
     parts, paid = [], 0.0
@@ -517,11 +585,38 @@ def _resolve_links(firm_id, data):
     return customer, checkin, ticket, booking
 
 
+class PricesChanged(FmError):
+    """The till priced the bill with an older catalogue than the server's (a
+    price changed, or an item was taken off sale). The blueprint adds
+    ``code: "prices_changed"`` so the till reloads its catalogue."""
+    code = "prices_changed"
+
+
+def _check_prices_unchanged(priced, expected):
+    """The till sends the total it showed the customer (``expectedTotal``).
+    If a manager changed a price since the till loaded its catalogue, the
+    server's total differs: refuse with a clear message rather than charge
+    (or put on a tab) an amount nobody saw, or fail later with a confusing
+    "payments add up to ..." error."""
+    if expected in (None, "") or isinstance(expected, bool):
+        return
+    try:
+        expected = round(float(expected), 2)
+    except (TypeError, ValueError):
+        return
+    if expected != expected or abs(expected - priced["total"]) <= 0.009:
+        return
+    raise PricesChanged(f"Prices have changed since this till loaded — this bill is now "
+                        f"{fm.rupees(priced['total'])}, not {fm.rupees(expected)}. "
+                        "The till has been updated: check the bill and take payment again.", 409)
+
+
 def create_order(firm, data):
     """Rings up a sale. ``data``: items, discount?, discountReason?, mode
     ("pay"|"tab"), payments [{method, amount}] (pay mode), links
     (customerId / checkinId / gateTicketId / partyBookingId), notes."""
     priced = price_cart(firm.id, data.get("items"), data.get("discount"))
+    _check_prices_unchanged(priced, data.get("expectedTotal"))
     _check_discount_cap(priced, firm.id)
     reason = _clean_text(data.get("discountReason"), "discount reason", 120)
     if priced["discount"] > 0 and not reason:
@@ -661,10 +756,42 @@ def void_order(firm, order, reason):
     return order
 
 
+def _line_refund_value(line, qty):
+    """The money for ``qty`` more units of ``line``: its share of what was
+    charged for the line (discounts included). The last units take whatever
+    is left, so refunding a line in parts adds up to exactly its total."""
+    left = line.quantity - line.refunded_qty
+    if qty >= left:
+        return round(money(line.line_total) - line.refunded_amount, 2)
+    return round(money(line.line_total) * qty / line.quantity, 2)
+
+
+def _allocate(amount, values):
+    """Splits ``amount`` over ``values`` in proportion, the last taking the
+    rounding remainder (all zeros when the values add up to nothing)."""
+    whole = round(sum(values), 2)
+    if whole <= 0:
+        return [0.0 for _ in values]
+    parts, left = [], amount
+    for i, value in enumerate(values):
+        share = left if i == len(values) - 1 else round(amount * value / whole, 2)
+        left = round(left - share, 2)
+        parts.append(share)
+    return parts
+
+
 def refund_order(firm, order, data):
     """Full or partial refund of a paid order. ``data``: lines
     [{lineId, quantity}] to refund by item (restocks them when restock is
-    true), or amount for a goodwill refund without items; method; reason."""
+    true), full=true for everything not yet refunded, or amount for a
+    goodwill refund without items; method; reason.
+
+    Each unit sold can be refunded -- and put back in stock -- once: a line's
+    refunded quantity can never pass the quantity sold. The money can never
+    pass what is left of what was paid; asking for more is refused with the
+    amount that is left, never quietly reduced. Item refunds are recorded per
+    line (PosRefundLine) so reports book them under café or retail by the
+    items actually returned."""
     if order.status not in ("paid", "partially_refunded"):
         raise FmError("Only a paid order can be refunded", 409)
     reason = _clean_text(data.get("reason"), "reason", 200, required=True)
@@ -672,37 +799,71 @@ def refund_order(firm, order, data):
     if method not in POS_METHODS:
         raise FmError("Refund method must be cash, UPI or card")
     restock = bool(data.get("restock", True))
-    refundable = round(money(order.total) - money(order.amount_refunded), 2)
+    paid = money(order.total)
+    refundable = round(paid - money(order.amount_refunded), 2)
+    if refundable <= 0.0049:
+        if paid <= 0:
+            raise FmError("Nothing was paid for this order, so there is nothing to refund", 409)
+        raise FmError("This order has already been fully refunded", 409)
     lines_by_id = {line.id: line for line in order.lines}
-    amount, restocks = 0.0, []
+    picks = []  # (line, quantity, money for them)
     if data.get("lines"):
+        if not isinstance(data["lines"], list):
+            raise FmError("Choose the items to refund")
+        seen = set()
         for item in data["lines"]:
             line = lines_by_id.get((item or {}).get("lineId"))
             if line is None:
                 raise FmError("That item is not on this order")
-            qty = _number((item or {}).get("quantity"), "quantity", 1, line.quantity, integer=True)
-            amount += money(line.line_total) * qty / line.quantity
-            restocks.append((line, qty))
-        amount = round(amount, 2)
+            if line.id in seen:
+                raise FmError(f"{line.name} is listed twice — enter the quantity once")
+            seen.add(line.id)
+            left = line.quantity - line.refunded_qty
+            if left <= 0:
+                raise FmError(f"{line.name} has already been refunded", 409)
+            qty = _number((item or {}).get("quantity"), "quantity", 1, 999, integer=True)
+            if qty > left:
+                raise FmError(f"Only {left} × {line.name} can still be refunded "
+                              f"({line.quantity} sold, {line.refunded_qty} already refunded)", 409)
+            picks.append((line, qty, _line_refund_value(line, qty)))
+        amount = round(sum(part for _, _, part in picks), 2)
+        if amount > refundable + 0.0049:
+            raise FmError(f"These items come to {fm.rupees(amount)} but only {fm.rupees(refundable)} of this "
+                          "bill is left to refund", 400)
+        if amount <= 0:
+            raise FmError("The items chosen were free on this bill — there is no money to refund")
     elif data.get("full"):
         amount = refundable
-        restocks = [(line, line.quantity) for line in order.lines]
+        still = [(line, line.quantity - line.refunded_qty) for line in order.lines
+                 if line.quantity > line.refunded_qty]
+        # What is left of the bill, spread over the items not yet returned
+        # (less than their value only if an amount was refunded earlier).
+        parts = _allocate(amount, [_line_refund_value(line, qty) for line, qty in still])
+        picks = [(line, qty, part) for (line, qty), part in zip(still, parts)]
     else:
         amount = _number(data.get("amount"), "refund amount", 0.01, 10_000_000)
-    amount = min(amount, refundable)
-    if amount <= 0:
-        raise FmError("This order has already been fully refunded", 409)
-    fm.record_payment(firm, source_type="pos_order", source_id=order.id, customer_id=order.customer_id,
-                      method=method, amount=amount, kind="refund", reference=order.order_number, note=reason)
-    if restock:
-        for line, qty in restocks:
-            product = Product.query.filter_by(id=line.product_id).with_for_update().first() if line.product_id else None
+        if amount > refundable + 0.0049:
+            raise FmError(f"Only {fm.rupees(refundable)} of this bill can be refunded "
+                          f"({fm.rupees(paid)} paid, {fm.rupees(order.amount_refunded)} already refunded)", 400)
+    amount = round(min(amount, refundable), 2)  # only ever trims float noise below a paisa
+    payment = fm.record_payment(firm, source_type="pos_order", source_id=order.id, customer_id=order.customer_id,
+                                method=method, amount=amount, kind="refund", reference=order.order_number,
+                                note=reason)
+    db.session.flush()
+    for line, qty, part in picks:
+        restocked = False
+        if restock and line.product_id:
+            product = Product.query.filter_by(id=line.product_id).with_for_update().first()
             if product and product.track_stock:
                 _move(product, qty, "refund", reference=order.order_number, note=reason)
+                restocked = True
+        line.refunds.append(PosRefundLine(firm_id=order.firm_id, order_id=order.id, payment_id=payment.id,
+                                          kind=line.kind, quantity=qty, amount=part, restocked=restocked))
     order.amount_refunded = round(money(order.amount_refunded) + amount, 2)
-    order.status = "refunded" if order.amount_refunded >= money(order.total) - 0.009 else "partially_refunded"
+    order.status = "refunded" if order.amount_refunded >= paid - 0.009 else "partially_refunded"
     fm.audit("pos.refund", "pos_order", order.id, orderNumber=order.order_number, amount=amount,
-             method=method, restock=restock, reason=reason)
+             method=method, restock=restock, reason=reason,
+             items=[{"name": line.name, "quantity": qty} for line, qty, _ in picks])
     return amount
 
 
@@ -738,8 +899,22 @@ def orders_for_day(firm_id, day=None, status=None, limit=200):
     return q.order_by(PosOrder.created_at.desc()).limit(limit).all()
 
 
+def channel_sales(firm_id, start, end):
+    """Café and retail sales in the UTC window [start, end): money taken for
+    each, net of refunds, exactly as the ledger books it (a mixed bill split
+    by its items, an item refund under the module of the items returned).
+    The POS day summary and the Overview / Reports tiles all read this, so
+    they agree with each other and with Transactions. Tabs are not sales
+    until they are settled -- they are shown separately as owed."""
+    out = {"cafe": 0.0, "retail": 0.0}
+    for row in ledger.entries(firm_id, start, end):
+        if row["module"] in out:
+            out[row["module"]] += row["amount"]
+    return {k: round(v, 2) for k, v in out.items()}
+
+
 def day_summary(firm_id, day=None):
-    """Today's POS takings by method (net of refunds) and by channel."""
+    """Today's POS takings by method and by channel, both net of refunds."""
     start, end = fm.ist_day_bounds(day)
     pays = Payment.query.filter(Payment.firm_id == firm_id, Payment.source_type == "pos_order",
                                 Payment.status == "success", Payment.created_at >= start,
@@ -750,13 +925,10 @@ def day_summary(firm_id, day=None):
         by_method[p.method] = round(by_method.get(p.method, 0.0) + sign * money(p.amount), 2)
     orders = orders_for_day(firm_id, day, limit=10000)
     sold = [o for o in orders if o.status != "void"]
-    channel = {"cafe": 0.0, "retail": 0.0}
-    for o in sold:
-        for line in o.lines:
-            channel[line.kind] = round(channel.get(line.kind, 0.0) + money(line.line_total), 2)
+    channel = channel_sales(firm_id, start, end)
     return {
         "collected": round(sum(by_method.values()), 2), "byMethod": by_method,
-        "orders": len(sold), "cafeSales": channel.get("cafe", 0.0), "retailSales": channel.get("retail", 0.0),
+        "orders": len(sold), "cafeSales": channel["cafe"], "retailSales": channel["retail"],
         "openTabs": sum(1 for o in sold if o.status == "tab"),
         "openTabTotal": round(sum(money(o.total) for o in sold if o.status == "tab"), 2),
     }

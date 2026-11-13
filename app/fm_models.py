@@ -671,13 +671,46 @@ class PosOrderLine(db.Model):
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
 
+    # Every item refund of this line. The refunded quantity is what stops a
+    # line being refunded (and restocked) more times than it was sold.
+    refunds = db.relationship("PosRefundLine", backref="line", lazy="selectin",
+                              cascade="all, delete-orphan", order_by="PosRefundLine.id")
+
+    @property
+    def refunded_qty(self):
+        return sum(r.quantity for r in self.refunds)
+
+    @property
+    def refunded_amount(self):
+        return round(sum(_money(r.amount) for r in self.refunds), 2)
+
     def to_dict(self):
         return {
             "id": self.id, "productId": self.product_id, "name": self.name, "kind": self.kind,
             "unitPrice": _money(self.unit_price), "quantity": self.quantity,
             "gstRate": _money(self.gst_rate), "lineTotal": _money(self.line_total),
             "taxAmount": _money(self.tax_amount),
+            "refundedQty": self.refunded_qty, "refundedAmount": self.refunded_amount,
         }
+
+
+class PosRefundLine(db.Model):
+    """The items one refund gave back: which line, how many, and the money
+    for them. Ties a refund payment to the café/retail module of the items
+    actually refunded (services.ledger), and caps each line at what was sold.
+    A refund of an amount without items has no rows here."""
+    __tablename__ = "pos_refund_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("pos_orders.id"), nullable=False, index=True)
+    line_id = db.Column(db.Integer, db.ForeignKey("pos_order_lines.id"), nullable=False, index=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payments.id"), nullable=True, index=True)
+    kind = db.Column(db.String(10), nullable=False, default="cafe")  # cafe | retail (copied from the line)
+    quantity = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # part of the refund payment
+    restocked = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class StockMovement(db.Model):

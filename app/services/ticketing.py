@@ -136,9 +136,9 @@ def quote(firm_id, ticket_type, kids_count, data, admin):
     subtotal = round(fm.money(ticket_type.price) * kids_count, 2)
     discount, reason = _discount(subtotal, data, admin)
     total = round(subtotal - discount, 2)
-    tax = fm.split_gst(total, ticket_type.gst_rate)
+    gst = fm.gst_breakdown([(total, ticket_type.gst_rate)])
     return {"subtotal": subtotal, "discount": discount, "discountReason": reason, "total": total,
-            "tax": tax, "gst": fm.gst_breakdown([(total, ticket_type.gst_rate)])}
+            "tax": gst["tax"], "gst": gst}
 
 
 def _shares(total, n):

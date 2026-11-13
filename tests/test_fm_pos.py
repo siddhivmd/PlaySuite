@@ -61,7 +61,7 @@ def test_pay_now_records_order_payment_and_deducts_stock(client, staff, firm):
     order = res.get_json()
     assert order["status"] == "paid"
     assert order["total"] == 498.0
-    assert order["taxAmount"] == round(498 * 5 / 105, 2)
+    assert order["taxAmount"] == 23.72  # 5% inside 498 is 23.71; CGST = SGST = 11.86
     db.session.expire_all()
     assert product(firm, "CF-PZ-001").stock_qty == before - 2
     assert StockMovement.query.filter_by(product_id=pizza.id, reason="sale").count() == 1
@@ -219,10 +219,11 @@ def test_wristband_scan_links_the_active_session(client, staff, firm):
     assert order["checkinId"] == session.id and order["customerId"] == customer.id
     tab = client.get(f"/api/pos/tabs?checkinId={session.id}", headers=staff).get_json()
     assert tab["total"] == 119.0
-    # The gate operator can read the tab (exit check) but cannot sell.
+    # The gate operator neither reads POS tabs (the exit scan works the tab
+    # warning out server-side, services.gate) nor sells.
     make_user("gate.op@fm.in", "gate_operator", firm.id)
     gate = headers(login(client, "gate.op@fm.in"))
-    assert client.get(f"/api/pos/tabs?gateTicketId={ticket.id}", headers=gate).get_json()["count"] == 1
+    assert client.get(f"/api/pos/tabs?gateTicketId={ticket.id}", headers=gate).status_code == 403
     assert sell(client, gate, [{"productId": fries.id, "quantity": 1}],
                 payments=[{"method": "cash", "amount": 119}]).status_code == 403
 

@@ -5,7 +5,11 @@
    ============================================================ */
 
 .pos-page .adm-content { padding-top: 12px; }
-.pos-layout { display: grid; gap: 14px; grid-template-columns: 1fr; align-items: start; }
+/* minmax(0, 1fr), not 1fr: a bare 1fr column is at least as wide as its
+   widest content, and the scrolling category chips are ~1,200px wide -- that
+   pushed a phone-width till 800px off the side of the screen. */
+.pos-layout { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.pos-layout > * { min-width: 0; }
 @media (min-width: 1000px) {
   .pos-layout { grid-template-columns: minmax(0, 1fr) 380px; }
   .pos-cart { position: sticky; top: 76px; max-height: calc(100dvh - 92px); }
@@ -13,7 +17,10 @@
 @media (min-width: 1000px) and (max-width: 1279px) {
   .pos-layout { grid-template-columns: minmax(0, 1fr) 330px; }
   .pos-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
-  .pos-page .adm-topbar-actions .adm-btn span:not(.fm-tag) { display: none; }
+  /* Keep the "Open tabs" / "Today's sales" labels (icons alone were hard to
+     find); a little less padding keeps the row compact. */
+  .pos-page .adm-topbar-actions .adm-btn { padding-left: 12px; padding-right: 12px; }
+  .pos-modes button { padding: 8px 12px; }
   .pos-search input { padding-right: 14px; }
   .pos-search .pos-scan-hint { display: none; }
 }
@@ -100,11 +107,20 @@
 .pos-totals-row { display: flex; justify-content: space-between; font-size: .92rem; color: var(--adm-text-secondary); padding: 2px 0; }
 .pos-totals-row.pos-grand { font-size: 1.45rem; font-weight: 800; color: var(--adm-text-primary); padding-top: 6px; }
 .pos-totals-row button { border: 0; background: none; padding: 0; font: inherit; color: var(--adm-accent); font-weight: 700; cursor: pointer; }
+/* Bill discount is tapped at speed on a tablet: a full 44px target. */
+.pos-totals-row.pos-disc-row { align-items: center; padding: 4px 0; }
+.pos-totals-row .pos-disc-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px;
+  border: 1.5px solid var(--adm-border); border-radius: 999px; background: #fff;
+}
+.pos-totals-row .pos-disc-btn:hover { border-color: var(--adm-accent); }
+.pos-totals-row .pos-disc-btn:focus-visible { outline: 3px solid var(--fm-banana); outline-offset: 2px; }
 .pos-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 14px 14px; }
 .pos-actions .adm-btn { min-height: 58px; font-size: 1.08rem; }
 .pos-actions .pos-pay { grid-column: 1 / -1; }
 
 /* Pay modal */
+.pos-free-note { background: var(--adm-green-soft); color: var(--adm-green); border-radius: 12px; padding: 12px 14px; font-weight: 700; margin-bottom: 12px; }
 .pos-pay-total { text-align: center; padding: 8px 0 14px; }
 .pos-pay-total strong { display: block; font-size: 2.2rem; font-weight: 800; letter-spacing: -.02em; }
 .pos-methods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }

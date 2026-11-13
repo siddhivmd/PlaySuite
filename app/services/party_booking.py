@@ -12,6 +12,7 @@ import json
 import math
 import re
 from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy.exc import IntegrityError
 
@@ -1107,10 +1108,13 @@ def _match_stored_tax(gst, booking):
     if not gst["rows"] or diff == 0 or abs(diff) > 0.05:
         return gst
     row = max(gst["rows"], key=lambda r: r["tax"])
-    row["tax"] = round(row["tax"] + diff, 2)
-    row["taxable"] = round(row["taxable"] - diff, 2)
-    row["cgst"] = round(row["tax"] / 2, 2)
-    row["sgst"] = round(row["tax"] - row["cgst"], 2)
+    gross = round(row["taxable"] + row["tax"], 2)
+    # CGST = SGST = half, rounded half-up (as fm.gst_breakdown does), and the
+    # row still adds up: taxable + CGST + SGST = the amount.
+    half = float((Decimal(str(round(row["tax"] + diff, 2))) / 2).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    row["cgst"] = row["sgst"] = half
+    row["tax"] = round(half * 2, 2)
+    row["taxable"] = round(gross - row["tax"], 2)
     gst["tax"] = round(sum(r["tax"] for r in gst["rows"]), 2)
     gst["taxable"] = round(sum(r["taxable"] for r in gst["rows"]), 2)
     return gst

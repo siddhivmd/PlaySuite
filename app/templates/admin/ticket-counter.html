@@ -325,13 +325,14 @@ function renderSummary() {
     $('sellLabel').textContent = SELL_LABEL;  // never the last sale's amount and method
     return;
   }
-  const cgst = Math.round(q.tax / 2 * 100) / 100;
+  // CGST = SGST = half the GST, rounded half-up to the paisa (as on the printed receipt, fm_common.gst_breakdown).
+  const cgst = Math.round(Math.round(q.tax * 100) / 2) / 100;
   $('sumLines').innerHTML = `
     <li><span>${escapeHtml(q.p.name)} × ${q.n}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
     ${q.discount ? `<li><span>Discount</span><span class="fm-num fm-neg">− ${fmMoney(q.discount, { decimals: 2 })}</span></li>` : ''}
-    <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - q.tax, { decimals: 2 })}</span></li>
+    <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - cgst * 2, { decimals: 2 })}</span></li>
     <li class="tc-sub"><span>CGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
-    <li class="tc-sub"><span>SGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(q.tax - cgst, { decimals: 2 })}</span></li>
+    <li class="tc-sub"><span>SGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
     <li class="tc-total"><span>Total</span><span class="fm-num">${fmMoney(q.total, { decimals: q.total % 1 ? 2 : 0 })}</span></li>
     <li class="tc-sub"><span>${selectedKids().map((k) => escapeHtml(k.name)).join(', ')}</span><span>${fmMethod(payMethod)}</span></li>`;
   const tooFew = q.n < q.p.minKids;
