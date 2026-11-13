@@ -176,6 +176,9 @@ def _ensure_schema(app):
         ("fm_settings", "pos_tab_limit", "INT NOT NULL DEFAULT 0"),
         ("fm_settings", "pos_tab_block_old", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("fm_settings", "gate_hold_unpaid_tab", "TINYINT(1) NOT NULL DEFAULT 0"),
+        # Waivers name each kid they cover (NULL = an older, name-only one).
+        ("waiver_signatures", "child_ids_json", "TEXT NULL"),
+        ("waiver_signatures", "request_id", "INT NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);

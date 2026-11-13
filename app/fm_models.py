@@ -309,6 +309,12 @@ class WaiverSignature(db.Model):
     phone = db.Column(db.String(30), nullable=False, index=True)
     email = db.Column(db.String(255), nullable=False, default="")
     children_json = db.Column(db.Text, nullable=False, default="[]")  # ["Aarav", "Diya"]
+    # The family's Child ids this signature covers (services.waivers.covers).
+    # NULL on signatures from before kids were recorded: those are matched by
+    # name against children_json until they expire.
+    child_ids_json = db.Column(db.Text, nullable=True)
+    # The counter's request this was signed from, if any.
+    request_id = db.Column(db.Integer, nullable=True)
     emergency_name = db.Column(db.String(120), nullable=False, default="")
     emergency_phone = db.Column(db.String(30), nullable=False, default="")
     medical_notes = db.Column(db.String(500), nullable=False, default="")
@@ -324,11 +330,16 @@ class WaiverSignature(db.Model):
     def children(self):
         return _loads(self.children_json, [])
 
+    @property
+    def child_ids(self):
+        """Covered Child ids, or None for an older signature (names only)."""
+        return None if self.child_ids_json is None else _loads(self.child_ids_json, [])
+
     def to_dict(self, include_sensitive=False):
         data = {
             "id": self.id, "versionId": self.version_id, "versionNumber": self.version_number,
             "customerId": self.customer_id, "parentName": self.parent_name, "phone": self.phone,
-            "children": self.children, "acceptedTerms": self.accepted_terms,
+            "children": self.children, "childIds": self.child_ids, "acceptedTerms": self.accepted_terms,
             "channel": self.channel, "signedAt": to_iso_utc(self.signed_at),
             "expiresAt": to_iso_utc(self.expires_at), "hasSignature": bool(self.signature_data),
         }
@@ -339,6 +350,33 @@ class WaiverSignature(db.Model):
                 "signatureData": self.signature_data, "ipAddress": self.ip_address,
             })
         return data
+
+
+class WaiverRequest(db.Model):
+    """What the ticket counter (or gate) asks a parent to sign: the branch,
+    the family's mobile number and the kids, behind an unguessable token in
+    the waiver link (/waiver?r=<token>). The waiver page fills itself in from
+    it, so the parent doesn't retype (and misspell) anything, the number can't
+    drift to another family, and the signature lands at the right branch.
+    Nothing about a family can be looked up from a phone number alone."""
+    __tablename__ = "waiver_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    token = db.Column(db.String(40), nullable=False, unique=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True)
+    phone = db.Column(db.String(30), nullable=False)
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    email = db.Column(db.String(255), nullable=False, default="")
+    kids_json = db.Column(db.Text, nullable=False, default="[]")  # [{"childId": 3, "name": "Aarav"}, ...]
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    signed_at = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def kids(self):
+        return _loads(self.kids_json, [])
 
 
 # ──────────────────────────────── parties ────────────────────────────────

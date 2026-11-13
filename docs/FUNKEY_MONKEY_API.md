@@ -69,9 +69,10 @@ Going live = a `RazorpayGateway` class with the same three methods + keys in `.e
 | POST | `/api/tickets/<id>/void` | MANAGERS | Void, optional refund (refund payment row) |
 | POST | `/api/gate/scan` | GATE | `{code, direction: auto\|in\|out}` → `valid \| reentry \| exit \| already_used \| expired \| no_waiver \| void \| not_inside \| invalid` — all rules server-side |
 | GET | `/api/gate/stats`, `/api/gate/entries?date=&status=&q=` | GATE | Inside now / capacity; play sessions list |
-| GET | `/api/public/waiver` | public | Active waiver text |
-| POST | `/api/public/waivers` | public | Sign (`signature` = PNG data URL from the pad) |
-| GET | `/api/waivers/status?phone=` | GATE | Valid waiver for a family? |
+| GET | `/api/public/waiver[?r=<token>]` | public | Active waiver text; with a request token, that branch's text and `prefill` (phone, parent, email, `kids` to sign for, the family's `otherKids`). Expired / unknown token → `410` |
+| POST | `/api/public/waivers` | public | Sign (`signature` = PNG data URL from the pad). `children`: names or `{childId}` / `{name, confirmNew}`; `requestToken` fixes the branch and mobile number. A name very close to a kid on record → `409` with `suggestions` |
+| POST | `/api/waivers/requests` | GATE | `{phone, parentName?, email?, kids:[{childId?, name}]}` → `{token, url: "/waiver?r=…"}` — the link the counter's QR / Sign at counter open (valid 24 h) |
+| GET | `/api/waivers/status?phone=` | GATE | Family waiver state: `valid`, `kids` (each with `covered`), `coveredChildIds`, `coveredNames`, `needsResign` / `olderVersion` |
 | GET / POST | `/api/waivers/versions`, `POST /api/waivers/versions/<id>/activate` | MANAGERS | Waiver versions |
 | GET | `/api/waivers/signatures?q=` / `<id>` | GATE / MANAGERS | List (no sensitive fields) / detail with medical, emergency, signature (every view audited) |
 | GET | `/t/<token>/qr.svg`, `/t/<token>/barcode.svg`, `/qr.svg?path=` | public | QR (`FMK1:<token>`) / Code128 / same-site link QR |
@@ -139,7 +140,7 @@ place for additive nullable columns on existing tables, and none were needed.
 | Table | Module |
 |---|---|
 | `fm_settings` | branch rules (one row per branch) |
-| `ticket_types`, `ticket_orders`, `gate_tickets`, `wristbands`, `gate_scans`, `waiver_versions`, `waiver_signatures` | gate ticketing |
+| `ticket_types`, `ticket_orders`, `gate_tickets`, `wristbands`, `gate_scans`, `waiver_versions`, `waiver_signatures`, `waiver_requests` | gate ticketing (a signature names its kids in `child_ids_json`; the gate admits a kid only when a valid signature names them) |
 | `party_rooms`, `party_slots`, `blackout_dates`, `party_packages`, `party_addons`, `party_bookings` | parties |
 | `product_categories`, `products`, `pos_orders`, `pos_order_lines`, `stock_movements` | POS |
 | `payments`, `gateway_orders`, `audit_log`, `notification_log` | shared |
