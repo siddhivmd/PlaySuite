@@ -7,6 +7,8 @@ Usage:
 ``wsgi.py`` selects the config via the ``APP_ENV`` environment variable for
 production servers (gunicorn / waitress).
 """
+from decimal import InvalidOperation
+
 import click
 from flask import Flask, render_template
 from werkzeug.security import generate_password_hash
@@ -30,6 +32,7 @@ def create_app(config_class=DevelopmentConfig):
     _register_error_handlers(app)
     _register_cli(app)
 
+    app.after_request(_security_headers)
     from .security import add_renewed_token_header
     app.after_request(add_renewed_token_header)
 
@@ -191,6 +194,11 @@ def _ensure_schema(app):
         ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
         ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("events", "receipt_sent_at", "DATETIME NULL"),
+        # Party bookings: the priced lines as booked (GST rows) and where an
+        # online hold came from (hold limits). NULL is the truth for every
+        # booking on record: the lines were not kept and the address unknown.
+        ("party_bookings", "price_lines_json", "TEXT NULL"),
+        ("party_bookings", "client_ip", "VARCHAR(45) NULL"),
         # Café tabs: why a tab was left unpaid or written off, and the
         # branch's tab rules. Defaults keep every branch working as before.
         ("pos_orders", "unpaid_note", "VARCHAR(200) NULL"),
@@ -430,10 +438,96 @@ def _register_blueprints(app):
         app.register_blueprint(blueprint)
 
 
+NOT_A_JSON_OBJECT = "Send the details as a JSON object"
+BAD_FORMAT = "Some of the details sent are not in the right format"
+SOMETHING_WENT_WRONG = "Something went wrong — please try again"
+# Errors that, escaping an API view, nearly always mean the request carried
+# a value of the wrong type or shape (a number where text was expected, a
+# list for an object, "abc" for an amount, a date out of range) rather than a
+# fault on the server — so they are answered 400, not 500.
+_BAD_INPUT_ERRORS = (TypeError, ValueError, AttributeError, KeyError, OverflowError, InvalidOperation)
+
+
 def _register_error_handlers(app):
+    from flask import jsonify, request
+    from werkzeug.exceptions import HTTPException
+
     @app.errorhandler(404)
     def not_found(_error):
         return render_template("404.html"), 404
+
+    # A platform-level safety net for the JSON API. Almost every view reads its
+    # body as `request.get_json(silent=True) or {}` and then calls .get/.strip on
+    # it, so a body of [1, "a"], "hello" or 123 -- or a phone sent as a number --
+    # used to end in a 500 and the HTML error page. The views stay as they are;
+    # these two hooks turn that class of mistake into a plain 400 instead.
+    @app.before_request
+    def _json_body_must_be_an_object():
+        if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
+            return None
+        if not request.path.startswith(("/api/", "/webhooks/")) or not request.is_json:
+            return None
+        # cache=True keeps the raw bytes for views that verify a signature
+        # over them (the payment and WhatsApp webhooks).
+        if not request.get_data(cache=True):
+            return None
+        body = request.get_json(silent=True)
+        if body is not None and not isinstance(body, dict):
+            return jsonify({"error": NOT_A_JSON_OBJECT}), 400
+        return None
+
+    @app.errorhandler(Exception)
+    def _unhandled_api_error(exc):
+        # Real HTTP errors (404, 405, 413...) keep their own responses, and the
+        # staff and public pages keep Flask's own handling and the branded
+        # error pages -- only /api/ answers change.
+        if isinstance(exc, HTTPException):
+            return exc
+        if not request.path.startswith("/api/"):
+            raise exc
+        db.session.rollback()
+        if isinstance(exc, _BAD_INPUT_ERRORS):
+            app.logger.warning("Bad input on %s %s", request.method, request.path, exc_info=exc)
+            return jsonify({"error": BAD_FORMAT}), 400
+        # Debug and test runs still see the traceback, exactly as before.
+        propagate = app.config.get("PROPAGATE_EXCEPTIONS")
+        if propagate is None:
+            propagate = app.testing or app.debug
+        if propagate:
+            raise exc
+        app.logger.error("Unhandled error on %s %s", request.method, request.path, exc_info=exc)
+        return jsonify({"error": SOMETHING_WENT_WRONG}), 500
+
+
+# Permissions the site never uses are switched off for every page. The camera
+# stays available to the site itself: the Gate Scanner's "Use camera" reads QR
+# codes through it.
+_PERMISSIONS_POLICY = "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+
+
+def _security_headers(response):
+    """``after_request``: the browser-side protections every response carries.
+
+    Set by the app rather than in nginx so they travel with the code to any
+    server. ``frame-ancestors``/``X-Frame-Options`` stop another site from
+    framing the staff console (which keeps its login token in browser
+    storage); there is deliberately no ``script-src`` -- the pages rely on
+    inline scripts, and a script policy would break them. HSTS is only sent
+    over HTTPS (behind nginx, ProxyFix makes ``request.is_secure`` true), so
+    a plain-HTTP local run is never pinned to HTTPS."""
+    from flask import request
+
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    # No object-src here: Chrome applies a PDF response's own policy to its
+    # built-in viewer, and the manual and receipts are PDFs opened in a tab.
+    headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'")
+    headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    headers.setdefault("Permissions-Policy", _PERMISSIONS_POLICY)
+    if request.is_secure:
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
 
 
 def _register_cli(app):
@@ -510,6 +604,11 @@ def _conditional_api_reads(response):
         or response.direct_passthrough
         or g.get("renewed_token")
     ):
+        return response
+    if request.path.startswith("/api/payments/"):
+        # A payment's state must never be replayed from a cache — browser
+        # Back after paying redrew the Pay button from one (QA-32).
+        response.headers["Cache-Control"] = "no-store"
         return response
     response.headers["Cache-Control"] = "private, no-cache"
     response.vary.update(("Authorization", "X-Firm-Id"))

@@ -78,11 +78,18 @@ def public_config():
 
 
 def _month_arg():
+    """?month=YYYY-MM, this month when absent. A month that isn't one, or is
+    absurdly far off (9999-12 used to crash the calendar), is a 400."""
     raw = (request.args.get("month") or "").strip()
+    if not raw:
+        when = pb.now_ist()
+        return when.year, when.month
     try:
         when = datetime.strptime(raw, "%Y-%m")
     except ValueError:
-        when = pb.now_ist()
+        raise pb.PartyError("Choose a valid month, like 2026-12")
+    if abs(when.year - pb.now_ist().year) > 10:
+        raise pb.PartyError("Choose a month within the next few years")
     return when.year, when.month
 
 
@@ -137,7 +144,9 @@ def public_hold():
     db.session.commit()
     try:
         firm = _public_firm()
-        booking = pb.create_booking(firm, data, source="online")
+        # remote_addr is the real client: wsgi.py's ProxyFix trusts the one
+        # nginx hop, so a client-sent X-Forwarded-For can't dodge the limit.
+        booking = pb.create_booking(firm, data, source="online", client_ip=request.remote_addr)
         payload = pb.start_online_payment(booking, data.get("paymentOption") or "deposit")
     except fm.FmError as exc:
         return _err(exc)
@@ -200,7 +209,7 @@ def _detail(booking):
     data["netPaid"] = pb.net_paid(booking)
     data["display"] = {"date": pb.fmt_day(booking.party_date),
                        "time": f"{pb.fmt_time(booking.start_time)} – {pb.fmt_time(booking.end_time)}"}
-    data["gst"] = fm.gst_breakdown(pb._gst_lines(booking))
+    data["gst"] = pb.booking_gst(booking)
     # Café orders put on the party's bill and not paid yet (collected when
     # the party is marked completed).
     data["cafeTab"] = pos.tab_summary(pos.party_tab(booking))
@@ -245,7 +254,10 @@ def staff_board():
 @role_required(*fm.PARTY_VIEW)
 @firm_required
 def staff_calendar():
-    year, month = _month_arg()
+    try:
+        year, month = _month_arg()
+    except fm.FmError as exc:
+        return _err(exc)
     return jsonify(pb.month_calendar(g.firm_id, year, month, override=True))
 
 
@@ -378,7 +390,10 @@ def staff_cancel(booking_id):
     if method and method not in ("cash", "upi", "card", "online"):
         return jsonify({"error": "Refund method must be cash, UPI, card or online"}), 400
     try:
-        booking = pb.cancel(_booking(booking_id), data.get("reason"), data.get("refundAmount") or 0, method)
+        # "refunds": [{method, amount}] splits the refund across methods;
+        # refundAmount + refundMethod (one method) still works.
+        booking = pb.cancel(_booking(booking_id), data.get("reason"), data.get("refundAmount") or 0, method,
+                            refunds=data.get("refunds"))
         # Any café orders already on the party's bill stay owed, with a note.
         if pos.note_unpaid_tab(pos.party_tab(booking), "Party cancelled with café orders unpaid"):
             db.session.commit()
@@ -478,7 +493,10 @@ def _f_int(lo, hi):
 
 
 def _f_bool(value, label):
-    return bool(value)
+    # A real true/false only: bool("false") is True.
+    if not isinstance(value, bool):
+        raise pb.PartyError(f"{label} must be true or false")
+    return value
 
 
 def _f_rate(value, label):
@@ -489,12 +507,14 @@ def _f_rate(value, label):
 
 
 def _f_time(value, label):
+    """Stored as zero-padded HH:MM ("9:00" -> "09:00"), so slots sort and
+    compare as times, not as text."""
     value = str(value or "").strip()
     try:
-        datetime.strptime(value, "%H:%M")
+        parsed = datetime.strptime(value, "%H:%M")
     except ValueError:
         raise pb.PartyError(f"{label} must be a time like 14:00")
-    return value
+    return parsed.strftime("%H:%M")
 
 
 def _f_choice(*choices):
@@ -576,9 +596,28 @@ def _apply(model, fields, row, data, creating):
         raise pb.PartyError("Maximum kids can't be less than the kids included")
     if model is PartyRoom and row.max_guests is not None and row.max_kids is not None and row.max_guests < row.max_kids:
         raise pb.PartyError("Total guests can't be less than the kids capacity")
-    if model is PartySlot and row.start_time and row.end_time and row.end_time <= row.start_time:
-        raise pb.PartyError("The slot must end after it starts")
+    if model is PartySlot and row.start_time and row.end_time:
+        if pb._hm(row.end_time) <= pb._hm(row.start_time):
+            raise pb.PartyError("The slot must end after it starts")
+        if row.active is not False:
+            _refuse_overlap(row)
     return changes
+
+
+def _refuse_overlap(slot):
+    """A slot runs in every room, so two active slots overlapping on a shared
+    weekday would let one room host two parties at once."""
+    days = set(slot.weekdays or "0123456")
+    start, end = pb._hm(slot.start_time), pb._hm(slot.end_time)
+    query = PartySlot.query.filter(PartySlot.firm_id == slot.firm_id, PartySlot.active.is_(True))
+    if slot.id is not None:
+        query = query.filter(PartySlot.id != slot.id)
+    for other in query.all():
+        shared = days & set(other.weekdays or "")
+        if shared and start < pb._hm(other.end_time) and pb._hm(other.start_time) < end:
+            names = ", ".join(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[int(d)] for d in sorted(shared))
+            raise pb.PartyError(f"This slot overlaps “{other.label}” ({other.start_time}–{other.end_time}) on "
+                                f"{names}. Change the times or the days so a room never has two parties at once.")
 
 
 @party_bp.route("/api/party/setup/<kind>", methods=["POST"])
@@ -630,11 +669,19 @@ def blackout_create():
     data = request.get_json(silent=True) or {}
     try:
         day = pb.parse_day(data.get("date"))
+        if day < pb.now_ist().date():
+            raise pb.PartyError("That date has already passed")
         room_id = data.get("roomId") or None
         if room_id is not None:
             room = pb._get(PartyRoom, g.firm_id, room_id, "room", active_only=False)
             room_id = room.id
         reason = _f_str(120)(data.get("reason"), "Reason")
+        # Already closed: for every room, or for this room.
+        closed = BlackoutDate.query.filter(BlackoutDate.firm_id == g.firm_id, BlackoutDate.date == day)
+        closed = closed.filter(BlackoutDate.room_id.is_(None)) if room_id is None else \
+            closed.filter(or_(BlackoutDate.room_id.is_(None), BlackoutDate.room_id == room_id))
+        if closed.first() is not None:
+            raise pb.PartyError("That date is already closed" + ("" if room_id is None else " for this room"), 409)
     except fm.FmError as exc:
         return _err(exc)
     clash = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,

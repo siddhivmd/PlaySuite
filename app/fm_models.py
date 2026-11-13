@@ -528,6 +528,11 @@ class PartyBooking(db.Model):
     theme_id = db.Column(db.Integer, db.ForeignKey("party_addons.id"), nullable=True)
     theme_name = db.Column(db.String(60), nullable=False, default="")
     addons_json = db.Column(db.Text, nullable=False, default="[]")  # priced snapshot
+    # Every priced line (package, extra kids, theme, extras) with its amount
+    # and GST rate, as booked. The GST-by-rate rows are worked out from these,
+    # not from today's catalogue, so they always add up to the stored tax and
+    # total. NULL on bookings made before it existed (see party_booking.gst_lines).
+    price_lines_json = db.Column(db.Text, nullable=True)
     kids_count = db.Column(db.Integer, nullable=False, default=10)
     adults_count = db.Column(db.Integer, nullable=False, default=0)
 
@@ -556,6 +561,9 @@ class PartyBooking(db.Model):
     # lost meanwhile (a refund is owed). Shown prominently in the admin.
     attention = db.Column(db.String(300), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
+    # Where an online hold came from, so one connection can't hold every slot
+    # (party_booking.hold_limit_problem). NULL for counter bookings.
+    client_ip = db.Column(db.String(45), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -564,7 +572,16 @@ class PartyBooking(db.Model):
         return _loads(self.addons_json, [])
 
     @property
+    def price_lines(self):
+        return _loads(self.price_lines_json, None)
+
+    @property
     def balance_due(self):
+        # A cancelled booking is owed nothing: whatever was kept under the
+        # policy is not a debt. Negative means paid above the total (a refund
+        # is due — party_booking flags it).
+        if self.status in ("cancelled", "refunded"):
+            return 0.0
         return round(_money(self.total) - _money(self.amount_paid) + _money(self.amount_refunded), 2)
 
     def to_dict(self):
@@ -710,7 +727,23 @@ class PosOrderLine(db.Model):
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=5)
     line_total = db.Column(db.Numeric(10, 2), nullable=False)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    refunded_qty = db.Column(db.Integer, nullable=False, default=0)
+    # Units refunded so far, kept as a running count (column "refunded_qty")
+    # alongside the per-refund rows below; refunded_qty reads both, so a
+    # refund recorded before the per-refund rows existed still counts.
+    refunded_qty_stored = db.Column("refunded_qty", db.Integer, nullable=False, default=0)
+
+    # Every item refund of this line. The refunded quantity is what stops a
+    # line being refunded (and restocked) more times than it was sold.
+    refunds = db.relationship("PosRefundLine", backref="line", lazy="selectin",
+                              cascade="all, delete-orphan", order_by="PosRefundLine.id")
+
+    @property
+    def refunded_qty(self):
+        return max(self.refunded_qty_stored or 0, sum(r.quantity for r in self.refunds))
+
+    @property
+    def refunded_amount(self):
+        return round(sum(_money(r.amount) for r in self.refunds), 2)
 
     def to_dict(self):
         return {
@@ -718,8 +751,27 @@ class PosOrderLine(db.Model):
             "unitPrice": _money(self.unit_price), "quantity": self.quantity,
             "gstRate": _money(self.gst_rate), "lineTotal": _money(self.line_total),
             "taxAmount": _money(self.tax_amount),
-            "refundedQty": self.refunded_qty or 0,
+            "refundedQty": self.refunded_qty, "refundedAmount": self.refunded_amount,
         }
+
+
+class PosRefundLine(db.Model):
+    """The items one refund gave back: which line, how many, and the money
+    for them. Ties a refund payment to the café/retail module of the items
+    actually refunded (services.ledger), and caps each line at what was sold.
+    A refund of an amount without items has no rows here."""
+    __tablename__ = "pos_refund_lines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    order_id = db.Column(db.Integer, db.ForeignKey("pos_orders.id"), nullable=False, index=True)
+    line_id = db.Column(db.Integer, db.ForeignKey("pos_order_lines.id"), nullable=False, index=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payments.id"), nullable=True, index=True)
+    kind = db.Column(db.String(10), nullable=False, default="cafe")  # cafe | retail (copied from the line)
+    quantity = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # part of the refund payment
+    restocked = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class StockMovement(db.Model):

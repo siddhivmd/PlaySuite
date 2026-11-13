@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from ..extensions import db
 from ..fm_models import (
     FmSettings, GateScan, GateTicket, NotificationLog, PartyBooking, Payment, PosOrder,
-    PosOrderLine, Product, ProductCategory, TicketOrder, WaiverSignature, PARTY_ACTIVE_STATUSES,
+    PosOrderLine, PosRefundLine, Product, ProductCategory, TicketOrder, WaiverSignature, PARTY_ACTIVE_STATUSES,
 )
 from ..models import Cancellation, CheckinSession, Child, Customer, to_iso_utc
 from . import ledger
@@ -27,15 +27,15 @@ def _settings(firm_id):
 
 
 def inside_now(firm_id):
-    """Kids on the play floor right now: active gate tickets plus visits from
-    the original check-in screens that are still open."""
-    ticketed = db.session.query(GateTicket.checkin_id).filter(
-        GateTicket.firm_id == firm_id, GateTicket.checkin_id.isnot(None))
-    tickets = GateTicket.query.filter_by(firm_id=firm_id, status="active").count()
-    legacy = CheckinSession.query.filter(
-        CheckinSession.firm_id == firm_id, CheckinSession.status == "checked_in",
-        ~CheckinSession.id.in_(ticketed)).count()
-    return tickets + legacy
+    """Kids on the play floor right now: the gate's own count
+    (services.gate.inside_count -- tickets scanned in and not out, overstays
+    included, plus visits from the original check-in screens that are still
+    open), so the Overview and the Gate always show the same figure. Counting
+    only "active" tickets here left out every kid whose time was up but who
+    was still inside."""
+    from .gate import inside_count
+
+    return inside_count(firm_id)
 
 
 def open_tabs(firm_id):
@@ -44,17 +44,13 @@ def open_tabs(firm_id):
 
 
 def _pos_sales(firm_id, start, end):
-    """Café and retail *sales* (GST-inclusive line value of orders paid in the
-    window). Tabs are reported separately as owed."""
-    q = (db.session.query(PosOrderLine.kind, db.func.sum(PosOrderLine.line_total))
-         .join(PosOrder, PosOrder.id == PosOrderLine.order_id)
-         .filter(PosOrder.firm_id == firm_id, PosOrder.status.in_(("paid", "partially_refunded")),
-                 PosOrder.paid_at >= start, PosOrder.paid_at < end)
-         .group_by(PosOrderLine.kind))
-    out = {"cafe": 0.0, "retail": 0.0}
-    for kind, total in q:
-        out["cafe" if kind == "cafe" else "retail"] += _f(total)
-    return out
+    """Café and retail sales (GST inclusive) net of refunds, from the same
+    function as the POS day summary (services.pos.channel_sales), so the
+    Overview tiles and the till's "Today's sales" always agree. Tabs are
+    reported separately as owed."""
+    from .pos import channel_sales
+
+    return channel_sales(firm_id, start, end)
 
 
 def overview(firm_id, day=None, chart_days=14):
@@ -216,14 +212,25 @@ def reports(firm_id, day_from, day_to):
         for a in b.addons:
             addons[a.get("name", "")] += 1
 
+    sold_filter = (PosOrder.firm_id == firm_id, PosOrder.status.in_(("paid", "partially_refunded", "refunded")),
+                   PosOrder.paid_at >= start, PosOrder.paid_at < end)
     lines = (db.session.query(PosOrderLine.name, PosOrderLine.kind, db.func.sum(PosOrderLine.quantity),
                               db.func.sum(PosOrderLine.line_total))
              .join(PosOrder, PosOrder.id == PosOrderLine.order_id)
-             .filter(PosOrder.firm_id == firm_id, PosOrder.status.in_(("paid", "partially_refunded")),
-                     PosOrder.paid_at >= start, PosOrder.paid_at < end)
+             .filter(*sold_filter)
              .group_by(PosOrderLine.name, PosOrderLine.kind).all())
-    products = sorted(({"name": n, "kind": k, "qty": int(q or 0), "revenue": _f(v)} for n, k, q, v in lines),
+    # Items given back on those orders come off what was sold.
+    returned = {(n, k): (int(q or 0), _f(v)) for n, k, q, v in (
+        db.session.query(PosOrderLine.name, PosOrderLine.kind, db.func.sum(PosRefundLine.quantity),
+                         db.func.sum(PosRefundLine.amount))
+        .join(PosOrderLine, PosOrderLine.id == PosRefundLine.line_id)
+        .join(PosOrder, PosOrder.id == PosOrderLine.order_id)
+        .filter(*sold_filter)
+        .group_by(PosOrderLine.name, PosOrderLine.kind).all())}
+    products = sorted(({"name": n, "kind": k, "qty": int(q or 0) - returned.get((n, k), (0, 0.0))[0],
+                        "revenue": round(_f(v) - returned.get((n, k), (0, 0.0))[1], 2)} for n, k, q, v in lines),
                       key=lambda x: -x["revenue"])
+    products = [p for p in products if p["qty"] > 0 or p["revenue"] > 0]
 
     cats = {c.id: c for c in ProductCategory.query.filter_by(firm_id=firm_id)}
     inventory = [{
@@ -261,8 +268,9 @@ def reports(firm_id, day_from, day_to):
             "themes": themes.most_common(), "addons": addons.most_common(10),
         },
         "products": products[:20],
-        "cafeSales": round(sum(p["revenue"] for p in products if p["kind"] == "cafe"), 2),
-        "retailSales": round(sum(p["revenue"] for p in products if p["kind"] != "cafe"), 2),
+        # Net of refunds, from the ledger -- the same figures as the Overview
+        # tiles and the POS day summary.
+        "cafeSales": t["byModule"]["cafe"], "retailSales": t["byModule"]["retail"],
         "inventory": inventory,
         "refunds": refunds,
         "topCustomers": top,
@@ -304,24 +312,43 @@ def family_profile(firm_id, customer_id):
     for o in orders:
         if not (d_start <= o.created_at < d_end) or o.status == "void":
             continue
+        # A line's total is already what was charged for it, discounts
+        # included (services.pos.price_cart) -- no separate discount line.
+        # Items refunded come off; a fully refunded item is not listed.
+        status = "tab" if o.status == "tab" else o.status
         for line in o.lines:
-            today_items.append({"module": line.kind, "label": f"{line.name} × {line.quantity}",
-                                "reference": o.order_number, "amount": _f(line.line_total),
-                                "status": "tab" if o.status == "tab" else o.status})
-        if _f(o.discount_amount):
-            today_items.append({"module": "discount", "label": "Discount", "reference": o.order_number,
-                                "amount": -_f(o.discount_amount), "status": o.status})
+            qty = line.quantity - line.refunded_qty
+            amount = round(_f(line.line_total) - line.refunded_amount, 2)
+            if qty <= 0 and amount <= 0:
+                continue
+            today_items.append({"module": line.kind, "label": f"{line.name} × {qty}",
+                                "reference": o.order_number, "amount": amount, "status": status})
+        # Money refunded without items (a goodwill refund) comes off too.
+        other_refunds = round(_f(o.amount_refunded) - sum(line.refunded_amount for line in o.lines), 2)
+        if other_refunds > 0.0049:
+            today_items.append({"module": "refund", "label": "Refund", "reference": o.order_number,
+                                "amount": -other_refunds, "status": status})
     for c in visits:
         if c.id in ticketed or not (d_start <= c.check_in_time < d_end) or c.status == "cancelled":
             continue
         today_items.append({"module": "play", "label": f"Play visit · {c.child_name}", "reference": c.bill_number,
                             "amount": _f(c.paid_amount), "status": "paid"})
 
+    # The same rule the gate admits by (services.waivers): only an in-date
+    # signature of the *active* waiver version counts.
+    from . import waivers as waiver_service
+
+    waiver = waiver_service.status(firm_id, phone=customer.phone, customer_id=customer.id)
+    signed_older = (not waiver["valid"] and waiver["activeVersion"] is not None
+                    and any(w.expires_at > now for w in waivers))
     return {
         "customer": customer.to_dict(),
         "children": [k.to_dict() for k in kids],
         "waivers": [w.to_dict() for w in waivers],
-        "waiverValid": any(w.expires_at > now for w in waivers),
+        "waiverValid": waiver["valid"],
+        "waiverRequired": waiver["required"],
+        "waiverActiveVersion": waiver["activeVersion"],
+        "waiverSignedOlderVersion": signed_older,
         "tickets": [t_.to_dict() for t_ in tickets],
         "visits": [{"id": v.id, "billNumber": v.bill_number, "childName": v.child_name, "status": v.status,
                     "checkInTime": to_iso_utc(v.check_in_time), "checkOutTime": to_iso_utc(v.check_out_time),
@@ -381,9 +408,9 @@ def search_families(firm_id, q, limit=30):
         if c is None:
             continue
         kids = Child.query.filter_by(parent_id=c.id).all()
-        spent = db.session.query(db.func.sum(Payment.amount)).filter(
-            Payment.firm_id == firm_id, Payment.customer_id == c.id, Payment.kind == "payment",
-            Payment.status == "success").scalar()
+        # Net spend from the family's ledger -- refunds come off -- the same
+        # figure as "Lifetime spend" on the family's profile.
+        spent = ledger.totals(ledger.entries(firm_id, customer_id=c.id))["net"]
         out.append({**c.to_dict(), "kids": [k.name for k in kids], "spent": _f(spent),
                     "openTab": round(sum(_f(o.total) for o in PosOrder.query.filter_by(
                         firm_id=firm_id, customer_id=c.id, status="tab")), 2)})

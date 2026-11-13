@@ -15,6 +15,10 @@
       <div><label class="adm-form-label" for="rpTo">To</label><input type="date" class="adm-form-control" id="rpTo"></div>
       <div class="fm-page-sub" style="align-self:center" id="rpCaption"></div>
     </div>
+    <!-- Next to the dates, not a passing toast: a refused range also blanks
+         the figures below, so the old period's numbers never sit on screen
+         looking like the answer to the new one. -->
+    <div class="fm-error" id="rpError" role="alert" style="margin:-4px 0 12px"></div>
 
     <div class="fm-kpis">
       <div class="fm-kpi fm-kpi-accent"><div class="fm-kpi-label">Net revenue</div><div class="fm-kpi-value" id="rNet">—</div><div class="fm-kpi-note" id="rNetNote"></div></div>
@@ -122,21 +126,51 @@ $('rpTabs').addEventListener('click', (e) => {
   renderTab();
 });
 
+const KPI_IDS = ['rNet', 'rPlay', 'rParty', 'rCafe', 'rRetail', 'rRefunds'];
+// Each load gets a number; an answer for a range that has since been changed
+// (or refused) is dropped, so it can't repaint figures over the newer state.
+let loadSeq = 0;
+
+function showRangeError(message) {
+  loadSeq += 1;
+  data = null;
+  destroyCharts();
+  KPI_IDS.forEach((id) => { $(id).textContent = '—'; });
+  $('rNetNote').textContent = '';
+  $('rpCaption').textContent = '';
+  $('rpBody').innerHTML = '<div class="fm-panel adm-table-empty">Fix the dates above to see this report.</div>';
+  $('rpError').textContent = message;
+  ['rpFrom', 'rpTo'].forEach((id) => $(id).setAttribute('aria-invalid', 'true'));
+}
+
+function clearRangeError() {
+  $('rpError').textContent = '';
+  ['rpFrom', 'rpTo'].forEach((id) => $(id).removeAttribute('aria-invalid'));
+}
+
 async function load() {
+  const from = $('rpFrom').value, to = $('rpTo').value;
+  if (!from || !to) { showRangeError('Choose both a From and a To date.'); return; }
+  if (from > to) { showRangeError('The From date must be on or before the To date.'); return; }
+  const seq = ++loadSeq;
+  let fresh;
   try {
-    data = await fmGet(`/api/fm/reports?from=${$('rpFrom').value}&to=${$('rpTo').value}`);
-    const t = data.totals;
-    const whole = (v) => fmMoney(v, { decimals: 0 });
-    $('rNet').textContent = whole(t.net);
-    $('rNetNote').textContent = `${whole(t.gross)} taken`;
-    $('rPlay').textContent = whole(t.byModule.play);
-    $('rParty').textContent = whole(t.byModule.party);
-    $('rCafe').textContent = whole(t.byModule.cafe);
-    $('rRetail').textContent = whole(t.byModule.retail);
-    $('rRefunds').textContent = whole(t.refunds);
-    $('rpCaption').textContent = `${fmDate(data.from)} – ${fmDate(data.to)}`;
-    renderTab();
-  } catch (e) { showToast(e.message); }
+    fresh = await fmGet(`/api/fm/reports?from=${from}&to=${to}`);
+  } catch (e) { if (seq === loadSeq) showRangeError(e.message); return; }
+  if (seq !== loadSeq) return;
+  data = fresh;
+  clearRangeError();
+  const t = data.totals;
+  // Paise shown wherever a total has them, the same as Transactions.
+  $('rNet').textContent = money(t.net);
+  $('rNetNote').textContent = `${money(t.gross)} taken`;
+  $('rPlay').textContent = money(t.byModule.play);
+  $('rParty').textContent = money(t.byModule.party);
+  $('rCafe').textContent = money(t.byModule.cafe);
+  $('rRetail').textContent = money(t.byModule.retail);
+  $('rRefunds').textContent = money(t.refunds);
+  $('rpCaption').textContent = `${fmDate(data.from)} – ${fmDate(data.to)}`;
+  renderTab();
 }
 $('rpFrom').addEventListener('change', load);
 $('rpTo').addEventListener('change', load);

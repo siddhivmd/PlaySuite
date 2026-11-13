@@ -33,7 +33,10 @@ WAIVERS_PER_IP_PER_HOUR = 60
 
 def _fail(exc):
     db.session.rollback()
-    return jsonify({"error": exc.message}), exc.status
+    body = {"error": exc.message}
+    if getattr(exc, "field", None):
+        body["field"] = exc.field  # lets a long form (the waiver) show it beside the field
+    return jsonify(body), exc.status
 
 
 def _ticket_or_404(ticket_id):
@@ -78,12 +81,30 @@ def _svg(body):
     return Response(body, mimetype="image/svg+xml", headers={"Cache-Control": "private, max-age=86400"})
 
 
+QR_MIN_SIZE, QR_MAX_SIZE = 60, 1000
+
+
+def _qr_size(default):
+    """The ?s= size of a QR image in pixels. A typed "abc" or 0 used to crash
+    (500), and any size at all was drawn."""
+    raw = request.args.get("s")
+    if raw in (None, ""):
+        return default
+    if not raw.isdigit() or not QR_MIN_SIZE <= int(raw) <= QR_MAX_SIZE:
+        raise fm.FmError(f"s (the QR size) must be a whole number from {QR_MIN_SIZE} to {QR_MAX_SIZE}")
+    return int(raw)
+
+
 @gate_bp.route("/t/<token>/qr.svg")
 def ticket_qr(token):
     ticket = GateTicket.query.filter_by(token=token.lower()).first()
     if ticket is None:
         return jsonify({"error": "Not found"}), 404
-    return _svg(ticketing.qr_svg(ticketing.QR_PREFIX + ticket.token, size=int(request.args.get("s", 220))))
+    try:
+        size = _qr_size(220)
+    except fm.FmError as exc:
+        return _fail(exc)
+    return _svg(ticketing.qr_svg(ticketing.QR_PREFIX + ticket.token, size=size))
 
 
 @gate_bp.route("/t/<token>/barcode.svg")
@@ -102,7 +123,11 @@ def any_qr():
     path = request.args.get("path") or "/"
     if not path.startswith("/") or path.startswith("//") or len(path) > 200:
         return jsonify({"error": "Invalid path"}), 400
-    return _svg(ticketing.qr_svg(request.host_url.rstrip("/") + path, size=int(request.args.get("s", 200))))
+    try:
+        size = _qr_size(200)
+    except fm.FmError as exc:
+        return _fail(exc)
+    return _svg(ticketing.qr_svg(request.host_url.rstrip("/") + path, size=size))
 
 
 def _public_firm(token):
@@ -229,14 +254,19 @@ def family_lookup():
     customer = Customer.query.filter_by(phone=phone).first()
     status = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
     db.session.commit()
+    # Signed links for this family's waiver: the QR for the parent's phone,
+    # and signing on this screen. Only reception can make them (see
+    # services.waivers.signing_link), and a family already on file can only
+    # be signed for through one.
+    links = {"qr": waivers.signing_link(phone), "counter": waivers.signing_link(phone, "counter")}
     if customer is None:
-        return jsonify({"found": False, "phone": phone, "waiver": status, "kids": [], "activeTickets": []})
+        return jsonify({"found": False, "phone": phone, "waiver": status, "waiverLinks": links,
+                        "kids": [], "activeTickets": []})
     kids = Child.query.filter_by(parent_id=customer.id).order_by(Child.id).all()
-    start, end = fm.ist_day_bounds()
     active = GateTicket.query.filter(GateTicket.firm_id == g.firm_id, GateTicket.customer_id == customer.id,
                                      GateTicket.status.in_(("not_entered", "active"))).all()
     return jsonify({
-        "found": True, "phone": phone, "customer": customer.to_dict(), "waiver": status,
+        "found": True, "phone": phone, "customer": customer.to_dict(), "waiver": status, "waiverLinks": links,
         "kids": [k.to_dict() for k in kids],
         "activeTickets": [{"childId": t.child_id, "childName": t.child_name, "status": t.status,
                            "ticketNumber": t.ticket_number} for t in active],
@@ -251,9 +281,13 @@ def quote():
     ticket_type = TicketType.query.filter_by(firm_id=g.firm_id, id=data.get("ticketTypeId"), active=True).first()
     if ticket_type is None:
         return jsonify({"error": "Choose a pass"}), 400
-    kids = int(data.get("kidsCount") or 1)
+    kids = data.get("kidsCount") or 1
+    if isinstance(kids, str) and kids.strip().isdigit():
+        kids = int(kids)
+    if isinstance(kids, bool) or not isinstance(kids, int) or not 1 <= kids <= ticketing.MAX_KIDS_PER_ORDER:
+        return jsonify({"error": f"kidsCount must be a whole number from 1 to {ticketing.MAX_KIDS_PER_ORDER}"}), 400
     try:
-        return jsonify(ticketing.quote(g.firm_id, ticket_type, max(1, kids), data, g.current_admin))
+        return jsonify(ticketing.quote(g.firm_id, ticket_type, kids, data, g.current_admin))
     except fm.FmError as exc:
         return _fail(exc)
 
@@ -307,7 +341,10 @@ def recent_orders():
 def print_data():
     ids = [int(x) for x in (request.args.get("ids") or "").split(",") if x.strip().isdigit()][:60]
     if request.args.get("order"):
-        ids = [t.id for t in GateTicket.query.filter_by(firm_id=g.firm_id, order_id=int(request.args["order"]))]
+        order = request.args["order"].strip()
+        if not order.isdigit():
+            return jsonify({"error": "order must be a number"}), 400
+        ids = [t.id for t in GateTicket.query.filter_by(firm_id=g.firm_id, order_id=int(order))]
     rows = GateTicket.query.filter(GateTicket.firm_id == g.firm_id, GateTicket.id.in_(ids or [0])) \
         .order_by(GateTicket.id).all()
     firm = fm.current_firm()
@@ -388,7 +425,7 @@ def gate_stats():
                                           GateScan.scanned_at < end, GateScan.result.in_(("valid", "reentry"))).count()
     refused = GateScan.query.filter(GateScan.firm_id == g.firm_id, GateScan.scanned_at >= start,
                                     GateScan.scanned_at < end,
-                                    GateScan.result.notin_(("valid", "reentry", "exit"))).count()
+                                    GateScan.result.notin_(gate.NOT_REFUSALS)).count()
     db.session.commit()
     return jsonify({"insideNow": gate.inside_count(g.firm_id), "capacity": settings.play_capacity,
                     "entriesToday": entries_today, "refusedToday": refused, "recent": recent})
@@ -398,13 +435,10 @@ def gate_stats():
 @role_required(*fm.GATE)
 @firm_required
 def list_entries():
-    day = None
-    if request.args.get("date"):
-        from datetime import date as _date
-        try:
-            day = _date.fromisoformat(request.args["date"])
-        except ValueError:
-            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    try:
+        day = fm.parse_ist_day(request.args.get("date"))
+    except fm.FmError as exc:
+        return _fail(exc)
     return jsonify(gate.entries(g.firm_id, day=day, status=request.args.get("status"), q=request.args.get("q")))
 
 

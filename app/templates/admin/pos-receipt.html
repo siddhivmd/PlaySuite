@@ -9,8 +9,11 @@
 {% set paid = order.status in ('paid', 'partially_refunded', 'refunded') %}
 {% set doc = 'Receipt' if paid else 'Bill' %}
 <title>{{ doc }} {{ order.orderNumber }}</title>
+{# An 80 mm roll. A page size of "80mm auto" is not valid CSS (it is one or
+   two lengths), so browsers fell back to A4/Letter. The script at the end
+   sets the page length to the receipt's own length: it prints as one strip. #}
+<style id="pageSize">@page { size: 80mm 297mm; margin: 4mm; }</style>
 <style>
-  @page { size: 80mm auto; margin: 4mm; }
   * { box-sizing: border-box; }
   body { margin: 0; background: #e9ecef; font: 12px/1.4 "Consolas", "Courier New", monospace; color: #111; }
   .bar { position: sticky; top: 0; display: flex; gap: 8px; justify-content: center; padding: 10px; background: #1a2230; }
@@ -57,8 +60,11 @@
   <hr>
   <table>
     <tr><th>Item</th><th class="r">Qty</th><th class="r">Amount</th></tr>
+    {# Items at their price before discount, so the column adds up to the
+       subtotal below; the discount is then taken off once. (GST is worked
+       out on what was actually charged -- the table further down.) #}
     {% for line in order.lines %}
-    <tr><td>{{ line.name }}<div class="muted">@ {{ '%.2f'|format(line.unitPrice) }} · GST {{ line.gstRate|int }}%</div></td><td class="r">{{ line.quantity }}</td><td class="r">{{ '%.2f'|format(line.lineTotal) }}</td></tr>
+    <tr><td>{{ line.name }}<div class="muted">@ {{ '%.2f'|format(line.unitPrice) }} · GST {{ line.gstRate|int }}%</div>{% if line.refundedQty %}<div class="muted">{{ line.refundedQty }} refunded</div>{% endif %}</td><td class="r">{{ line.quantity }}</td><td class="r">{{ '%.2f'|format(line.unitPrice * line.quantity) }}</td></tr>
     {% endfor %}
   </table>
   <hr>
@@ -93,5 +99,22 @@
   <div class="c muted">{{ settings.invoice_footer }}</div>
   <div class="c muted" style="margin-top:2px">Prices include GST.</div>
 </div>
+<script>
+(function () {
+  // Size the printed page to the receipt: 80 mm wide, as long as it is.
+  function fit() {
+    var paper = document.querySelector('.paper');
+    if (!paper) return;
+    var pxPerMm = 96 / 25.4;
+    var cs = getComputedStyle(paper);
+    var content = paper.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    var mm = Math.max(60, Math.ceil(content / pxPerMm) + 8 + 6);  // + the 4 mm margins + slack
+    document.getElementById('pageSize').textContent = '@page { size: 80mm ' + mm + 'mm; margin: 4mm; }';
+  }
+  fit();
+  window.addEventListener('load', fit);
+  window.addEventListener('beforeprint', fit);
+})();
+</script>
 </body>
 </html>

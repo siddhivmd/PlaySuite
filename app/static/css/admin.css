@@ -1553,6 +1553,22 @@ tr.status-red { background: var(--adm-red-soft); }
   text-align: center;
 }
 .adm-login-help a { color: var(--adm-accent); font-weight: 600; }
+.adm-login-help a + a::before { content: "·"; color: var(--adm-text-secondary); margin: 0 8px; font-weight: 400; display: inline-block; }
+/* A focus ring you can actually see on the sign-in form. The shared field
+   style only darkens the border on focus, which is too faint for someone
+   tabbing through the page or using it with low vision. */
+.adm-login-card .adm-form-control:focus {
+  border-color: var(--adm-accent);
+  outline: 2px solid var(--adm-accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px var(--adm-accent-soft);
+}
+.adm-login-card .adm-btn:focus-visible,
+.adm-login-help a:focus-visible {
+  outline: 3px solid var(--adm-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--adm-accent-soft);
+}
 .adm-mb { margin-bottom: 20px; }
 
 /* ── Responsive ─────────────────────────────────────────────

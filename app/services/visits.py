@@ -690,6 +690,8 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
     # The claim lives inside the retried callable, not before it: a retry rolls
     # the transaction back, and a claim made outside would be rolled back with it
     # — leaving the invoice written against a session still marked as playing.
+    billed = {"again": False}
+
     def claim_and_bill():
         if sync:
             sync.notes.clear()
@@ -721,28 +723,47 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
         )
         if not won:
             raise VisitError(409, "Already checked out", code="ALREADY_CHECKED_OUT")
-        invoice = Invoice(
-            firm_id=checkin.firm_id,
-            # Minted at sync time, like a bill number; dated when it happened.
-            invoice_number=next_invoice_number(sync.now if sync else check_out_time, firm),
-            checkin_id=checkin.id,
-            customer_name=checkin.parent_name,
-            child_name=checkin.child_name,
-            date=check_out_time.strftime("%Y-%m-%d"),
-            amount=total_amount,
-            payment_method=checkin.payment_method,
-            upi_amount=cash_upi(checkin, total_amount)[1],
-            created_by_name=checkin.created_by_name,
-        )
-        if sync:
-            invoice.created_at = check_out_time
-        if extra_gift:
-            # The row in memory predates the UPDATE above; the invoice's cash /
-            # UPI split has to see the gift's own method on it.
-            db.session.flush()
-            db.session.refresh(checkin)
-            invoice.upi_amount = cash_upi(checkin, total_amount)[1]
-        db.session.add(invoice)
+        # A visit reopened by a gate re-entry (services.gate._reopen_session)
+        # was billed at its first check-out. It keeps that one invoice, brought
+        # up to date (socks or a gift may have been added since), and is not
+        # receipted again below.
+        existing = Invoice.query.filter_by(checkin_id=checkin.id).first()
+        billed["again"] = existing is not None
+        if existing is not None:
+            if extra_gift:
+                db.session.flush()
+                db.session.refresh(checkin)
+            existing.amount = total_amount
+            existing.upi_amount = cash_upi(checkin, total_amount)[1]
+        else:
+            invoice = Invoice(
+                firm_id=checkin.firm_id,
+                # Minted at sync time, like a bill number; dated when it happened.
+                invoice_number=next_invoice_number(sync.now if sync else check_out_time, firm),
+                checkin_id=checkin.id,
+                customer_name=checkin.parent_name,
+                child_name=checkin.child_name,
+                date=check_out_time.strftime("%Y-%m-%d"),
+                amount=total_amount,
+                payment_method=checkin.payment_method,
+                upi_amount=cash_upi(checkin, total_amount)[1],
+                created_by_name=checkin.created_by_name,
+            )
+            if sync:
+                invoice.created_at = check_out_time
+            if extra_gift:
+                # The row in memory predates the UPDATE above; the invoice's cash /
+                # UPI split has to see the gift's own method on it.
+                db.session.flush()
+                db.session.refresh(checkin)
+                invoice.upi_amount = cash_upi(checkin, total_amount)[1]
+            db.session.add(invoice)
+        # Checked out away from the gate (Live Floor, automatic check-out, the
+        # phone app): the gate ticket is scanned out in the same transaction,
+        # so Play Sessions agrees with the Live Floor. A no-op after a gate exit.
+        from .gate import exit_ticket_for_checkout
+
+        exit_ticket_for_checkout(checkin.id, check_out_time)
         if hooks:
             db.session.flush()
             db.session.refresh(checkin)
@@ -798,7 +819,8 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
     # the PDF takes seconds at Meta, and the checkout must answer at once.
     # receipt_queued tells the client it is on its way, so nobody presses Send
     # on WhatsApp and pays for the same receipt twice.
-    if get_or_create_system_config(checkin.firm_id).whatsapp_receipts and (checkin.phone or "").strip():
+    if (not billed["again"] and get_or_create_system_config(checkin.firm_id).whatsapp_receipts
+            and (checkin.phone or "").strip()):
         checkin.receipt_queued = True
         background.run_soon(send_receipt_job, checkin.id)
     return checkin

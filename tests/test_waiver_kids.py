@@ -19,16 +19,19 @@ from app.fm_models import GateTicket, WaiverRequest, WaiverSignature
 from app.models import Child, Customer
 from app.services import waivers
 from tests.conftest import headers, login, make_user
-from tests.test_fm_gate import SIG, fkm, scan, sell, staff  # noqa: F401 (fixtures)
+from tests.test_fm_gate import SIG, fkm, scan, sell, signing_token, staff  # noqa: F401 (fixtures)
 
 PHONE = "9876543210"
 
 
 def sign(client, children, phone=PHONE, **extra):
+    # A family already on file signs through a link from reception (QA-10):
+    # a waiver request ("requestToken") or else a signed counter link ("k").
+    link = {} if "requestToken" in extra else {"k": signing_token(phone)}
     return client.post("/api/public/waivers", json={
         "parentName": "Rahul Sharma", "phone": phone, "children": children,
         "emergencyName": "Priya Sharma", "emergencyPhone": "9123456780", "acceptedTerms": True,
-        "acceptedSafety": True, "signature": SIG, **extra,
+        "acceptedSafety": True, "signature": SIG, **link, **extra,
     })
 
 
@@ -201,6 +204,8 @@ def test_re_entry_today_survives_a_new_waiver_version(client, staff, fkm):
     assert scan(client, staff, ticket["qrPayload"], direction="in")["result"] == "reentry"
 
     # A new ticket for the same kid needs the new version, and says so.
+    # Re-entry put Aarav back on the Live Floor: scan him out first.
+    assert scan(client, staff, ticket["qrPayload"], direction="out")["result"] == "exit"
     GateTicket.query.update({GateTicket.status: "exited"})
     db.session.commit()
     fresh = sell(client, staff, fkm).get_json()["tickets"][0]

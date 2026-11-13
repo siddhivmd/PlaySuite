@@ -7,7 +7,10 @@
   <meta name="theme-color" content="#0e7c66">
   <title>{% block title %}Funkey Monkey{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-public.css') }}?v=20261112">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-public.css') }}?v=20261113">
+  <!-- Tells the stylesheet the menu button will work; without script the
+       phone header simply wraps every link onto a second row. -->
+  <script>document.documentElement.classList.add('fm-js');</script>
   {% block head_extra %}{% endblock %}
 </head>
 <body class="fm-public {% block body_class %}{% endblock %}">
@@ -20,11 +23,39 @@
         <span class="fm-brand-name">Funkey <span>Monkey</span></span>
       </a>
       <nav class="fm-nav" aria-label="Main">
-        <a href="{{ url_for('pages.index') }}#play" class="{{ 'is-active' if active_page == 'home' }}">Play</a>
-        <a href="{{ url_for('pages.index') }}#cafe">Café</a>
-        <a href="{{ url_for('pages.waiver') }}" class="{{ 'is-active' if active_page == 'waiver' }}">Safety waiver</a>
+        <!-- Phones: Play, Café and Safety waiver sit behind this button rather
+             than disappearing (they used to be display:none below 680px). -->
+        <button type="button" class="fm-nav-toggle" id="fmNavToggle" aria-expanded="false" aria-controls="fmNavLinks">
+          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>
+          <span class="fm-visually-hidden">Menu</span>
+        </button>
+        <div class="fm-nav-links" id="fmNavLinks">
+          <a href="{{ url_for('pages.index') }}#play" class="{{ 'is-active' if active_page == 'home' }}">Play</a>
+          <a href="{{ url_for('pages.index') }}#cafe">Café</a>
+          <a href="{{ url_for('pages.waiver') }}" class="{{ 'is-active' if active_page == 'waiver' }}">Safety waiver</a>
+        </div>
         <a href="{{ url_for('pages.party_book') }}" class="fm-btn fm-btn-banana fm-btn-sm">Book a party</a>
       </nav>
+      <script>
+        (function () {
+          var toggle = document.getElementById('fmNavToggle');
+          var links = document.getElementById('fmNavLinks');
+          function setOpen(open) {
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            links.classList.toggle('is-open', open);
+          }
+          toggle.addEventListener('click', function () { setOpen(toggle.getAttribute('aria-expanded') !== 'true'); });
+          // A link to a section of the same page must close the menu, or it
+          // would stay open over the section it just scrolled to.
+          links.addEventListener('click', function (e) { if (e.target.closest('a')) setOpen(false); });
+          document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') { setOpen(false); toggle.focus(); }
+          });
+          document.addEventListener('click', function (e) {
+            if (!e.target.closest('.fm-nav')) setOpen(false);
+          });
+        })();
+      </script>
     </div>
   </header>
   {% endblock %}

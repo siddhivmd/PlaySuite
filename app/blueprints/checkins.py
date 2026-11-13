@@ -573,6 +573,12 @@ def cancel_checkin(checkin_id):
             reason=reason,
         )
         db.session.add(cancellation)
+        # A visit sold at the Ticket Counter has a gate ticket: void it in the
+        # same transaction (no second refund -- this cancellation is the
+        # refund), so the refunded kid can't scan back in on it.
+        from ..services.gate import void_for_cancelled_visit
+
+        void_for_cancelled_visit(checkin.id, reason)
 
     _commit_with_number_retry(claim_and_refund)
     if not claim["won"]:

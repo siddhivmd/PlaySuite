@@ -55,7 +55,7 @@ const TABS = {
     fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, blank = same)', 'money?'],
       ['includedKids', 'Kids included', 'int'], ['maxKids', 'Maximum kids', 'int'], ['extraKidPrice', 'Price per extra kid (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
       ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['inclusions', 'Inclusions (one per line)', 'lines'], ['popular', 'Mark as most popular', 'bool'], ['active', 'Active (shown online)', 'bool']],
-    defaults: { gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false },
+    defaults: { gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false, inclusions: [] },
   },
   themes: {
     label: 'Themes', icon: 'bi-stars', add: 'Add theme', kind: 'addons', list: (c) => c.themes, fixed: { kind: 'theme', unit: 'flat' },
@@ -141,7 +141,9 @@ function fieldHtml([key, label, type], value) {
   const wide = ['lines', 'wide', 'weekdays'].includes(type) ? ' style="grid-column:1/-1"' : '';
   let input;
   if (type === 'bool') return `<label class="adm-form-label" style="display:flex;gap:8px;align-items:center;cursor:pointer"${wide}><input type="checkbox" id="${id}" ${value ? 'checked' : ''}> ${label}</label>`;
-  if (type === 'lines') input = `<textarea class="adm-form-control" id="${id}" rows="5">${escapeHtml((value || []).join ? value.join('\n') : value || '')}</textarea>`;
+  // A new package has no inclusions yet: `(value || []).join ? value.join(…)` called join on
+  // undefined, so "Add package" threw and never opened (QA-07).
+  if (type === 'lines') input = `<textarea class="adm-form-control" id="${id}" rows="5">${escapeHtml(Array.isArray(value) ? value.join('\n') : value || '')}</textarea>`;
   else if (type === 'gst') input = `<select class="adm-form-select" id="${id}">${GST.map((g) => `<option value="${g}" ${Number(value) === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>`;
   else if (type === 'unit') input = `<select class="adm-form-select" id="${id}"><option value="flat" ${value === 'flat' ? 'selected' : ''}>Flat, once per party</option><option value="per_kid" ${value === 'per_kid' ? 'selected' : ''}>Per kid</option></select>`;
   else if (type === 'room') input = `<select class="adm-form-select" id="${id}"><option value="">All rooms</option>${catalog.rooms.map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('')}</select>`;

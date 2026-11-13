@@ -290,44 +290,70 @@ class Demo:
                     orders_made += 1
         print(f"  history: {tickets_made} tickets, {orders_made} café/retail orders over {days} days")
 
+    def _move_visit_back(self, order_id, minutes):
+        """Moves one family's visit ``minutes`` earlier -- the sale, its
+        payment, every kid's ticket, gate scans and play session together, so
+        the times on every screen agree with each other and with the pass
+        length (entry + pass minutes = play end)."""
+        from app.fm_models import GateScan, GateTicket, Payment, TicketOrder
+        from app.models import CheckinSession
+
+        shift = timedelta(minutes=minutes)
+        order = db.session.get(TicketOrder, order_id)
+        order.created_at -= shift
+        for p in Payment.query.filter_by(source_type="ticket_order", source_id=order.id):
+            p.created_at -= shift
+        for t in GateTicket.query.filter_by(order_id=order.id):
+            for attr in ("created_at", "entered_at", "last_entered_at", "play_ends_at"):
+                if getattr(t, attr):
+                    setattr(t, attr, getattr(t, attr) - shift)
+            for s in GateScan.query.filter_by(ticket_id=t.id, direction="in"):
+                s.scanned_at -= shift
+            c = db.session.get(CheckinSession, t.checkin_id) if t.checkin_id else None
+            if c and c.check_in_time:
+                c.check_in_time -= shift
+
     def today_floor(self):
         """Today: kids on the floor right now, a few already gone, one tab open."""
         from app.fm_models import GateTicket
+        from app.models import CheckinSession
 
-        inside_families = [FAMILIES[i] for i in (1, 2, 3, 5, 6, 8, 10, 13, 16, 19)]
-        for i, family in enumerate(inside_families):
-            sale = self.sell(family, family[3], random.choice(["1 Hour Play Pass", "2 Hour Play Pass", "3 Hour Play Pass"]),
-                             random.choice(["upi", "cash", "card"]),
-                             discount={"type": "percent", "value": 10, "reason": "Member offer"} if i == 4 else None)
-            for t in sale["tickets"]:
-                self.call("POST", "/api/gate/scan", "gate_operator", {"code": "FMK1:" + t["token"], "direction": "in"})
         # Spread today's entries over the last couple of hours so the hourly
         # chart has a shape — never earlier than opening (10:30 IST), however
-        # early in the day the script is run.
+        # early in the day the script is run. Each family's visit moves back
+        # as one piece (_move_visit_back); most are still inside their paid
+        # time, and every fourth family has run a little over, which is what a
+        # real floor looks like and what the overstay alert is for.
         now = datetime.utcnow()
         since_open = int((now - self.at(self.today, 10, 30)).total_seconds() // 60)
         max_back = max(1, min(140, since_open))
-        for t in GateTicket.query.filter(GateTicket.status == "active").all():
-            shift = timedelta(minutes=random.randint(0, max_back))
-            for attr in ("entered_at", "last_entered_at", "play_ends_at"):
-                if getattr(t, attr):
-                    setattr(t, attr, getattr(t, attr) - shift)
-            t.created_at -= shift
-            if t.play_ends_at < now + timedelta(minutes=5):
-                t.play_ends_at = now + timedelta(minutes=random.randint(10, 50))
-        from app.fm_models import GateScan
-
-        for s in GateScan.query.filter(GateScan.scanned_at >= now - timedelta(minutes=10)).all():
-            s.scanned_at -= timedelta(minutes=random.randint(0, max_back))
+        inside_families = [FAMILIES[i] for i in (1, 2, 3, 5, 6, 8, 10, 13, 16, 19)]
+        for i, family in enumerate(inside_families):
+            pass_name = random.choice(["1 Hour Play Pass", "2 Hour Play Pass", "3 Hour Play Pass"])
+            sale = self.sell(family, family[3], pass_name, random.choice(["upi", "cash", "card"]),
+                             discount={"type": "percent", "value": 10, "reason": "Member offer"} if i == 4 else None)
+            for t in sale["tickets"]:
+                self.call("POST", "/api/gate/scan", "gate_operator", {"code": "FMK1:" + t["token"], "direction": "in"})
+            pass_minutes = self.passes[pass_name]["minutes"]
+            limit = pass_minutes + 20 if i % 4 == 3 else pass_minutes - 10
+            self._move_visit_back(sale["id"], random.randint(0, max(0, min(max_back, limit))))
         db.session.commit()
 
-        # Two families who came and went this morning.
+        # Two families who came and went this morning: an hour's pass, about
+        # 50 minutes played, out a few minutes ago.
         for family in (FAMILIES[4], FAMILIES[11]):
             sale = self.sell(family, family[3], "1 Hour Play Pass", "upi")
             for t in sale["tickets"]:
                 code = "FMK1:" + t["token"]
                 self.call("POST", "/api/gate/scan", "gate_operator", {"code": code, "direction": "in"})
                 self.call("POST", "/api/gate/scan", "gate_operator", {"code": code, "direction": "out"})
+            played = max(0, min(since_open, random.randint(45, 55)))
+            self._move_visit_back(sale["id"], played)
+            for t in GateTicket.query.filter_by(order_id=sale["id"]):
+                c = db.session.get(CheckinSession, t.checkin_id) if t.checkin_id else None
+                if c and c.check_in_time and c.check_out_time:
+                    c.actual_duration = int((c.check_out_time - c.check_in_time).total_seconds() // 60)
+        db.session.commit()
 
         # Today's café, including a tab on a kid who is playing.
         from app.fm_models import Product
@@ -388,7 +414,7 @@ class Demo:
             (17, "Rudra", 7, sun, "Banana Lounge", "Afternoon", "Basic", 10, "Space Explorer", [], "counter"),
             (21, "Navya", 5, self.today + timedelta(days=9), "Treehouse Room", "Afternoon", "Premium", 16, "Cartoon Carnival", ["Balloon decoration upgrade"], "deposit"),
             (12, "Aadhya", 6, self.today + timedelta(days=12), "Jungle Hall", "Evening", "Premium", 20, "Princess", ["Photography (2 hours)"], "full"),
-            (15, "Ayaan", 4, self.today + timedelta(days=4), "Banana Lounge", "Late morning", "Basic", 8, "Cartoon Carnival", [], "pending"),
+            (15, "Ayaan", 4, self.today + timedelta(days=4), "Banana Lounge", "Late morning", "Basic", 8, "Cartoon Carnival", [], "awaiting"),
             (18, "Tara", 6, self.today + timedelta(days=6), "Treehouse Room", "Late morning", "Basic", 12, "Superhero", [], "cancel"),
         ]
         made = 0
@@ -397,6 +423,14 @@ class Demo:
             b = body(fam, child, age, day, room, slot, package, kids, theme, extras)
             if how == "counter":
                 detail = self.call("POST", "/api/party/bookings", "party_manager", dict(b, payment={"method": "upi", "amount": 8000}))
+                made += 1
+                continue
+            if how == "awaiting":
+                # Taken at the counter with nothing paid yet: held as Pending
+                # for 24 hours (party_booking.COUNTER_HOLD_HOURS), so the
+                # "awaiting payment" alert and booking last the whole demo
+                # day. An online hold would lapse 15 minutes after seeding.
+                self.call("POST", "/api/party/bookings", "party_manager", b)
                 made += 1
                 continue
             b["paymentOption"] = "full" if how == "full" else "deposit"
@@ -419,7 +453,8 @@ class Demo:
 
         # Spread when those bookings were made (and paid) over the last two
         # weeks — parties are booked days ahead, not all this morning. The
-        # pending hold stays fresh so it still shows as awaiting payment.
+        # pending counter booking keeps today's date: its 24-hour hold runs
+        # from now, so it shows as awaiting payment all day.
         from app.fm_models import AuditLog
 
         for booking in PartyBooking.query.filter(PartyBooking.status != "pending").all():
@@ -436,7 +471,9 @@ class Demo:
         db.session.commit()
 
         # Parties already held: book them as counter bookings in a free future
-        # slot, then move them back to their real dates and mark them done.
+        # slot, then move them back to their real dates and mark them done --
+        # except the most recent, left Confirmed so "Mark completed" has a
+        # past party to act on (test plan PM-12).
         past = [(1, "Kabir", 6, 3, "Jungle Hall", "Afternoon", "Premium", "Superhero"),
                 (7, "Saanvi", 4, 5, "Banana Lounge", "Late morning", "Basic", "Princess"),
                 (10, "Inaya", 8, 8, "Treehouse Room", "Evening", "Deluxe", "Space Explorer"),
@@ -463,10 +500,54 @@ class Demo:
                 pays[0].created_at = booked_at
                 for p in pays[1:]:
                     p.created_at = self.at(real_day, 17, 30)
-            booking.status = "completed"
+            booking.status = "confirmed" if i == 0 else "completed"
             db.session.commit()
             made += 1
         print(f"  {made} party bookings")
+
+    def hour_packages(self):
+        """Hour-package plans for the Hour Packages screen (test plan RG-05),
+        made through the API like everything else."""
+        for name, hours, price, days, benefits in (
+            ("5-Hour Play Card", 5, 2199, 60, "Five hours of play to use across visits within 60 days"),
+            ("10-Hour Play Card", 10, 3999, 90, "Ten hours of play to use across visits within 90 days"),
+        ):
+            self.call("POST", "/api/packages/plans", "manager",
+                      {"name": name, "hours": hours, "price": price, "validityDays": days, "benefits": benefits})
+        print("  2 hour-package plans")
+
+    def redate_numbers(self):
+        """Document numbers carry the IST day they were issued
+        (TKT-FKM-261112-K7P3Q), but the app numbers everything as of *now*, so
+        the back-dated history all said today. fm_common.next_number takes no
+        date, so each back-dated document is renumbered with its own day here,
+        and every copy of the old number (payment references, stock moves,
+        gate scans, messages, the audit log) follows it."""
+        import re
+
+        from app.fm_models import (AuditLog, GateScan, GateTicket, NotificationLog, PartyBooking, Payment,
+                                   PosOrder, StockMovement, TicketOrder)
+
+        today_code = self.today.strftime("%y%m%d")
+        renames = {}
+        for model, attr in ((TicketOrder, "order_number"), (GateTicket, "ticket_number"), (PosOrder, "order_number"),
+                            (Payment, "payment_number"), (PartyBooking, "booking_number")):
+            for row in model.query.filter(getattr(model, attr).like(f"%-{today_code}-%")):
+                code = (row.created_at + IST).strftime("%y%m%d")
+                if code != today_code:
+                    old = getattr(row, attr)
+                    renames[old] = old.replace(f"-{today_code}-", f"-{code}-", 1)
+                    setattr(row, attr, renames[old])
+        pattern = re.compile(r"[A-Z]{2,4}-[A-Z0-9]{2,6}-\d{6}-[A-Z0-9]{4,8}")
+        for model, attr in ((Payment, "reference"), (StockMovement, "reference"), (GateScan, "raw_code"),
+                            (NotificationLog, "subject"), (NotificationLog, "body"), (AuditLog, "details_json")):
+            for row in model.query.all():
+                value = getattr(row, attr) or ""
+                fixed = pattern.sub(lambda m: renames.get(m.group(0), m.group(0)), value)
+                if fixed != value:
+                    setattr(row, attr, fixed)
+        db.session.commit()
+        print(f"  {len(renames)} back-dated document numbers re-dated")
 
     def finish(self):
         # A cash count for yesterday, so the reconciliation screen has history.
@@ -475,6 +556,11 @@ class Demo:
         self.call("POST", "/api/fm/cash-reconciliation", "accountant",
                   {"date": yesterday.isoformat(), "note": "₹50 short in the drawer — change error at the café",
                    "counted": {"cash": max(expected["cash"] - 50, 0), "upi": expected["upi"], "card": expected["card"]}})
+        # The seed signs every account in through the API to do its work.
+        # Those logins must not ship with the database as live sessions.
+        from app.models import AuthToken
+
+        AuthToken.query.update({AuthToken.revoked: True}, synchronize_session=False)
         db.session.commit()
         self.ctx.pop()
 
@@ -489,6 +575,8 @@ def main():
     demo.history()
     demo.today_floor()
     demo.parties()
+    demo.hour_packages()
+    demo.redate_numbers()
     demo.finish()
     print("\nDone. Start the demo server with:")
     print("  Windows (PowerShell):  $env:DEMO='1'; .venv\\Scripts\\flask --app wsgi run")

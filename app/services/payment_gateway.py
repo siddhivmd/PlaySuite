@@ -11,6 +11,11 @@ real-gateway *protocol*, so swapping in Razorpay later replaces one class:
 3. The server verifies the signature in constant time and only then applies
    the payment (``verify_and_capture``). A forged or replayed callback cannot
    confirm anything; a second callback for the same payment is a no-op.
+   Before the "bank" takes anything, the module that owns the order is asked
+   whether it can still be paid (a lapsed hold, a booking already paid or
+   cancelled): if not, the order is withdrawn and no money moves. Money that
+   the gateway reports taken is always recorded — anything wrong with it is
+   flagged for staff by the capture handler, never dropped.
 4. A webhook (``handle_webhook``) is the safety net for a closed tab. Its body
    is signed with the webhook secret, checked before anything is read, and
    capture is idempotent, so webhook + callback never double-count.
@@ -38,10 +43,15 @@ SIMULATED = "simulated"
 # whatever it paid for (a party booking, a POS order…). Registered by the
 # module that owns the source type.
 _CAPTURE_HANDLERS = {}
+# source_type -> fn(order) returning why the order can't be paid right now
+# (a message for the customer), or None.
+_PAYABLE_CHECKS = {}
 
 
-def register_capture_handler(source_type, fn):
+def register_capture_handler(source_type, fn, check=None):
     _CAPTURE_HANDLERS[source_type] = fn
+    if check is not None:
+        _PAYABLE_CHECKS[source_type] = check
 
 
 def simulator_enabled():
@@ -99,6 +109,17 @@ def create_order(firm, *, source_type, source_id, amount, purpose, return_url,
     return order
 
 
+def withdraw_open_orders(source_type, source_id, reason):
+    """Marks every still-payable order for ``source_id`` expired, with
+    ``reason`` shown on its checkout page. Does not commit."""
+    rows = GatewayOrder.query.filter(GatewayOrder.source_type == source_type, GatewayOrder.source_id == source_id,
+                                     GatewayOrder.status.in_(("created", "failed"))).all()
+    for row in rows:
+        row.status = "expired"
+        row.failure_reason = reason[:200]
+    return len(rows)
+
+
 def checkout_payload(order):
     """What the browser needs to open checkout. No secrets in here."""
     return {
@@ -140,9 +161,18 @@ def simulate_checkout(order_ref, outcome, method="upi"):
     _require_gateway()
     order = get_order(order_ref)
     if order.status == "paid":
-        raise FmError("This payment has already been completed", 409)
+        raise FmError("This payment has already been completed — you've already paid, and nothing more was taken.",
+                      409)
     if order.status == "expired":
-        raise FmError("This payment link has expired. Please start again.", 410)
+        raise FmError(order.failure_reason or "This payment link has expired. Please start again.", 410)
+    check = _PAYABLE_CHECKS.get(order.source_type)
+    problem = check(order) if check else None
+    if problem:
+        # Withdrawn for good: the page that sent this is out of date.
+        order.status = "expired"
+        order.failure_reason = problem[:200]
+        db.session.commit()
+        raise FmError(problem, 409)
     order.attempts += 1
     if outcome != "success":
         order.status = "failed"
@@ -175,8 +205,10 @@ def _capture(order, payment_id):
         if order.gateway_payment_id == payment_id:
             return order  # the same payment reported twice: nothing more to do
         raise FmError("This order was already paid by another payment", 409)
-    if order.status == "expired":
-        raise FmError("This payment link has expired", 410)
+    # An expired (withdrawn) order is still captured: a valid signature means
+    # the bank took the money before it was withdrawn, so it is recorded and
+    # the handler flags whatever is wrong (slot gone, booking cancelled,
+    # paid twice) for staff to refund.
     handler = _CAPTURE_HANDLERS.get(order.source_type)
     if handler is None:
         raise FmError("Nothing is registered to receive this payment", 500)

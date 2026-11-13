@@ -51,23 +51,34 @@ const ROLE_INFO = {
   staff: ['Reception', 'Ticket counter, gate, play sessions, POS, families, party bookings (view & take payments)'],
   gate_operator: ['Gate Operator', 'Gate scanner and play sessions only'],
   party_manager: ['Party Manager', 'Party bookings and party setup, families'],
-  cafe_staff: ['Café Staff', 'POS (café), stock entries'],
-  retail_staff: ['Retail Staff', 'POS (retail), stock entries'],
-  accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (read-only)'],
+  cafe_staff: ['Café Staff', 'POS (café), stock in and adjustments'],
+  retail_staff: ['Retail Staff', 'POS (retail), stock in and adjustments'],
+  accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (view only) — no party bookings'],
 };
 const MANAGER_CAN = ['staff', 'gate_operator', 'party_manager', 'cafe_staff', 'retail_staff', 'accountant'];
 let users = [], editing = null;
 
 function roleLabel(r) { return r === 'super_admin' ? 'Super Admin' : r === 'kiosk' ? 'Kiosk tablet' : (ROLE_INFO[r] || [r])[0]; }
 
+// Mirrors the test plan's role matrix (section 8) and what the server enforces.
+// 1 = can open and use, 0 = hidden and refused, text = allowed with that limit.
 function renderMatrix() {
-  const cols = ['Overview & reports', 'Ticket counter', 'Gate scanner', 'Parties', 'Party setup', 'POS', 'Products & stock', 'Families', 'Refunds & overrides'];
+  const cols = ['Overview, reports & transactions', 'Ticket counter', 'Gate scanner & play sessions', 'Party bookings', 'Party setup',
+    'Point of sale', 'Products & stock', 'Families', 'Team, messages & audit', 'Passes & waivers', 'Settings', 'Refunds & overrides'];
   const grid = {
-    super_admin: [1, 1, 1, 1, 1, 1, 1, 1, 1], manager: [1, 1, 1, 1, 1, 1, 1, 1, 1], staff: [0, 1, 1, 1, 0, 1, 0, 1, 0],
-    gate_operator: [0, 0, 1, 0, 0, 0, 0, 0, 0], party_manager: [0, 0, 0, 1, 1, 0, 0, 1, 0], cafe_staff: [0, 0, 0, 0, 0, 1, 1, 0, 0],
-    retail_staff: [0, 0, 0, 0, 0, 1, 1, 0, 0], accountant: [1, 0, 0, 1, 0, 0, 0, 1, 0],
+    super_admin: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    manager: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1],
+    staff: [0, 1, 1, 'view & take payments', 0, 1, 0, 1, 0, 0, 0, 0],
+    gate_operator: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    party_manager: [0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0],
+    cafe_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
+    retail_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
+    accountant: [1, 0, 0, 0, 0, 0, 0, 'view only', 0, 0, 0, 0],
   };
-  $('tmMatrix').innerHTML = `<thead><tr><th>Role</th>${cols.map((c) => `<th style="text-align:center">${c}</th>`).join('')}</tr></thead><tbody>${Object.entries(grid).map(([r, g]) => `<tr><td class="adm-fw-600">${roleLabel(r)}</td>${g.map((v) => `<td style="text-align:center">${v ? '<i class="bi bi-check-circle-fill" style="color:var(--adm-green)"></i>' : '<span style="color:var(--adm-text-muted)">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  const yes = '<i class="bi bi-check-circle-fill" style="color:var(--adm-green)" aria-label="Yes"></i>';
+  const cell = (v) => v === 0 ? '<span style="color:var(--adm-text-muted)" aria-label="No">—</span>'
+    : v === 1 ? yes : `${yes}<div class="fm-page-sub" style="white-space:nowrap">${escapeHtml(v)}</div>`;
+  $('tmMatrix').innerHTML = `<thead><tr><th>Role</th>${cols.map((c) => `<th style="text-align:center">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${Object.entries(grid).map(([r, g]) => `<tr><td class="adm-fw-600">${roleLabel(r)}</td>${g.map((v) => `<td style="text-align:center">${cell(v)}</td>`).join('')}</tr>`).join('')}</tbody>`;
 }
 
 function render() {

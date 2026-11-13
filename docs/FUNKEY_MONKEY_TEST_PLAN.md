@@ -170,8 +170,8 @@ wait 3 seconds before a deliberate repeat scan.
 | GT-01 | P0 | Gate | Gate Scanner → type a new ticket's band code → Enter (direction **Auto**) | Green **VALID**, child name, pass, time left; "Inside now" +1; beep | |
 | GT-02 | P0 | Gate | Wait 3 s, scan the same code again (Auto) | **ALREADY USED** / duplicate scan, entry time shown | |
 | GT-03 | P0 | Gate | Scan `FMK1:fake123` | **INVALID** | |
-| GT-04 | P0 | Gate | Direction **Exit** → scan an active kid | **EXIT**; inside count −1 | |
-| GT-05 | P0 | Gate | Direction **Entry** → scan the same kid | **RE-ENTRY 1 of 2** | |
+| GT-04 | P0 | Gate | Direction **Exit** → scan an active kid | **EXIT**; inside count −1; kid leaves **Live Floor** and appears on **Checked Out Today** | |
+| GT-05 | P0 | Gate | Direction **Entry** → scan the same kid | **RE-ENTRY 1 of 2 · <time> left** — the play clock was paused while outside, so the time left is what remained at the exit; kid is back on **Live Floor** counting down that time and off **Checked Out Today** | |
 | GT-06 | P1 | Gate | Exit and re-enter until the limit (default 2 re-entries) | Third re-entry refused | |
 | GT-07 | P1 | Gate | Direction Exit → scan a kid who has not entered | **NOT INSIDE** | |
 | GT-08 | P0 | Gate | Sell a ticket to a family **without** a waiver, scan it | **NO WAIVER** — entry refused | |
@@ -184,6 +184,7 @@ wait 3 seconds before a deliberate repeat scan.
 | GT-15 | P1 | Gate | **Gate mode** (full screen) | Large result display; exit button works | |
 | GT-16 | P1 | Gate | Recent scans list | Every scan listed with result and time, including refusals | |
 | GT-17 | P1 | Gate | Entries today / Refused today counters | Increase correctly after GT-01…GT-08 | |
+| GT-18 | P0 | Reception, Gate | Kid inside → **Live Floor → Checkout** (not at the gate); then open Play Sessions and Gate; later scan the band with direction **Entry** | Play Sessions shows **Exited** and Inside now −1; Recent scans shows a manual exit "Checked out on the Live Floor"; an Exit scan says NOT INSIDE. Re-entry shows **RE-ENTRY · <time> left** with the time that was left at the check-out, and the kid is back on the Live Floor | |
 
 ### 3.5 Play sessions (entry management)
 
@@ -515,8 +516,7 @@ Do these on a freshly seeded system and write down the numbers.
 * WhatsApp messages are **simulated** and only visible under Messages; email sends only if SMTP is configured.
 * Wristband printing uses the browser print dialog; "Send to wristband printer" is simulated.
 * Card payments are recorded as a method; there is no card-machine integration.
-* After a kid exits and re-enters via the gate, the original **Live Floor** no longer lists them
-  (the new **Play Sessions** screen does).
+* Re-entry is allowed only on the day of the first entry, and only while play time is left.
 * A waiver covers the whole family (matched by mobile); the gate does not check each child's name.
 * A café line refunded in two separate partial refunds can be restocked twice.
 * Single branch only (the engine supports more; not configured).

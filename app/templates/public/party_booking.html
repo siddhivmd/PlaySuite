@@ -25,11 +25,15 @@
     expired: ['⌛', 'is-bad', 'This hold has expired', 'The slot was released because payment wasn\'t completed in time.'],
     cancelled: ['✖', 'is-bad', 'This booking was cancelled', ''],
     refunded: ['↩', 'is-bad', 'This booking was cancelled and refunded', ''],
+    // Money arrived after the hold had lapsed and another family took the
+    // slot: say exactly that — never "your slot is held" (QA-02).
+    slot_lost: ['⚠️', 'is-bad', 'Payment received — but this slot is no longer available',
+      'Your payment reached us after your slot hold had expired, and the slot has since been booked by another family. Your money is safe: our team will contact you to move your party to another slot or refund you in full.'],
   };
 
   async function load() {
     try {
-      const res = await fetch(API);
+      const res = await fetch(API, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Booking not found');
       booking = data;
@@ -41,18 +45,18 @@
 
   function render() {
     const b = booking;
-    const [icon, cls, title, sub] = HERO[b.status] || HERO.pending;
+    const state = b.slotLost ? 'slot_lost' : b.status;
+    const [icon, cls, title, sub] = HERO[state] || HERO.pending;
     const paid = b.amountPaid - b.amountRefunded;
-    const canPay = (b.status === 'pending' && b.slotHeld) || b.status === 'partially_paid' || (b.status === 'expired');
-    const statusBadge = { confirmed: 'fm-badge-brand', partially_paid: 'fm-badge-brand', pending: 'fm-badge-banana', completed: 'fm-badge-brand' }[b.status] || 'fm-badge-coral';
-    const statusText = { confirmed: 'Confirmed · paid in full', partially_paid: 'Confirmed · deposit paid', pending: 'Awaiting payment', completed: 'Completed', expired: 'Expired', cancelled: 'Cancelled', refunded: 'Refunded' }[b.status];
+    const statusBadge = { confirmed: 'fm-badge-brand', partially_paid: 'fm-badge-brand', pending: 'fm-badge-banana', completed: 'fm-badge-brand' }[state] || 'fm-badge-coral';
+    const statusText = { confirmed: 'Confirmed · paid in full', partially_paid: 'Confirmed · deposit paid', pending: 'Awaiting payment', completed: 'Completed', expired: 'Expired', cancelled: 'Cancelled', refunded: 'Refunded', slot_lost: 'Payment received · slot unavailable' }[state];
     let payBlock = '';
-    if (b.status === 'pending' && b.slotHeld) {
+    if (state === 'pending' && b.slotHeld) {
       payBlock = `<div class="fm-alert fm-alert-warn fm-center" style="margin:6px 0 14px">Slot held for <span class="fp-countdown" id="countdown">--:--</span></div>
         <div class="fp-actions" style="margin-top:0">
           ${b.depositDue && b.depositDue < b.total ? `<button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Pay deposit ${money(b.depositDue)}</button>` : ''}
           <button class="fm-btn fm-btn-primary fm-btn-lg" data-pay="full">Pay ${money(b.total)} in full</button></div>`;
-    } else if (b.status === 'expired') {
+    } else if (state === 'expired') {
       payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Try to re-book this slot</button><a class="fm-btn fm-btn-outline fm-btn-lg" href="/party/book">Start a new booking</a></div>`;
     } else if (b.status === 'partially_paid' && b.balanceDue > 0) {
       payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-outline" data-pay="balance">Pay balance ${money(b.balanceDue)} online</button></div>`;
@@ -93,7 +97,7 @@
       </div>
       <p class="fm-small fm-muted" style="margin-top:14px">📌 ${esc(b.policy)}</p>
       <div class="fp-actions">
-        ${['confirmed', 'partially_paid', 'pending'].includes(b.status) ? `<a class="fm-btn fm-btn-outline" href="${API}/calendar.ics">📅 Add to calendar</a>` : ''}
+        ${['confirmed', 'partially_paid', 'pending'].includes(state) ? `<a class="fm-btn fm-btn-outline" href="${API}/calendar.ics">📅 Add to calendar</a>` : ''}
         <button class="fm-btn fm-btn-ghost" onclick="window.print()">🖨 Print</button>
         <a class="fm-btn fm-btn-ghost" href="/">Back to home</a>
       </div>`;

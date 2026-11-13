@@ -185,6 +185,23 @@ def reset_data():
     #
     # synchronize_session=False: these are bulk deletes on a filtered query and
     # nothing in this request reads the rows afterwards.
+    #
+    # The newer modules point at play sessions too: a gate ticket's checkin_id
+    # is its play session, and café orders and offline-sync records can name
+    # one. Left alone they pointed at deleted rows (and on MySQL the foreign
+    # keys refuse the delete outright), so they are detached first. A ticket
+    # still waiting to enter or still inside loses the session it would have
+    # played on, so it is voided rather than left looking usable at the gate.
+    from ..fm_models import GateTicket, PosOrder
+    from ..models import ClientAction
+
+    firm_scope(GateTicket.query, GateTicket).filter(
+        GateTicket.status.in_(("not_entered", "active"))
+    ).update({GateTicket.status: "void", GateTicket.inside: False,
+              GateTicket.void_reason: "Cleared by a data reset"}, synchronize_session=False)
+    for model in (GateTicket, PosOrder, ClientAction):
+        firm_scope(model.query, model).filter(model.checkin_id.isnot(None)).update(
+            {model.checkin_id: None}, synchronize_session=False)
     firm_scope(Cancellation.query, Cancellation).delete(synchronize_session=False)
     firm_scope(Invoice.query, Invoice).delete(synchronize_session=False)
     firm_scope(CheckinSession.query, CheckinSession).delete(synchronize_session=False)

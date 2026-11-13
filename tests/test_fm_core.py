@@ -46,7 +46,10 @@ def _ticket_with_checkin(firm, customer, child, price=499):
     db.session.add(GateTicket(firm_id=firm.id, ticket_number=f"TKT-{child.id}", token=f"tok{child.id}",
                               order_id=order.id, checkin_id=checkin.id, customer_id=customer.id, child_id=child.id,
                               child_name=child.name, minutes=60, price=price, status="active",
-                              valid_until=now + timedelta(hours=12)))
+                              valid_until=now + timedelta(hours=12),
+                              # Scanned in at the gate: "Inside now" counts the inside flag (QA-14).
+                              inside=True, entered_at=now, last_entered_at=now,
+                              play_ends_at=now + timedelta(minutes=60)))
     _payment(firm, "ticket_order", order.id, price, method="card", customer_id=customer.id)
     db.session.commit()
     return order, checkin

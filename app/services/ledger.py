@@ -19,7 +19,7 @@ Sources, and the rule that stops anything being counted twice:
 Amounts are signed: payments positive, refunds negative.
 """
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from ..extensions import db
 from ..fm_models import GateTicket, PartyBooking, Payment, PosOrder, TicketOrder
@@ -100,6 +100,27 @@ def _pos_module_shares(order_ids):
     return shares
 
 
+def _pos_refund_shares(payment_ids):
+    """For each POS refund payment that gave back items: (cafe share, retail
+    share) of the items it refunded. An item refund belongs to the module of
+    the items returned -- refunding only the toy on a pizza + toy bill is a
+    retail refund. Refunds of an amount without items have no entry and fall
+    back to the order's café/retail split."""
+    from ..fm_models import PosRefundLine
+
+    shares = {}
+    if not payment_ids:
+        return shares
+    totals = defaultdict(lambda: [0.0, 0.0])
+    for row in PosRefundLine.query.filter(PosRefundLine.payment_id.in_(payment_ids)):
+        totals[row.payment_id][0 if row.kind == "cafe" else 1] += _f(row.amount)
+    for pid, (cafe, retail) in totals.items():
+        whole = cafe + retail
+        if whole > 0:
+            shares[pid] = (cafe / whole, retail / whole)
+    return shares
+
+
 def entries(firm_id, start=None, end=None, customer_id=None):
     """Ledger lines for ``firm_id`` in the UTC window [start, end), optionally
     for one family. Newest first."""
@@ -143,6 +164,8 @@ def entries(firm_id, start=None, end=None, customer_id=None):
     payments = q.all()
     pos_ids = [p.source_id for p in payments if p.source_type == "pos_order"]
     shares = _pos_module_shares(pos_ids)
+    refund_shares = _pos_refund_shares([p.id for p in payments
+                                        if p.source_type == "pos_order" and p.kind == "refund"])
     ref_cache = {}
 
     def source_ref(p):
@@ -168,7 +191,7 @@ def entries(firm_id, start=None, end=None, customer_id=None):
             desc = "Refund · " + desc
         source = {"type": p.source_type, "id": p.source_id, "paymentNumber": p.payment_number}
         if p.source_type == "pos_order":
-            cafe_share, retail_share = shares.get(p.source_id, (1.0, 0.0))
+            cafe_share, retail_share = refund_shares.get(p.id) or shares.get(p.source_id, (1.0, 0.0))
             amount = _f(p.amount)
             cafe_amt = round(amount * cafe_share, 2)
             if cafe_amt:
@@ -213,6 +236,11 @@ def entries(firm_id, start=None, end=None, customer_id=None):
     # from the Live Floor, the refund they hand back is recorded here (the
     # gate's own void path writes a refund payment row instead, never both).
     q = window(Cancellation.query.filter(Cancellation.firm_id == firm_id), Cancellation.cancelled_at)
+    if customer_id is not None:
+        # One family's refunds only (the families list builds a ledger per
+        # family, so this must not walk every cancellation in the branch).
+        q = q.join(CheckinSession, CheckinSession.id == Cancellation.checkin_id).filter(
+            CheckinSession.customer_id == customer_id)
     for row in q.all():
         refund = _f(row.refund_amount)
         if refund <= 0:
@@ -273,10 +301,34 @@ def totals(rows):
     return out
 
 
+# The calendar days the money screens accept. Anything outside is a typo or
+# a probe (0001-01-01, 9999-12-31), and would overflow the date arithmetic.
+FIRST_DAY = date(2000, 1, 1)
+LAST_DAY = date(2099, 12, 31)
+
+
+def parse_day(raw):
+    """A ``YYYY-MM-DD`` query value → (date, None), or (None, message) when
+    it is not a real date in the range the money screens cover."""
+    try:
+        day = datetime.strptime((raw or "").strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return None, "date must be YYYY-MM-DD"
+    if not FIRST_DAY <= day <= LAST_DAY:
+        return None, f"Choose a date between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}"
+    return day, None
+
+
 def ist_bounds(day_from, day_to):
-    """UTC [start, end) covering IST calendar days day_from..day_to inclusive."""
-    start = datetime(day_from.year, day_from.month, day_from.day) - IST_OFFSET
-    end = datetime(day_to.year, day_to.month, day_to.day) - IST_OFFSET + timedelta(days=1)
+    """UTC [start, end) covering IST calendar days day_from..day_to inclusive.
+    Callers validate the days first (parse_day); a day at the very ends of
+    the calendar raises ValueError with a readable message, not an
+    OverflowError."""
+    try:
+        start = datetime(day_from.year, day_from.month, day_from.day) - IST_OFFSET
+        end = datetime(day_to.year, day_to.month, day_to.day) - IST_OFFSET + timedelta(days=1)
+    except OverflowError:
+        raise ValueError(f"Choose dates between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}") from None
     return start, end
 
 

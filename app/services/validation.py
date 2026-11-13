@@ -1,5 +1,6 @@
 """Input validation helpers (pure functions, no DB access)."""
 import re
+import unicodedata
 from datetime import datetime
 
 # An Indian mobile number is ten digits beginning 6, 7, 8 or 9 — the only
@@ -15,7 +16,23 @@ PHONE_RE = re.compile(r"^[6-9][0-9]{9}$")
 # stay reachable — tightening a lookup stranded the very records this change
 # stops anyone from adding more of.
 LOOKUP_PHONE_RE = re.compile(r"^[0-9]{10}$")
-EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+# One address: a local part of ordinary characters with single dots between
+# them (no leading, trailing or doubled dot), then a host of dot-separated
+# labels that start and end with a letter or digit, ending in a top-level
+# domain of two letters or more. The old "something@something.something" let
+# a@b..com, a@b.c, a@-b.com and .a@b.com through -- addresses no mail server
+# would deliver to, so the e-ticket or receipt silently went nowhere.
+# Subdomains (first.last@mail.example.co.in) and +tags (name+fkm@gmail.com)
+# are fine.
+EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$"
+)
+EMAIL_MAX_LENGTH = 254
+# The longest person name (parent, kid, emergency contact) accepted anywhere.
+# Every column it lands in is at least this wide, so a longer name is refused
+# with a message rather than cut short by the database.
+NAME_MAX_LENGTH = 120
 GENDERS = ("Male", "Female")
 
 # Reception types a date of birth by hand (DD/MM/YYYY) rather than picking it
@@ -40,19 +57,31 @@ def is_valid_gender(value):
 
 
 def is_valid_email(value):
-    return bool(value) and bool(EMAIL_RE.match(value))
+    return (bool(value) and len(value) <= EMAIL_MAX_LENGTH and len(value.split("@")[0]) <= 64
+            and bool(EMAIL_RE.match(value)))
 
 
 def is_full_name(value):
     """A non-empty name; each word (single name or multiple) must start with a
     letter, and nothing that could read as an HTML tag (see has_markup_chars) --
-    parent and kid names are shown on every portal list."""
+    parent and kid names are shown on every portal list.
+
+    A letter in any script: Zoë, Ñuñez, Élodie and आरव are names, and the old
+    A-Z test refused them, so such a family could neither sign the waiver nor
+    be sold a ticket. Digits and symbols still can't start a word."""
     parts = (value or "").strip().split()
     return (
         len(parts) >= 1
-        and all(re.match(r"^[A-Za-z]", p) for p in parts)
+        and all(p[0].isalpha() for p in parts)
         and not has_markup_chars(value)
     )
+
+
+def tidy_name(value):
+    """A typed name as it is stored: runs of spaces collapsed to one and the
+    text in Unicode NFC form, so "Aarav  Kumar" and "Aarav Kumar" -- or a "ë"
+    typed as one character and as e + accent -- are the same kid."""
+    return " ".join(unicodedata.normalize("NFC", value or "").split())
 
 
 def has_markup_chars(value):
@@ -72,7 +101,7 @@ def markup_chars_error(label):
 def normalize_name(value):
     """Case- and whitespace-insensitive form of a typed name, so "Aarav  Kumar"
     and "aarav kumar" compare equal. Comparison only — never stored."""
-    return re.sub(r"\s+", " ", (value or "").strip()).lower()
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", value or "").strip()).lower()
 
 
 def parse_dob(value):

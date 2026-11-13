@@ -1,11 +1,13 @@
+import re
 from datetime import timedelta
 
 import jwt
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from ..extensions import db
 from ..models import AdminUser, AuthToken, Cancellation, CheckinSession, Firm
+from ..services import fm_common as fm
 from ..services import ratelimit
 from ..services.features import NOT_ENABLED, new_features_enabled
 from ..services.validation import has_markup_chars, markup_chars_error
@@ -34,6 +36,29 @@ MANAGER_CREATABLE_ROLES = (
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
+# The shortest password the server accepts, for an account created or reset by
+# an admin as much as for one changed by its owner.
+MIN_PASSWORD_LENGTH = 6
+
+# A login email: no spaces, exactly one @, and a domain of non-empty labels
+# ending in a 2+ letter suffix -- so "a@b", "a b@c.com" and "a@b..com" are
+# refused at the server, not just by the browser's own check.
+STAFF_EMAIL_RE = re.compile(
+    r"^[^\s@<>\"]+@(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$"
+)
+EMAIL_MAX_LENGTH = 255  # admin_users.email
+
+
+def _password_problem(password):
+    """Why ``password`` can't be used for a staff account, or None."""
+    if not isinstance(password, str):
+        return "Passwords must be text"
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"The password must be at least {MIN_PASSWORD_LENGTH} characters"
+    if password.strip() != password:
+        return "The password cannot start or end with a space"
+    return None
+
 
 # Password-guessing brake: this many wrong passwords in the window, for one
 # email from one IP (or from one IP across all emails), and that caller must
@@ -53,8 +78,11 @@ def login_blocked(email, ip):
 @auth_bp.route("/login", methods=["POST"])
 def login():
     data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()[:255]
+    email = data.get("email") or ""
     password = data.get("password") or ""
+    if not isinstance(email, str) or not isinstance(password, str):
+        return jsonify({"error": "Invalid email or password"}), 401
+    email = email.strip().lower()[:255]
     ip = ratelimit.client_ip()
 
     if login_blocked(email, ip):
@@ -163,12 +191,24 @@ def _manager_not_enabled():
     return None
 
 
+def _parse_firm_id(raw):
+    """A branch id sent as a whole number or a string of digits, else None.
+    "abc", [1], true and 1.5 used to reach int() unguarded (a 500, or a
+    silent truncation)."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.strip().isdigit():
+        return int(raw.strip())
+    return None
+
+
 def _resolve_target_firm(raw_firm_id):
     """Validates a firm id supplied in a request body. Returns (firm, error),
     exactly one of which is None."""
-    try:
-        firm_id = int(raw_firm_id)
-    except (TypeError, ValueError):
+    firm_id = _parse_firm_id(raw_firm_id)
+    if firm_id is None:
         return None, (jsonify({"error": "Select which branch this account is for"}), 400)
     firm = db.session.get(Firm, firm_id)
     if not firm:
@@ -201,15 +241,22 @@ def create_admin_user():
     if refusal:
         return refusal
     data = request.get_json(silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
-    password = data.get("password") or ""
-    name = (data.get("name") or "").strip()
-    role = (data.get("role") or "").strip()
+    email, password, name, role = (data.get(k) or "" for k in ("email", "password", "name", "role"))
+    if not all(isinstance(v, str) for v in (email, password, name, role)):
+        return jsonify({"error": "Name, email, password and role must be text"}), 400
+    email = email.strip().lower()
+    name = name.strip()
+    role = role.strip()
 
     if not email or not password or not name:
         return jsonify({"error": "name, email and password are required"}), 400
     if has_markup_chars(name):
         return jsonify({"error": markup_chars_error("Name")}), 400
+    if len(email) > EMAIL_MAX_LENGTH or not STAFF_EMAIL_RE.match(email):
+        return jsonify({"error": "Enter a valid email address, like name@example.com"}), 400
+    problem = _password_problem(password)
+    if problem:
+        return jsonify({"error": problem}), 400
     if role not in ASSIGNABLE_ROLES:
         return jsonify({"error": "role must be one of: " + ", ".join(ASSIGNABLE_ROLES)}), 400
     if g.current_admin.role == "manager" and role not in MANAGER_CREATABLE_ROLES:
@@ -234,8 +281,12 @@ def create_admin_user():
     # nothing stops a client from sending a *different* firmId in the body --
     # the check below is what actually keeps a manager from staffing a zone
     # they don't run.
-    if g.current_admin.role == "manager" and int(raw_firm_id) != g.firm_id:
-        return jsonify({"error": "Forbidden"}), 403
+    if g.current_admin.role == "manager":
+        requested = _parse_firm_id(raw_firm_id)
+        if requested is None:
+            return jsonify({"error": "Select which branch this account is for"}), 400
+        if requested != g.firm_id:
+            return jsonify({"error": "Forbidden"}), 403
     firm, error = _resolve_target_firm(raw_firm_id)
     if error:
         return error
@@ -277,8 +328,22 @@ def update_admin_user(user_id):
     data = request.get_json(silent=True) or {}
     # Before anything is changed, so a refused rename leaves the rest of the
     # edit unapplied too.
+    if data.get("name") is not None and not isinstance(data.get("name"), str):
+        return jsonify({"error": "Name must be text"}), 400
     if has_markup_chars(data.get("name")):
         return jsonify({"error": markup_chars_error("Name")}), 400
+    # A reset is held to the same rule as a password chosen by its owner. A
+    # null or empty password still means "keep the current one".
+    new_password = data.get("password")
+    if new_password:
+        problem = _password_problem(new_password)
+        if problem:
+            return jsonify({"error": problem}), 400
+    # Anything that should end this person's existing logins: a new password
+    # (often reset because someone else knows the old one) and any change to
+    # whether the account is enabled. Revoking on disable is what stops a
+    # later re-enable from bringing old tokens back to life.
+    sign_out_everywhere = bool(new_password)
     if "role" in data:
         if g.current_admin.role == "manager":
             return jsonify({"error": "Forbidden"}), 403
@@ -301,11 +366,13 @@ def update_admin_user(user_id):
                 return jsonify({
                     "error": f"Kid under this {user.role} is currently playing and cannot be disabled."
                 }), 409
+        if next_active != user.active:
+            sign_out_everywhere = True
         user.active = next_active
-    if "name" in data and data["name"].strip():
+    if "name" in data and (data["name"] or "").strip():
         user.name = data["name"].strip()
-    if "password" in data and data["password"]:
-        user.password_hash = generate_password_hash(data["password"])
+    if new_password:
+        user.password_hash = generate_password_hash(new_password)
         # A reset is usually because someone else may know the old password:
         # sign that account out everywhere (except the request making the
         # change, if someone resets their own).
@@ -330,6 +397,10 @@ def update_admin_user(user_id):
             return error
         user.firm_id = firm.id
 
+    if sign_out_everywhere:
+        AuthToken.query.filter(
+            AuthToken.admin_id == user.id, AuthToken.revoked.is_(False)
+        ).update({AuthToken.revoked: True}, synchronize_session=False)
     db.session.commit()
     return jsonify(user.to_dict())
 
@@ -373,15 +444,15 @@ def delete_admin_user(user_id):
 
 
 # ---------- Change your own password ----------
-# Every role, for their own account only. Resetting someone else's password is
-# the Staff / Managers screens' job (update_admin_user above).
-
-MIN_PASSWORD_LENGTH = 6
+# Every staff role, for their own account only -- the sidebar offers it to all
+# of them. (It used to admit only the original three, so a Gate Operator,
+# Party Manager, Café or Retail user or Accountant got "Forbidden".) Not the
+# kiosk tablet, which has no person behind it. Resetting someone else's
+# password is the Team & Roles screen's job (update_admin_user above).
 
 
 @auth_bp.route("/change-password", methods=["POST"])
-@role_required("super_admin", "manager", "staff", "gate_operator", "party_manager",
-               "cafe_staff", "retail_staff", "accountant", firm_optional=True)
+@role_required(*fm.EVERYONE, firm_optional=True)
 def change_own_password():
     """``{"currentPassword": "...", "newPassword": "..."}``.
 

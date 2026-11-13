@@ -92,8 +92,34 @@ body.fm-public {
 }
 .fm-nav a:hover, .fm-nav a.is-active { color: var(--fm-ink); background: var(--fm-sunk); }
 .fm-nav .fm-btn { margin-left: 6px; }
+.fm-nav-links { display: flex; gap: 4px; align-items: center; }
+.fm-nav-toggle { display: none; }
+/* Phones: a Menu button opens the section links in a panel under the header,
+   and "Book a party" stays in view. Every link stays reachable at 390px. */
 @media (max-width: 680px) {
-  .fm-nav a:not(.fm-btn) { display: none; }
+  .fm-header-inner { flex-wrap: wrap; }
+  .fm-nav { flex-wrap: wrap; justify-content: flex-end; }
+  .fm-js .fm-header-inner, .fm-js .fm-nav { flex-wrap: nowrap; }
+  .fm-js .fm-nav { gap: 8px; }
+  .fm-js .fm-nav .fm-btn { order: 1; margin-left: 0; }
+  .fm-js .fm-nav-toggle {
+    order: 2; display: inline-flex; align-items: center; justify-content: center;
+    width: 44px; height: 44px; flex: none; padding: 0; cursor: pointer;
+    border: 1px solid var(--fm-line); border-radius: 12px;
+    background: var(--fm-surface); color: var(--fm-ink);
+  }
+  .fm-js .fm-nav-toggle[aria-expanded="true"] { background: var(--fm-sunk); }
+  .fm-js .fm-nav-links {
+    display: none; position: absolute; top: 100%; left: 0; right: 0;
+    flex-direction: column; align-items: stretch; gap: 2px;
+    padding: 8px 16px 14px; background: var(--fm-bg);
+    border-bottom: 1px solid var(--fm-line); box-shadow: var(--fm-shadow);
+  }
+  .fm-js .fm-nav-links.is-open { display: flex; }
+  .fm-js .fm-nav-links a { display: flex; align-items: center; min-height: 44px; padding: 10px 14px; border-radius: 12px; }
+}
+@media (max-width: 360px) {
+  .fm-brand-name { font-size: 1rem; }
 }
 
 .fm-footer { border-top: 1px solid var(--fm-line); padding: 28px 0; color: var(--fm-muted); font-size: .9rem; }

@@ -103,9 +103,14 @@ function render(d) {
   document.getElementById('famAvatar').textContent = (name[0] || '?').toUpperCase();
   document.getElementById('famContact').textContent = [c.phone, c.email].filter(Boolean).join(' · ');
   document.getElementById('famKids').innerHTML = d.children.map((k) => `<span class="fm-tag fm-tag-blue"><i class="bi bi-emoji-smile"></i> ${escapeHtml(k.name)}${k.age != null ? ' · ' + k.age + ' yrs' : ''}</span>`).join('') || '<span class="fm-page-sub">No kids on file</span>';
+  // Same rule as the gate: only a signature of the active waiver version counts.
   document.getElementById('famWaiver').innerHTML = d.waiverValid
     ? '<span class="fm-tag fm-tag-green"><i class="bi bi-shield-check"></i> Waiver on file</span>'
-    : '<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> No valid waiver</span>';
+    : d.waiverSignedOlderVersion
+      ? `<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> New waiver (v${d.waiverActiveVersion}) needed — signed an older version</span>`
+      : d.waiverRequired === false
+        ? '<span class="fm-tag fm-tag-muted"><i class="bi bi-shield"></i> No waiver needed</span>'
+        : '<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> No valid waiver</span>';
   document.getElementById('famTicketLink').href = `/admin/ticket-counter?phone=${encodeURIComponent(c.phone)}`;
   document.getElementById('famPosLink').href = `/admin/pos?phone=${encodeURIComponent(c.phone)}`;
   document.getElementById('fLifetime').textContent = fmMoney(d.totals.net);

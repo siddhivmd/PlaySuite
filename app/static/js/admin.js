@@ -867,7 +867,8 @@ async function isChildCurrentlyCheckedIn(childId) {
 // check in services/validation.py so a rejected name never sneaks past the UI.
 function isFullName(value) {
     const parts = (value || '').trim().split(/\s+/).filter(Boolean);
-    return parts.length >= 1 && parts.every((p) => /^[A-Za-z]/.test(p));
+    // A letter in any script (Zoë, Ñuñez, आरव), as on the server.
+    return parts.length >= 1 && parts.every((p) => /^\p{L}/u.test(p));
 }
 
 // ── Check-in status ──────────────────────────────────────────────────────
@@ -1753,16 +1754,24 @@ const NON_PERSON_NAME_FIELD_IDS = [
 ];
 
 function setupNameAndPhoneValidation() {
-    const NAME_PATTERN = /^[A-Za-z][A-Za-z .'-]*$/;
+    // Letters in any script, with their combining marks (the vowel signs of
+    // आरव, an accent typed as e + ´), spaces, apostrophes (' and the ’ phone
+    // keyboards type) and hyphens. A-Z only used to delete every other
+    // letter as it was typed: "Zoë" became "Zo" and "आरव" nothing at all.
+    const NAME_PATTERN = /^\p{L}[\p{L}\p{M} .'’-]*$/u;
+    const NOT_NAME_CHARS = /[^\p{L}\p{M} .'’-]/gu;
 
     document.querySelectorAll('input[type="text"][id*="Name"], input[type="text"][id*="name"]').forEach((input) => {
         if (NON_PERSON_NAME_FIELD_IDS.includes(input.id)) return;
-        input.setAttribute('pattern', "[A-Za-z][A-Za-z '.\\-]*");
+        input.setAttribute('pattern', "\\p{L}[\\p{L}\\p{M} '.\\u2019\\-]*");
         input.setAttribute('title', 'Only letters, spaces, apostrophes and hyphens are allowed');
         if (!input.hasAttribute('maxlength')) input.setAttribute('maxlength', '60');
 
         const validate = () => {
-            input.value = input.value.replace(/[^A-Za-z .'-]/g, '');
+            // Only rewrite the value when something was removed: assigning it
+            // anyway breaks an IME composition (Hindi, and accents on phones).
+            const cleaned = input.value.replace(NOT_NAME_CHARS, '');
+            if (cleaned !== input.value) input.value = cleaned;
             const trimmed = input.value.trim();
             input.setCustomValidity(trimmed.length === 0 || NAME_PATTERN.test(trimmed) ? '' : 'Please enter a valid name using letters only.');
         };

@@ -262,14 +262,14 @@ function readForm() {
   const name = document.getElementById('fName').value.trim();
   const phone = document.getElementById('fPhone').value.trim();
   const alt = document.getElementById('fAlt').value.trim();
-  if (!/^[A-Za-z]/.test(name) || /[<>]/.test(name)) return { error: 'Please enter your name.' };
+  if (!/^\p{L}/u.test(name) || /[<>]/.test(name)) return { error: 'Please enter your name.' };
   if (!/^[6-9][0-9]{9}$/.test(phone)) return { error: 'Enter a valid 10-digit mobile number.' };
   if (alt && !/^[6-9][0-9]{9}$/.test(alt)) return { error: 'Enter a valid alternate mobile number, or leave it empty.' };
   if (alt && alt === phone) return { error: 'The alternate number must be different from the mobile number.' };
   const kids = [];
   for (const div of document.querySelectorAll('#kidsBox .kiosk-kid')) {
     const kidName = div.querySelector('.k-name').value.trim();
-    if (!/^[A-Za-z]/.test(kidName) || /[<>]/.test(kidName)) return { error: "Please enter each kid's name." };
+    if (!/^\p{L}/u.test(kidName) || /[<>]/.test(kidName)) return { error: "Please enter each kid's name." };
     const dob = parseDob(div.querySelector('.k-dob').value.trim());
     if (dob.error) return { error: `${kidName}: ${dob.error}` };
     kids.push({

@@ -1,6 +1,7 @@
 """Funkey Monkey — core: business-rule settings, and (below) the central
 overview, families, ledger, reports, team, messages and audit endpoints."""
 import json
+import math
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -39,6 +40,28 @@ _SETTING_FIELDS = {
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }
+# What each setting is called on screen (Ticketing Setup, Party Setup →
+# Rules), and its unit, for error messages: "Play arena capacity must be
+# between 1 and 5000 kids", not "playCapacity must be between 1 and 5000".
+_SETTING_LABELS = {
+    "waiverRequired": ("Signed waiver required for entry", ""),
+    "waiverValidityDays": ("Waiver validity", " days"),
+    "ticketValidityHours": ("Unused ticket validity", " hours"),
+    "reentryAllowed": ("Allow re-entry", ""),
+    "maxReentries": ("Re-entries per ticket", ""),
+    "playCapacity": ("Play arena capacity", " kids"),
+    "staffDiscountLimitPercent": ("Reception discount limit", "%"),
+    "partyDepositPercent": ("Deposit to confirm", "%"),
+    "partyHoldMinutes": ("Slot hold while paying", " minutes"),
+    "partyMinDaysAhead": ("Minimum notice", " days"),
+    "partyMaxDaysAhead": ("Booking window", " days ahead"),
+    "partyFreeCancelDays": ("Free cancellation", " days before"),
+    "partyOpenTime": ("Party hours open", ""),
+    "partyCloseTime": ("Party hours close", ""),
+    "posAllowTab": ("Allow tabs at the POS", ""),
+    "gstin": ("GSTIN", ""),
+    "invoiceFooter": ("Invoice footer", ""),
+}
 
 
 @core_bp.route("/api/fm/settings", methods=["GET"])
@@ -61,28 +84,49 @@ def update_settings():
         if others:
             return jsonify({"error": "Party managers can only change party booking rules"}), 403
     settings = fm.get_settings(g.firm_id)
-    changed = {}
+    # Everything is checked before anything is saved, so a refused request
+    # changes nothing.
+    clean = {}
     for key, value in data.items():
         if key not in _SETTING_FIELDS:
             continue
         attr, kind, lo, hi = _SETTING_FIELDS[key]
+        label, unit = _SETTING_LABELS.get(key, (key, ""))
         if kind is bool:
-            value = bool(value)
+            # A real true/false only: bool("false") is True.
+            if not isinstance(value, bool):
+                return jsonify({"error": f"{label} must be true or false"}), 400
         elif kind is int:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value:
-                return jsonify({"error": f"{key} must be a whole number"}), 400
+            # NaN / Infinity parse as JSON floats and int() can't take them.
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or (isinstance(value, float) and not (math.isfinite(value) and value.is_integer())):
+                return jsonify({"error": f"{label} must be a whole number"}), 400
             value = int(value)
             if not lo <= value <= hi:
-                return jsonify({"error": f"{key} must be between {lo} and {hi}"}), 400
+                return jsonify({"error": f"{label} must be between {lo} and {hi}{unit}"}), 400
         elif kind == "time":
             value = str(value or "").strip()
             if len(value) != 5 or value[2] != ":" or not (value[:2] + value[3:]).isdigit() \
                     or int(value[:2]) > 23 or int(value[3:]) > 59:
-                return jsonify({"error": f"{key} must be a time like 10:00"}), 400
+                return jsonify({"error": f"{label} must be a time like 10:00"}), 400
         else:
             value = str(value or "").strip()
             if len(value) > hi:
-                return jsonify({"error": f"{key} must be {hi} characters or fewer"}), 400
+                return jsonify({"error": f"{label} must be {hi} characters or fewer"}), 400
+        clean[key] = (attr, value)
+    # Rules that only make sense together: with these the portal would offer
+    # no bookable day (or slot) at all.
+    final = {key: (clean[key][1] if key in clean else getattr(settings, attr))
+             for key, (attr, _kind, _lo, _hi) in _SETTING_FIELDS.items()}
+    sent = set(clean)
+    if sent & {"partyMinDaysAhead", "partyMaxDaysAhead"} and final["partyMinDaysAhead"] > final["partyMaxDaysAhead"]:
+        return jsonify({"error": f"Minimum notice ({final['partyMinDaysAhead']} days) can't be more than the "
+                                 f"booking window ({final['partyMaxDaysAhead']} days ahead)"}), 400
+    if sent & {"partyOpenTime", "partyCloseTime"} and final["partyOpenTime"] >= final["partyCloseTime"]:
+        return jsonify({"error": f"Party hours must close after they open (open {final['partyOpenTime']}, "
+                                 f"close {final['partyCloseTime']})"}), 400
+    changed = {}
+    for key, (attr, value) in clean.items():
         if getattr(settings, attr) != value:
             changed[key] = {"from": getattr(settings, attr), "to": value}
             setattr(settings, attr, value)
@@ -94,13 +138,25 @@ def update_settings():
 
 # ───────────────────────── overview, ledger, reports ─────────────────────
 
+# Dates the money screens can be asked about. 0001-01-01 or 9999-12-31 used
+# to parse fine and then overflow the IST -> UTC arithmetic into a 500; the
+# same 2000-2099 window as ledger's own date checks.
+EARLIEST_YEAR, LATEST_YEAR = 2000, 2099
+DATE_ERROR = f"date must be a real date (YYYY-MM-DD) between {EARLIEST_YEAR} and {LATEST_YEAR}"
+
+
 def _parse_day(value, default=None):
+    """The date in ``value``, ``default`` when it is empty, or None when it is
+    not a real date in the years the screens cover (the caller answers 400)."""
     if not value:
         return default
+    if not isinstance(value, str):
+        return None
     try:
-        return datetime.strptime(value, "%Y-%m-%d").date()
+        day = datetime.strptime(value.strip(), "%Y-%m-%d").date()
     except ValueError:
         return None
+    return day if EARLIEST_YEAR <= day.year <= LATEST_YEAR else None
 
 
 def _range_args():
@@ -108,7 +164,7 @@ def _range_args():
     day_to = _parse_day(request.args.get("to"), today)
     day_from = _parse_day(request.args.get("from"), (day_to or today) - timedelta(days=6))
     if day_from is None or day_to is None:
-        return None, None, (jsonify({"error": "from/to must be YYYY-MM-DD"}), 400)
+        return None, None, (jsonify({"error": DATE_ERROR.replace("date must", "from and to must")}), 400)
     if day_from > day_to:
         return None, None, (jsonify({"error": "from must be on or before to"}), 400)
     if (day_to - day_from).days > 366:
@@ -122,8 +178,16 @@ def _range_args():
 def overview():
     day = _parse_day(request.args.get("date"), fm.ist_today())
     if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+        return jsonify({"error": DATE_ERROR}), 400
     data = fm_analytics.overview(g.firm_id, day)
+    # The Accountant sees party money here but has no Party Bookings access
+    # (test plan §8): only what the Upcoming parties table shows, never the
+    # phone, email, notes, child's age or the family's pay-link token.
+    if g.current_admin.role not in fm.PARTY_VIEW:
+        keep = ("id", "bookingNumber", "status", "roomName", "partyDate", "startTime", "endTime",
+                "packageName", "themeName", "kidsCount", "birthdayChild", "customerId", "parentName",
+                "total", "amountPaid", "balanceDue")
+        data["upcoming"] = [{k: b.get(k) for k in keep} for b in data["upcoming"]]
     firm = db.session.get(Firm, g.firm_id)
     data["branch"] = {"name": firm.name, "code": firm.code} if firm else None
     return jsonify(data)
@@ -170,9 +234,11 @@ def transactions():
 @firm_required
 def cash_reconciliation():
     """Expected takings per method for one day, and the counts saved for it."""
-    day = _parse_day(request.args.get("date"), fm.ist_today())
-    if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    try:
+        # 0001-01-01 used to overflow (a 500); a day outside 2000-2100 is a typo.
+        day = fm.parse_ist_day(request.args.get("date"), fm.ist_today())
+    except fm.FmError as exc:
+        return jsonify({"error": exc.message}), exc.status
     start, end = ledger.ist_bounds(day, day)
     t = ledger.totals(ledger.entries(g.firm_id, start, end))
     saved = (AuditLog.query.filter_by(firm_id=g.firm_id, action="cash.reconcile", entity_type="day")
@@ -181,22 +247,36 @@ def cash_reconciliation():
     return jsonify({"date": day.isoformat(), "expected": t["byMethod"], "net": t["net"], "counts": counts})
 
 
+# The most a day's count can be for one method: well above any real day's
+# takings, low enough that a slipped key (1e12) is caught.
+MAX_COUNTED = 10_000_000
+
+
 @core_bp.route("/api/fm/cash-reconciliation", methods=["POST"])
 @role_required(*fm.FINANCE)
 @firm_required
 def save_cash_count():
     data = request.get_json(silent=True) or {}
-    day = _parse_day(data.get("date"), fm.ist_today())
-    if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    try:
+        day = fm.parse_ist_day(data.get("date"), fm.ist_today())
+    except fm.FmError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    if day > fm.ist_today():
+        return jsonify({"error": "You can't count the takings of a day that hasn't happened yet"}), 400
     counted = data.get("counted") or {}
+    if not isinstance(counted, dict):
+        return jsonify({"error": "Enter at least one counted amount"}), 400
     clean = {}
     for method in ("cash", "upi", "card", "online"):
         value = counted.get(method)
         if value in (None, ""):
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            return jsonify({"error": f"Counted {method} must be 0 or more"}), 400
+        # NaN and Infinity passed the old "< 0" test and were saved -- NaN
+        # then broke the day's reconciliation page and made the audit JSON
+        # invalid. Both fail the range test below (any comparison with NaN
+        # is false).
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_COUNTED:
+            return jsonify({"error": f"Counted {method} must be an amount from ₹0 to ₹{MAX_COUNTED:,}"}), 400
         clean[method] = round(float(value), 2)
     if not clean:
         return jsonify({"error": "Enter at least one counted amount"}), 400
