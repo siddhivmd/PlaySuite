@@ -241,6 +241,20 @@ def next_invoice_number(now, firm):
     return f"INV-{firm.code}-{stamp}"
 
 
+def awaiting_gate_ids():
+    """Visits whose gate ticket was sold but never scanned in.
+
+    A ticket sale opens the kid's session straight away (status checked_in)
+    so the bill exists, but the kid is not on the floor until the gate lets
+    them in -- and the gate refuses entry without a waiver, or the family may
+    simply not have walked in yet. Every "who is playing" list, count and job
+    leaves these out. A subquery of CheckinSession ids."""
+    from ..fm_models import GateTicket
+
+    return db.session.query(GateTicket.checkin_id).filter(
+        GateTicket.checkin_id.isnot(None), GateTicket.entered_at.is_(None))
+
+
 def open_session_error(child, firm):
     """A VisitError if this kid is already inside somewhere, else None.
 
@@ -252,6 +266,16 @@ def open_session_error(child, firm):
     open_session = CheckinSession.query.filter_by(child_id=child.id, status="checked_in").first()
     if not open_session:
         return None
+    from ..fm_models import GateTicket
+
+    unused = GateTicket.query.filter(GateTicket.checkin_id == open_session.id,
+                                     GateTicket.entered_at.is_(None)).first()
+    if unused is not None:
+        return VisitError(
+            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}) — scan it at the gate, "
+                 f"or void it before checking in another way",
+            code="KID_HAS_UNUSED_TICKET", checkinId=open_session.id,
+        )
     if open_session.firm_id != firm.id:
         other = db.session.get(Firm, open_session.firm_id)
         where = other.name if other else "another branch"
@@ -612,8 +636,20 @@ def socks_in_stock_guard(firm_id, quantity):
         )
 
 
+def note_uncollected_tab(checkin, note):
+    """Notes how a kid left with café tab orders still owed (pos.note_unpaid_tab)."""
+    try:
+        from . import pos
+
+        if pos.note_unpaid_tab(pos.checkout_tab(checkin), note):
+            db.session.commit()
+    except Exception:  # noqa: BLE001 -- the visit is already closed
+        db.session.rollback()
+        current_app.logger.exception("Could not note the uncollected café tab")
+
+
 def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extra_gift=None,
-              at=None, sync=None, hooks=None):
+              at=None, sync=None, hooks=None, tab_note=None):
     """Checks a kid out and writes the invoice; then moves gift stock and
     sends the WhatsApp receipt, both best-effort. Returns the session.
 
@@ -740,6 +776,15 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
         except Exception:  # noqa: BLE001 -- the checkout has already landed
             db.session.rollback()
             current_app.logger.exception("Gift stock not decremented after checkout")
+
+    # A café tab nobody collected (auto check-out, the gate, the app, an older
+    # client) gets a note saying how the kid left, so the unpaid tabs list
+    # explains it. A check-out that collected the tab has nothing left, and
+    # one that let it go records its own reason over this. Best-effort, like
+    # the stock move above.
+    note_uncollected_tab(checkin, tab_note or (
+        "Checked out on the app without collecting the café tab" if sync
+        else "Checked out without collecting the café tab"))
 
     # Send the receipt to the parent, if this zone has that switched on.
     #

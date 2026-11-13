@@ -248,9 +248,20 @@ def create_order():
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
-    if data.get("sendReceipt") and order.phone:
+    if data.get("sendReceipt") and order.phone and order.status in RECEIPT_STATUSES:
         _send_receipt(order)
     return jsonify(pos.order_detail(order)), 201
+
+
+# A receipt says the money was received: only for orders that were paid. An
+# unpaid tab is a bill (printed as "payment due"; the family gets a tab
+# reminder, not a receipt), and a void or written-off order has no receipt.
+RECEIPT_STATUSES = ("paid", "partially_refunded", "refunded")
+NO_RECEIPT_REASONS = {
+    "tab": "This order is on a tab and not paid yet. Send a tab reminder from Open tabs instead.",
+    "void": "This order was voided, so there is no receipt to send.",
+    "written_off": "This order was written off unpaid, so there is no receipt to send.",
+}
 
 
 def _send_receipt(order):
@@ -311,6 +322,8 @@ def send_receipt(order_id):
         order = pos.get_order(g.firm_id, order_id)
     except FmError as exc:
         return _fail(exc)
+    if order.status not in RECEIPT_STATUSES:
+        return jsonify({"error": NO_RECEIPT_REASONS.get(order.status, "This order has no receipt to send.")}), 409
     if not order.phone:
         return jsonify({"error": "Link a family to send the receipt"}), 400
     _send_receipt(order)
@@ -324,6 +337,20 @@ def void_order(order_id):
     try:
         order = pos.get_order(g.firm_id, order_id, lock=True)
         pos.void_order(_firm(), order, (request.get_json(silent=True) or {}).get("reason"))
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(pos.order_detail(order))
+
+
+@pos_bp.route("/api/pos/orders/<int:order_id>/write-off", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def write_off_order(order_id):
+    """A tab the family never paid for: closed as a loss, nothing restocked."""
+    try:
+        order = pos.get_order(g.firm_id, order_id, lock=True)
+        pos.write_off_order(_firm(), order, (request.get_json(silent=True) or {}).get("reason"))
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
@@ -374,15 +401,52 @@ def tabs():
     return jsonify(list(families.values()))
 
 
+@pos_bp.route("/api/pos/tabs/unpaid", methods=["GET"])
+@role_required(*TAB_VIEW)
+@firm_required
+def unpaid_tabs():
+    """Every unpaid tab by family and age (?date=YYYY-MM-DD: only that day's)."""
+    day = None
+    raw = request.args.get("date")
+    if raw:
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    return jsonify(pos.unpaid_report(g.firm_id, day))
+
+
+@pos_bp.route("/api/pos/tabs/remind", methods=["POST"])
+@role_required(*fm.POS)
+@firm_required
+def remind_tab():
+    """WhatsApp reminder to a family of what is on their tab."""
+    try:
+        result = pos.remind_family(g.firm_id, (request.get_json(silent=True) or {}).get("customerId"))
+        db.session.commit()
+    except FmError as exc:
+        return _fail(exc)
+    return jsonify(result)
+
+
 @pos_bp.route("/api/pos/tabs/settle", methods=["POST"])
 @role_required(*fm.POS)
 @firm_required
 def settle_tab():
+    data = request.get_json(silent=True) or {}
     try:
-        orders = pos.settle_tab(_firm(), request.get_json(silent=True) or {})
+        orders = pos.settle_tab(_firm(), data)
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
+    # Now paid: the bills become receipts, sent as one message (every bill
+    # number, one total) if the till asked for it.
+    first = orders[0]
+    if data.get("sendReceipt") and first.phone:
+        notify("pos_receipt", firm_id=first.firm_id, phone=first.phone, related_type="pos_order",
+               related_id=first.id, commit=True, name=first.customer_name or "there",
+               number=", ".join(o.order_number for o in orders),
+               amount=fm.rupees(sum(money(o.total) for o in orders)))
     return jsonify({"orders": [pos.order_detail(o) for o in orders],
                     "total": round(sum(money(o.total) for o in orders), 2)})
 

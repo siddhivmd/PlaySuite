@@ -56,6 +56,11 @@ TEMPLATES = {
         "Your Funkey Monkey receipt",
         "Hi {name}, thank you for your purchase {number}. Total {amount}.",
     ),
+    "tab_reminder": (
+        "Café bill reminder — Funkey Monkey",
+        "Hi {name}, a friendly reminder that {amount} is still due for café orders from {since} "
+        "({orders}). Please pay at the counter on your next visit. Thank you!",
+    ),
 }
 
 

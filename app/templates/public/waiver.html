@@ -16,6 +16,12 @@
   .wv-section { margin-top: 22px; }
   .wv-section h2 { font-size: 1.1rem; margin-bottom: 10px; }
   .wv-done { text-align: center; padding: 12px 0; }
+  .wv-picks { display: grid; gap: 8px; margin-bottom: 8px; }
+  .wv-pick { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1.5px solid #d9d3c5; border-radius: var(--fm-radius-sm); background: #fff; font-weight: 600; cursor: pointer; }
+  .wv-pick input { width: 20px; height: 20px; }
+  .wv-pick-note { font-weight: 500; color: var(--fm-muted); font-size: .85rem; }
+  .wv-namecheck { margin-top: 12px; padding: 12px 14px; border-radius: var(--fm-radius-sm); background: #fff8e1; border: 1px solid #f5d77a; }
+  .wv-namecheck-row { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .wv-done-icon { width: 76px; height: 76px; border-radius: 50%; background: var(--fm-brand-soft); color: var(--fm-brand); display: grid; place-items: center; font-size: 2.4rem; margin: 0 auto 14px; font-weight: 900; }
 </style>
 {% endblock %}
@@ -30,6 +36,7 @@
   <div class="fm-sheet" style="margin:18px 0 40px">
     <form id="waiverForm" novalidate>
       <div class="fm-alert fm-hidden" id="counterNote" style="margin-bottom:14px">You're signing at the Funkey Monkey counter. Please hand the device back to reception when you're done.</div>
+      <div class="fm-alert fm-hidden" id="linkNote" style="margin-bottom:14px"></div>
 
       <section>
         <h2 style="font-size:1.1rem;margin-bottom:10px">Parent or guardian</h2>
@@ -42,8 +49,13 @@
 
       <section class="wv-section">
         <h2>Children</h2>
+        <!-- From reception's link: the kids to sign for (ticked) and the
+             family's other kids (tick to add). -->
+        <div class="wv-picks fm-hidden" id="kidPicks"></div>
         <div class="wv-kids" id="kids"></div>
         <button type="button" class="fm-btn fm-btn-ghost fm-btn-sm" id="addKid" style="margin-top:8px">+ Add another child</button>
+        <!-- A typed name very close to a kid already on the family's record. -->
+        <div class="wv-namecheck fm-hidden" id="nameCheck" role="alert"></div>
       </section>
 
       <section class="wv-section">
@@ -91,6 +103,7 @@
       <p class="fm-muted" id="dMeta"></p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
         <a class="fm-btn fm-btn-banana" href="/party/book">Planning a party? Book online</a>
+        <button type="button" class="fm-btn fm-btn-outline fm-hidden" id="signMore">Add more children for this family</button>
         <button type="button" class="fm-btn fm-btn-outline" id="signAnother">Sign for another family</button>
       </div>
     </div>
@@ -103,19 +116,67 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const channel = params.get('channel') === 'counter' ? 'counter' : 'self';
+  // Reception's link (/waiver?r=…): the branch, the family's number and the
+  // kids come from it, so nothing is retyped and the number can't change.
+  let token = /^[0-9a-f]{32}$/i.test(params.get('r') || '') ? params.get('r') : null;
   let version = null;
+  // Answers to "did you mean …?": typed name (lower case) → {childId} | 'new'.
+  const nameChoice = {};
   if (/^\d{10}$/.test(params.get('phone') || '')) $('wPhone').value = params.get('phone');
   if (channel === 'counter') $('counterNote').classList.remove('fm-hidden');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function note(text) { $('linkNote').textContent = text; $('linkNote').classList.remove('fm-hidden'); }
+  const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-  fetch('/api/public/waiver').then((r) => r.ok ? r.json() : Promise.reject(r)).then((v) => {
+  function showVersion(v) {
     version = v;
     $('wTitle').textContent = v.title;
     $('wText').textContent = v.body;
     $('wVersion').textContent = `Version ${v.version} · ${v.branch}`;
     $('validityNote').textContent = `for ${v.validityDays} days`;
-  }).catch(() => { $('wText').textContent = 'The waiver could not be loaded. Please ask at reception.'; $('wSubmit').disabled = true; });
+  }
+
+  function pickRow(kid, checked, noteText) {
+    const label = document.createElement('label');
+    label.className = 'wv-pick';
+    label.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''}> <span>${esc(kid.name)}</span>${noteText ? ` <span class="wv-pick-note">${esc(noteText)}</span>` : ''}`;
+    const box = label.querySelector('input');
+    if (kid.childId) box.dataset.childId = kid.childId; else box.dataset.name = kid.name;
+    $('kidPicks').appendChild(label);
+  }
+
+  function applyPrefill(p) {
+    if (p.parentName) $('wName').value = p.parentName;
+    if (p.email) $('wEmail').value = p.email;
+    $('wPhone').value = p.phone;
+    $('wPhone').readOnly = true;
+    $('wPhone').title = 'From reception — this waiver is for this mobile number';
+    const kids = p.kids || [], others = p.otherKids || [];
+    if (kids.length || others.length) {
+      $('kidPicks').classList.remove('fm-hidden');
+      kids.forEach((k) => pickRow(k, true, ''));
+      others.forEach((k) => pickRow(k, false, 'tick to add'));
+      // Prefilled kids replace the empty name row; "Add another child" still adds one.
+      $('kids').innerHTML = '';
+    }
+  }
+
+  function loadWaiver() {
+    return fetch('/api/public/waiver' + (token ? `?r=${token}` : '')).then(async (r) => {
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 410 && token) {
+        // Expired link: still signable, just not filled in.
+        token = null;
+        note(data.error || 'This waiver link has expired. Please fill in your details below.');
+        return loadWaiver();
+      }
+      if (!r.ok) throw new Error(data.error);
+      showVersion(data);
+      if (data.prefill) applyPrefill(data.prefill);
+    });
+  }
+  loadWaiver().catch(() => { $('wText').textContent = 'The waiver could not be loaded. Please ask at reception.'; $('wSubmit').disabled = true; });
 
   // Children rows
   function addKid(value) {
@@ -160,13 +221,48 @@
   function fail(msg, el) { $('wError').textContent = msg; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } }
   document.querySelectorAll('.fm-input').forEach((el) => el.addEventListener('input', () => el.removeAttribute('aria-invalid')));
 
+  // The kids this waiver is for: ticked kids from reception's link (by id),
+  // and typed names -- as the kid already on record when the parent said
+  // that's who they meant, or as a new kid when they said it's someone else.
+  function childrenPayload() {
+    const picked = [...$('kidPicks').querySelectorAll('input:checked')]
+      .map((b) => (b.dataset.childId ? { childId: Number(b.dataset.childId) } : { name: b.dataset.name }));
+    const typed = [...$('kids').querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean).map((name) => {
+      const choice = nameChoice[norm(name)];
+      if (choice === 'new') return { name, confirmNew: true };
+      if (choice) return { childId: choice.childId };
+      return { name };
+    });
+    return [...picked, ...typed];
+  }
+
+  function showNameCheck(suggestions) {
+    const box = $('nameCheck');
+    box.innerHTML = '<strong>Is this a child already on your family\'s record?</strong>' + suggestions.map((s, i) => `
+      <div class="wv-namecheck-row"><span>You typed <b>${esc(s.typed)}</b>. Did you mean <b>${esc(s.name)}</b>?</span>
+        <button type="button" class="fm-btn fm-btn-primary fm-btn-sm" data-i="${i}" data-pick="same">Yes, ${esc(s.name)}</button>
+        <button type="button" class="fm-btn fm-btn-outline fm-btn-sm" data-i="${i}" data-pick="new">No, ${esc(s.typed)} is another child</button></div>`).join('');
+    box.classList.remove('fm-hidden');
+    box.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+      const s = suggestions[Number(b.dataset.i)];
+      nameChoice[norm(s.typed)] = b.dataset.pick === 'new' ? 'new' : { childId: s.childId };
+      b.closest('.wv-namecheck-row').innerHTML = b.dataset.pick === 'new'
+        ? `<span>✓ ${esc(s.typed)} will be added as a new child.</span>`
+        : `<span>✓ ${esc(s.typed)} → ${esc(s.name)}.</span>`;
+      if (suggestions.every((x) => nameChoice[norm(x.typed)])) {
+        $('wError').textContent = 'Thanks — press Sign waiver again.';
+      }
+    }));
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   $('waiverForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('wError').textContent = '';
-    const children = [...$('kids').querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean);
+    const children = childrenPayload();
     if ($('wName').value.trim().length < 2) return fail("Please enter your full name.", $('wName'));
     if (!/^[6-9]\d{9}$/.test($('wPhone').value.trim())) return fail('Enter a valid 10-digit mobile number.', $('wPhone'));
-    if (!children.length) return fail('Add at least one child.', $('kids').querySelector('input'));
+    if (!children.length) return fail('Tick or add at least one child.', $('kids').querySelector('input'));
     if (!$('wEName').value.trim()) return fail('Add an emergency contact name.', $('wEName'));
     if (!/^[6-9]\d{9}$/.test($('wEPhone').value.trim())) return fail("Enter the emergency contact's 10-digit mobile number.", $('wEPhone'));
     if (!$('wSafety').checked || !$('wTerms').checked) return fail('Please tick both boxes to accept the waiver.');
@@ -181,12 +277,18 @@
           email: $('wEmail').value.trim(), children, emergencyName: $('wEName').value.trim(),
           emergencyPhone: $('wEPhone').value.trim(), medicalNotes: $('wMedical').value.trim(),
           acceptedSafety: $('wSafety').checked, acceptedTerms: $('wTerms').checked,
-          signature: canvas.toDataURL('image/png'), channel,
+          signature: canvas.toDataURL('image/png'), channel, requestToken: token,
         }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.suggestions) {
+        showNameCheck(data.suggestions);
+        throw new Error('Please answer the question about your child\'s name below, then sign again.');
+      }
       if (!res.ok) throw new Error(data.error || 'Could not save the waiver. Please try again.');
+      $('nameCheck').classList.add('fm-hidden');
       $('waiverForm').classList.add('fm-hidden');
+      if (token) $('signMore').classList.remove('fm-hidden');
       $('done').classList.remove('fm-hidden');
       $('dName').textContent = data.parentName.split(' ')[0];
       $('dText').textContent = `The waiver for ${data.children.join(', ')} is signed. Show your ticket at the gate and have fun!`;
@@ -199,7 +301,10 @@
       $('wSubmit').textContent = 'Sign waiver';
     }
   });
+  // Another family starts blank on purpose; more kids for the same family
+  // reopen reception's link, already filled in.
   $('signAnother').onclick = () => { window.location.href = '/waiver' + (channel === 'counter' ? '?channel=counter' : ''); };
+  $('signMore').onclick = () => { window.location.href = `/waiver?r=${token}` + (channel === 'counter' ? '&channel=counter' : ''); };
 })();
 </script>
 {% endblock %}

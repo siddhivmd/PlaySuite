@@ -87,7 +87,7 @@
 .gt-result.is-exit { background: #1d4a99; color: #fff; }
 .gt-result.is-invalid, .gt-result.is-void { background: #b91c1c; color: #fff; }
 .gt-result.is-expired, .gt-result.is-already_used, .gt-result.is-not_inside { background: #c2410c; color: #fff; }
-.gt-result.is-no_waiver { background: #f5b301; color: #1a2230; }
+.gt-result.is-no_waiver, .gt-result.is-unpaid_tab { background: #f5b301; color: #1a2230; }
 .gt-result.is-pulse { animation: gt-pulse .35s ease-out; }
 @keyframes gt-pulse { from { transform: scale(.98); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .gt-result.is-pulse { animation: none; } }

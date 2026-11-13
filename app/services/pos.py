@@ -7,17 +7,23 @@ Money rule (shared with services.fm_common): an order records what is
   family / play session until the tab is settled, which writes the Payment
   rows then. A tab can therefore never be counted twice.
 * Refund    → Payment row with kind="refund"; revenue nets it out.
+* Write off → a tab the family never paid: status "written_off", no Payment
+  row and nothing restocked (the food was eaten). Void is only for an order
+  rung up by mistake, and puts the items back.
+
+A kid's check-out collects their tab (``checkout_tab``) or records why it was
+let go unpaid; ``unpaid_report`` lists what is still owed, by age.
 
 All prices are GST-inclusive. Discounts are spread over the lines they apply
 to so each line's GST is computed on what was actually charged.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import g
 
 from ..extensions import db
 from ..fm_models import (
-    GateTicket, Payment, PartyBooking, PosOrder, PosOrderLine, Product, ProductCategory,
+    GateTicket, NotificationLog, Payment, PartyBooking, PosOrder, PosOrderLine, Product, ProductCategory,
     StockMovement, Wristband,
 )
 from ..models import CheckinSession, Child, Customer
@@ -366,14 +372,254 @@ def open_tab_summary(customer_id=None, checkin_id=None, gate_ticket_id=None, fir
     q = PosOrder.query.filter(PosOrder.status == "tab", db.or_(*conds))
     if firm_id is not None:
         q = q.filter(PosOrder.firm_id == firm_id)
-    orders = q.order_by(PosOrder.created_at).all()
+    return tab_summary(q.order_by(PosOrder.created_at).all())
+
+
+def tab_summary(orders):
+    """``{"count", "total", "orders"}`` for a list of tab orders."""
     return {
         "count": len(orders),
         "total": round(sum(money(o.total) for o in orders), 2),
         "orders": [{"id": o.id, "orderNumber": o.order_number, "total": money(o.total),
                     "createdAt": o.created_at.isoformat() + "Z", "channel": o.channel,
+                    "unpaidNote": o.unpaid_note or "",
                     "items": ", ".join(f"{l.quantity}× {l.name}" for l in o.lines)} for o in orders],
     }
+
+
+# ─────────────────────────── tabs at check-out ───────────────────────────
+
+def _waiting_at_gate():
+    """Play sessions opened by a ticket sale whose kid has not walked in yet:
+    not "playing", so they don't hold the family's tab open."""
+    return db.session.query(GateTicket.checkin_id).filter(
+        GateTicket.checkin_id.isnot(None), GateTicket.entered_at.is_(None))
+
+
+def playing_query(firm_id):
+    """Sessions with a kid actually on the floor."""
+    return CheckinSession.query.filter(
+        CheckinSession.firm_id == firm_id, CheckinSession.status == "checked_in",
+        ~CheckinSession.id.in_(_waiting_at_gate()))
+
+
+def checkout_tab(checkin, lock=False):
+    """The unpaid tab orders a kid's check-out should collect: those on this
+    play session or its gate ticket and, when this is the family's last kid
+    still playing, every other unpaid tab of the family too (older visits
+    included). A sibling still playing keeps the family's own tab open; one
+    with a ticket who hasn't walked in yet doesn't. A party's café orders
+    belong to the party (``party_tab``), not to a kid's check-out."""
+    conds = [PosOrder.checkin_id == checkin.id]
+    ticket_ids = [t.id for t in GateTicket.query.filter_by(checkin_id=checkin.id).all()]
+    if ticket_ids:
+        conds.append(PosOrder.gate_ticket_id.in_(ticket_ids))
+    if checkin.customer_id:
+        others = playing_query(checkin.firm_id).filter(
+            CheckinSession.customer_id == checkin.customer_id, CheckinSession.id != checkin.id).count()
+        if not others:
+            conds.append(db.and_(PosOrder.customer_id == checkin.customer_id,
+                                 PosOrder.party_booking_id.is_(None)))
+    q = PosOrder.query.filter(PosOrder.firm_id == checkin.firm_id, PosOrder.status == "tab", db.or_(*conds))
+    if lock:
+        q = q.with_for_update()
+    return q.order_by(PosOrder.created_at).all()
+
+
+def payments_from_picker(raw, total):
+    """The check-out screen's payment picker (``paymentMethod`` cash / upi /
+    card / split, plus ``upiAmount`` for split) as validated POS payments."""
+    method = str((raw or {}).get("paymentMethod") or "").strip().lower()
+    if method == "split":
+        upi = _number(raw.get("upiAmount"), "UPI amount", 0.01, total)
+        cash = round(total - upi, 2)
+        if cash <= 0:
+            raise FmError("For Cash + UPI, both parts must be more than Rs. 0")
+        parts = [{"method": "cash", "amount": cash}, {"method": "upi", "amount": upi}]
+    else:
+        parts = [{"method": method, "amount": total}]
+    return _read_payments(parts, total)
+
+
+class TabNeedsAnswer(FmError):
+    """A check-out that has to say what happens to the café tab (or whose
+    tab changed while the screen was open). Carries the tab to show."""
+
+    def __init__(self, message, orders):
+        super().__init__(message, 409)
+        self.tab = tab_summary(orders)
+
+
+def checkout_tab_answer(firm, orders, tab_request, required=False):
+    """Applies the ``tab`` part of a check-out request to ``orders`` (the
+    tab this check-out collects): ``{orderIds, action: settle|leave,
+    paymentMethod, upiAmount?, reason?}``.
+
+    * settle: paid now (Payment rows added; the caller commits).
+    * leave: validated here; the caller records it with leave_tab_unpaid
+      once the kid is actually out.
+    * absent: allowed only when not ``required`` (an older client that
+      doesn't know about tabs) -- the tab simply stays owed.
+
+    Returns what was done (``{"action", "count", "total", ...}``) or None."""
+    if tab_request is None:
+        if required and orders:
+            raise TabNeedsAnswer(
+                f"There is an unpaid café tab of {fm.rupees(sum(money(o.total) for o in orders))}. "
+                "Collect it now, or leave it unpaid with a reason.", orders)
+        return None
+    if not isinstance(tab_request, dict):
+        raise FmError("tab must be an object")
+    sent = tab_request.get("orderIds") or []
+    if not isinstance(sent, list) or not all(type(i) is int for i in sent):
+        raise FmError("tab.orderIds must be a list of order ids")
+    if sorted(sent) != sorted(o.id for o in orders):
+        raise TabNeedsAnswer("The café tab changed while this was open (an order was added or paid). "
+                             "Check it and confirm again.", orders)
+    if not orders:
+        return None
+    total = round(sum(money(o.total) for o in orders), 2)
+    action = tab_request.get("action")
+    if action == "settle":
+        parts = payments_from_picker(tab_request, total)
+        settle_tab(firm, {"orderIds": [o.id for o in orders],
+                          "payments": [{"method": m, "amount": a} for m, a in parts]})
+        return {"action": "settled", "count": len(orders), "total": total}
+    if action == "leave":
+        reason = _clean_text(tab_request.get("reason"), "reason for leaving the tab unpaid", 200, required=True)
+        return {"action": "left", "count": len(orders), "total": total, "reason": reason}
+    raise FmError("Choose whether the café tab is paid now or left unpaid")
+
+
+def party_tab(booking, lock=False):
+    """Unpaid café orders put on a party's bill: collected when the party is
+    marked completed."""
+    q = PosOrder.query.filter(PosOrder.firm_id == booking.firm_id, PosOrder.status == "tab",
+                              PosOrder.party_booking_id == booking.id)
+    if lock:
+        q = q.with_for_update()
+    return q.order_by(PosOrder.created_at).all()
+
+
+def note_unpaid_tab(orders, note):
+    """Says how a kid (or party) left with these orders unpaid when nobody was
+    asked -- auto check-out, the gate, the app. Never replaces a reason staff
+    gave. Returns how many were noted (the caller commits)."""
+    noted = 0
+    for o in orders:
+        if not o.unpaid_note:
+            o.unpaid_note = note[:200]
+            noted += 1
+    return noted
+
+
+def leave_tab_unpaid(orders, reason, child_name=""):
+    """Records that a kid left without paying these tab orders. They stay
+    owed (status "tab") and show on the unpaid tabs list with the reason."""
+    for o in orders:
+        o.unpaid_note = reason[:200]
+    fm.audit("pos.tab_left_unpaid", "pos_order", orders[0].id,
+             orders=[o.order_number for o in orders], total=round(sum(money(o.total) for o in orders), 2),
+             reason=reason, child=child_name)
+
+
+def write_off_order(firm, order, reason):
+    """A tab the family will never pay: closed as a loss. Nothing goes back to
+    stock — unlike void, which is for an order rung up by mistake."""
+    if order.status != "tab":
+        raise FmError("Only an unpaid tab order can be written off", 409)
+    reason = _clean_text(reason, "reason", 200, required=True)
+    order.status = "written_off"
+    order.unpaid_note = reason
+    fm.audit("pos.write_off", "pos_order", order.id, orderNumber=order.order_number,
+             total=money(order.total), reason=reason)
+    return order
+
+
+# ─────────────────────────── unpaid tabs report ──────────────────────────
+
+REMINDER_GAP = timedelta(hours=12)
+
+
+def _age_bucket(order_day, today):
+    days = (today - order_day).days
+    if days <= 0:
+        return "today"
+    return "week" if days <= 7 else "older"
+
+
+def last_reminders(firm_id, customer_ids):
+    if not customer_ids:
+        return {}
+    rows = (db.session.query(NotificationLog.related_id, db.func.max(NotificationLog.created_at))
+            .filter(NotificationLog.firm_id == firm_id, NotificationLog.event == "tab_reminder",
+                    NotificationLog.related_type == "customer", NotificationLog.related_id.in_(customer_ids))
+            .group_by(NotificationLog.related_id).all())
+    return dict(rows)
+
+
+def unpaid_report(firm_id, day=None):
+    """Every unpaid tab, one row per family, oldest debt first, grouped by
+    age: today, 1–7 days, older. ``day`` keeps only orders rung up that IST
+    day (the Daily Summary's "collect before closing" line)."""
+    q = PosOrder.query.filter(PosOrder.firm_id == firm_id, PosOrder.status == "tab")
+    if day is not None:
+        start, end = fm.ist_day_bounds(day)
+        q = q.filter(PosOrder.created_at >= start, PosOrder.created_at < end)
+    orders = q.order_by(PosOrder.created_at).all()
+    today = fm.ist_today()
+    customer_ids = sorted({o.customer_id for o in orders if o.customer_id})
+    playing = {cid for (cid,) in playing_query(firm_id).filter(
+        CheckinSession.customer_id.in_(customer_ids or [0])).with_entities(CheckinSession.customer_id).distinct()}
+    reminded = last_reminders(firm_id, customer_ids)
+    families = {}
+    for o in orders:
+        fam = families.setdefault(o.customer_id, {
+            "customerId": o.customer_id, "customerName": o.customer_name, "phone": o.phone,
+            "orders": [], "stillPlaying": o.customer_id in playing,
+            "lastReminderAt": reminded[o.customer_id].isoformat() + "Z" if reminded.get(o.customer_id) else None,
+        })
+        fam["orders"].append(o)
+    rows = []
+    buckets = {k: {"count": 0, "total": 0.0} for k in ("today", "week", "older")}
+    for fam in families.values():
+        summary = tab_summary(fam.pop("orders"))
+        oldest = (datetime.fromisoformat(summary["orders"][0]["createdAt"][:-1]) + fm.IST_OFFSET).date()
+        bucket = _age_bucket(oldest, today)
+        notes = [o["unpaidNote"] for o in summary["orders"] if o["unpaidNote"]]
+        rows.append({**fam, **summary, "oldestDay": oldest.isoformat(), "age": bucket,
+                     "daysOld": max(0, (today - oldest).days), "note": notes[-1] if notes else ""})
+        buckets[bucket]["count"] += 1
+        buckets[bucket]["total"] = round(buckets[bucket]["total"] + summary["total"], 2)
+    rows.sort(key=lambda r: (r["oldestDay"], -r["total"]))
+    return {"families": rows, "buckets": buckets,
+            "count": sum(r["count"] for r in rows), "total": round(sum(r["total"] for r in rows), 2)}
+
+
+def remind_family(firm_id, customer_id, now=None):
+    """Sends the family a WhatsApp reminder of what they owe. Refused when
+    there is nothing owed or a reminder already went in the last 12 hours."""
+    from .notify import notify
+
+    now = now or datetime.utcnow()
+    customer = db.session.get(Customer, customer_id) if customer_id else None
+    if customer is None:
+        raise FmError("Family not found", 404)
+    tab = open_tab_summary(customer_id=customer.id, firm_id=firm_id)
+    if not tab["count"]:
+        raise FmError("This family has nothing on their tab")
+    if playing_query(firm_id).filter(CheckinSession.customer_id == customer.id).count():
+        raise FmError("This family has a kid playing right now. Collect the tab at check-out instead.", 409)
+    last = last_reminders(firm_id, [customer.id]).get(customer.id)
+    if last and now - last < REMINDER_GAP:
+        raise FmError("A reminder was already sent to this family in the last 12 hours", 409)
+    since = (datetime.fromisoformat(tab["orders"][0]["createdAt"][:-1]) + fm.IST_OFFSET).strftime("%d %b")
+    rows = notify("tab_reminder", firm_id=firm_id, phone=customer.phone, related_type="customer",
+                  related_id=customer.id, name=customer.name or "there", amount=fm.rupees(tab["total"]),
+                  since=since, orders=", ".join(o["orderNumber"] for o in tab["orders"]))
+    fm.audit("pos.tab_reminder", "customer", customer.id, total=tab["total"], count=tab["count"])
+    return {"sentTo": customer.phone, "total": tab["total"],
+            "status": rows[0].status if rows else "not_sent"}
 
 
 # ──────────────────────────────── orders ─────────────────────────────────
@@ -515,6 +761,24 @@ def _resolve_links(firm_id, data):
     return customer, checkin, ticket, booking
 
 
+def _check_tab_rules(settings, firm_id, customer, amount):
+    """The branch's tab rules (Passes & Waivers > Rules): a limit on what one
+    family may owe, and optionally no new tab while an older day's is unpaid.
+    The family's row is locked first, so two tills adding at the same moment
+    can't both slip under the limit."""
+    db.session.query(Customer).filter(Customer.id == customer.id).with_for_update().first()
+    owed = open_tab_summary(customer_id=customer.id, firm_id=firm_id)
+    if settings.pos_tab_block_old and owed["count"]:
+        oldest = (datetime.fromisoformat(owed["orders"][0]["createdAt"][:-1]) + fm.IST_OFFSET).date()
+        if oldest < fm.ist_today():
+            raise FmError(f"This family still owes {fm.rupees(owed['total'])} from {oldest.strftime('%d %b')}. "
+                          "Settle that tab first, or take payment now.", 409)
+    limit = settings.pos_tab_limit or 0
+    if limit and owed["total"] + amount > limit + 0.009:
+        raise FmError(f"This would take the family's tab to {fm.rupees(owed['total'] + amount)}, over the "
+                      f"{fm.rupees(limit)} limit. Take payment now, or settle the tab first.", 409)
+
+
 def create_order(firm, data):
     """Rings up a sale. ``data``: items, discount?, discountReason?, mode
     ("pay"|"tab"), payments [{method, amount}] (pay mode), links
@@ -531,10 +795,17 @@ def create_order(firm, data):
     if mode not in ("pay", "tab"):
         raise FmError("Mode must be pay or tab")
     if mode == "tab":
-        if not fm.get_settings(firm.id).pos_allow_tab:
+        settings = fm.get_settings(firm.id)
+        if not settings.pos_allow_tab:
             raise FmError("Tabs are switched off for this branch")
         if customer is None:
             raise FmError("Link a family or a playing kid before adding to a tab")
+        # A tab is collected when the kid leaves: one who already left would
+        # never be asked for it.
+        if checkin is not None and checkin.status != "checked_in":
+            raise FmError(f"{checkin.child_name}'s visit is already closed ({checkin.status.replace('_', ' ')}). "
+                          "Take payment now.", 409)
+        _check_tab_rules(settings, firm.id, customer, priced["total"])
         payments = []
     else:
         payments = _read_payments(data.get("payments"), priced["total"])
@@ -760,13 +1031,23 @@ def day_summary(firm_id, day=None):
         by_method[p.method] = round(by_method.get(p.method, 0.0) + sign * money(p.amount), 2)
     orders = orders_for_day(firm_id, day, limit=10000)
     sold = [o for o in orders if o.status != "void"]
+    # Café / retail sales: orders *paid* that day (by when they were paid),
+    # the same rule as the dashboard (fm_analytics._pos_sales). An unpaid tab
+    # or a written-off order is owed or lost, not a sale; a tab rung up
+    # yesterday and settled today is today's sale.
+    paid_q = PosOrder.query.filter(PosOrder.firm_id == firm_id,
+                                   PosOrder.status.in_(("paid", "partially_refunded")),
+                                   PosOrder.paid_at >= start, PosOrder.paid_at < end)
     channel = {"cafe": 0.0, "retail": 0.0}
-    for o in sold:
+    for o in paid_q:
         for line in o.lines:
-            channel[line.kind] = round(channel.get(line.kind, 0.0) + money(line.line_total), 2)
+            key = "cafe" if line.kind == "cafe" else "retail"
+            channel[key] = round(channel[key] + money(line.line_total), 2)
     return {
         "collected": round(sum(by_method.values()), 2), "byMethod": by_method,
         "orders": len(sold), "cafeSales": channel.get("cafe", 0.0), "retailSales": channel.get("retail", 0.0),
         "openTabs": sum(1 for o in sold if o.status == "tab"),
         "openTabTotal": round(sum(money(o.total) for o in sold if o.status == "tab"), 2),
+        "writtenOff": sum(1 for o in sold if o.status == "written_off"),
+        "writtenOffTotal": round(sum(money(o.total) for o in sold if o.status == "written_off"), 2),
     }

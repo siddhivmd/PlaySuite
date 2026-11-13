@@ -17,10 +17,11 @@ from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
 from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
-from ..models import Child, Customer
+from ..models import CheckinSession, Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
-from ..services import gate, ratelimit, ticketing, waivers
+from ..services import gate, pos, ratelimit, ticketing, waivers
+from ..services.fm_common import FmError
 from ..services.notify import notify
 
 gate_bp = Blueprint("gate", __name__)
@@ -104,22 +105,40 @@ def any_qr():
     return _svg(ticketing.qr_svg(request.host_url.rstrip("/") + path, size=int(request.args.get("s", 200))))
 
 
+def _public_firm(token):
+    """The branch a public waiver page works for, and the request behind its
+    link: the request's branch when the link has one (a counter / gate link),
+    else the main branch (someone opening /waiver themselves). An expired or
+    unknown link is an error, never silently the main branch."""
+    if token:
+        req = waivers.request_by_token(token)
+        if req is None:
+            raise fm.FmError("This waiver link has expired. Please ask at reception for a new one.", 410)
+        return db.session.get(Firm, req.firm_id), req
+    return fm.default_firm(), None
+
+
 @gate_bp.route("/api/public/waiver", methods=["GET"])
 def public_waiver():
-    firm = fm.default_firm()
+    """The active waiver text; with ?r=<token>, that branch's text and the
+    family's details to fill in."""
+    try:
+        firm, req = _public_firm(request.args.get("r"))
+    except fm.FmError as exc:
+        return _fail(exc)
     version = waivers.active_version(firm.id) if firm else None
     if version is None:
         return jsonify({"error": "No waiver is published yet"}), 404
     settings = fm.get_settings(firm.id)
+    body = {**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name}
+    if req is not None:
+        body["prefill"] = waivers.request_prefill(req)
     db.session.commit()
-    return jsonify({**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name})
+    return jsonify(body)
 
 
 @gate_bp.route("/api/public/waivers", methods=["POST"])
 def public_sign_waiver():
-    firm = fm.default_firm()
-    if firm is None:
-        return jsonify({"error": "Not available"}), 404
     data = request.get_json(silent=True) or {}
     # Anyone can call this, so it is throttled: a few signings per mobile
     # number a day (each one messages that number), and a cap per device/IP
@@ -130,10 +149,16 @@ def public_sign_waiver():
             or ratelimit.too_many("waiver_ip", ip, WAIVERS_PER_IP_PER_HOUR, timedelta(hours=1))):
         return jsonify({"error": "Too many waivers have been signed from here. Please ask at the counter."}), 429
     try:
-        row = waivers.sign(firm, data, ip_address=ip, user_agent=request.headers.get("User-Agent"))
+        firm, req = _public_firm(data.get("requestToken"))
+        if firm is None:
+            return jsonify({"error": "Not available"}), 404
+        row = waivers.sign(firm, data, ip_address=ip, user_agent=request.headers.get("User-Agent"), request=req)
         ratelimit.record("waiver_phone", phone)
         ratelimit.record("waiver_ip", ip)
         db.session.commit()
+    except waivers.NameCheck as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "suggestions": exc.suggestions}), 409
     except fm.FmError as exc:
         return _fail(exc)
     notify("waiver_signed", firm_id=firm.id, phone=row.phone, email=row.email or None,
@@ -398,8 +423,33 @@ def override(ticket_id):
         return jsonify({"error": "action must be in or out"}), 400
     if not reason:
         return jsonify({"error": "Give a reason for the manual override"}), 400
+    # A manual check-out closes the play session like any other, so it has to
+    # say what happens to the café tab: paid now, or left unpaid with a reason
+    # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
+    tab_orders, tab_done = [], None
+    if action == "out" and ticket.inside:
+        tab_orders = gate.exit_tab_orders(ticket)
+        try:
+            tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                               required=True)
+            db.session.commit()
+        except pos.TabNeedsAnswer as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+        except FmError as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message}), exc.status
     fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
     result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
+        db.session.commit()
+    if tab_done:
+        result["tabDone"] = tab_done
+        if tab_done["action"] == "settled" and result.get("result") != "exit":
+            # Paid first, then the exit was refused: say the money was taken.
+            result["message"] = (f"The café tab ({fm.rupees(tab_done['total'])}) was paid, but the check-out "
+                                 f"did not go through: {result.get('message', '')}")
     return jsonify(result)
 
 
@@ -414,15 +464,30 @@ def void(ticket_id):
     method = data.get("refundMethod") or "cash"
     if method not in ("cash", "upi", "card"):
         return jsonify({"error": "Refund method must be cash, UPI or card"}), 400
+    # Voiding closes the ticket's play session, so the café tab on it is asked
+    # about like at a check-out: paid now or left unpaid with a reason. The
+    # void, the tab payment and the note are one transaction.
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    tab_orders = pos.checkout_tab(checkin) if checkin is not None and checkin.status == "checked_in" else []
     try:
         refund = data.get("refundAmount") or 0
         if isinstance(refund, bool) or not isinstance(refund, (int, float)):
             raise fm.FmError("Refund must be a number")
         gate.void_ticket(ticket, data.get("reason"), refund, method)
+        tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                           required=True)
+        if tab_done and tab_done["action"] == "left":
+            pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
         db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
     except fm.FmError as exc:
         return _fail(exc)
-    return jsonify(ticket.to_dict())
+    body = ticket.to_dict()
+    if tab_done:
+        body["tabDone"] = tab_done
+    return jsonify(body)
 
 
 # ── Waivers (staff) ──────────────────────────────────────────────────────
@@ -436,6 +501,22 @@ def waiver_status():
     result = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
     db.session.commit()
     return jsonify(result)
+
+
+@gate_bp.route("/api/waivers/requests", methods=["POST"])
+@role_required(*fm.GATE)
+@firm_required
+def create_waiver_request():
+    """A waiver link for the parent (QR / Sign at counter): ``{phone,
+    parentName?, email?, kids: [{childId?, name}]}`` → ``{token, url}``."""
+    try:
+        row = waivers.create_request(db.session.get(Firm, g.firm_id), request.get_json(silent=True) or {},
+                                     by_name=fm.actor_name())
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify({"token": row.token, "url": f"/waiver?r={row.token}",
+                    "expiresAt": row.expires_at.isoformat() + "Z", "kids": row.kids}), 201
 
 
 @gate_bp.route("/api/waivers/versions", methods=["GET"])

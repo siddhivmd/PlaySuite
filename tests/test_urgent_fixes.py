@@ -199,10 +199,14 @@ def test_reception_checkout_reports_an_unpaid_cafe_tab(client, staff, firm):
     tab = client.post("/api/pos/orders", json={"items": [{"productId": juice.id, "quantity": 1}],
                                                "mode": "tab", "customerId": customer.id}, headers=staff)
     assert tab.status_code == 201, tab.get_json()
+    # A check-out that doesn't answer for the tab (an older client) still
+    # goes through, and says the tab is unpaid (the café-tab check-out on
+    # main replaced the old "openTab" field with "tab").
     out = client.patch(f"/api/checkins/{checkin.get_json()[0]['id']}", json={}, headers=staff)
     assert out.status_code == 200, out.get_json()
-    assert out.get_json()["openTab"]["count"] == 1
-    assert out.get_json()["openTab"]["total"] == float(PosOrder.query.one().total)
+    assert out.get_json()["tab"]["action"] == "unpaid"
+    assert out.get_json()["tab"]["count"] == 1
+    assert out.get_json()["tab"]["total"] == float(PosOrder.query.one().total)
 
 
 # ── Login and passwords ──────────────────────────────────────────────────

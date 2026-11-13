@@ -46,6 +46,9 @@ class FmSettings(db.Model):
     # Ticketing / gate
     waiver_required = db.Column(db.Boolean, nullable=False, default=True)
     waiver_validity_days = db.Column(db.Integer, nullable=False, default=365)
+    # Refuse to sell a ticket until the family has a valid waiver (otherwise
+    # the waiver is only checked at the gate).
+    waiver_before_sale = db.Column(db.Boolean, nullable=False, default=False)
     # A ticket not used by then can no longer enter (same-day validity).
     ticket_validity_hours = db.Column(db.Integer, nullable=False, default=12)
     # Re-entry: out and back in, while play time is left, at most this often.
@@ -65,6 +68,13 @@ class FmSettings(db.Model):
 
     # POS
     pos_allow_tab = db.Column(db.Boolean, nullable=False, default=True)
+    # Most a family may owe on tabs at once (rupees); 0 = no limit.
+    pos_tab_limit = db.Column(db.Integer, nullable=False, default=0)
+    # Refuse a new tab while the family still owes for an earlier day.
+    pos_tab_block_old = db.Column(db.Boolean, nullable=False, default=False)
+    # The gate refuses an exit scan while the kid's family has an unpaid tab
+    # (a manager's manual exit still lets them out).
+    gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
                                default="Thank you for playing at Funkey Monkey!")
@@ -75,6 +85,7 @@ class FmSettings(db.Model):
         return {
             "waiverRequired": self.waiver_required,
             "waiverValidityDays": self.waiver_validity_days,
+            "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
@@ -88,6 +99,9 @@ class FmSettings(db.Model):
             "partyOpenTime": self.party_open_time,
             "partyCloseTime": self.party_close_time,
             "posAllowTab": self.pos_allow_tab,
+            "posTabLimit": self.pos_tab_limit or 0,
+            "posTabBlockOld": bool(self.pos_tab_block_old),
+            "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
             "gstin": self.gstin,
             "invoiceFooter": self.invoice_footer,
         }
@@ -246,7 +260,7 @@ class GateScan(db.Model):
     ticket_id = db.Column(db.Integer, db.ForeignKey("gate_tickets.id"), nullable=True, index=True)
     raw_code = db.Column(db.String(120), nullable=False, default="")
     direction = db.Column(db.String(10), nullable=False, default="in")  # in | out
-    # valid | reentry | exit | invalid | expired | already_used | no_waiver | void | not_inside
+    # valid | reentry | exit | invalid | expired | already_used | no_waiver | void | not_inside | unpaid_tab
     result = db.Column(db.String(20), nullable=False)
     message = db.Column(db.String(200), nullable=False, default="")
     manual = db.Column(db.Boolean, nullable=False, default=False)  # a manager override
@@ -299,6 +313,12 @@ class WaiverSignature(db.Model):
     phone = db.Column(db.String(30), nullable=False, index=True)
     email = db.Column(db.String(255), nullable=False, default="")
     children_json = db.Column(db.Text, nullable=False, default="[]")  # ["Aarav", "Diya"]
+    # The family's Child ids this signature covers (services.waivers.covers).
+    # NULL on signatures from before kids were recorded: those are matched by
+    # name against children_json until they expire.
+    child_ids_json = db.Column(db.Text, nullable=True)
+    # The counter's request this was signed from, if any.
+    request_id = db.Column(db.Integer, nullable=True)
     emergency_name = db.Column(db.String(120), nullable=False, default="")
     emergency_phone = db.Column(db.String(30), nullable=False, default="")
     medical_notes = db.Column(db.String(500), nullable=False, default="")
@@ -314,11 +334,16 @@ class WaiverSignature(db.Model):
     def children(self):
         return _loads(self.children_json, [])
 
+    @property
+    def child_ids(self):
+        """Covered Child ids, or None for an older signature (names only)."""
+        return None if self.child_ids_json is None else _loads(self.child_ids_json, [])
+
     def to_dict(self, include_sensitive=False):
         data = {
             "id": self.id, "versionId": self.version_id, "versionNumber": self.version_number,
             "customerId": self.customer_id, "parentName": self.parent_name, "phone": self.phone,
-            "children": self.children, "acceptedTerms": self.accepted_terms,
+            "children": self.children, "childIds": self.child_ids, "acceptedTerms": self.accepted_terms,
             "channel": self.channel, "signedAt": to_iso_utc(self.signed_at),
             "expiresAt": to_iso_utc(self.expires_at), "hasSignature": bool(self.signature_data),
         }
@@ -329,6 +354,33 @@ class WaiverSignature(db.Model):
                 "signatureData": self.signature_data, "ipAddress": self.ip_address,
             })
         return data
+
+
+class WaiverRequest(db.Model):
+    """What the ticket counter (or gate) asks a parent to sign: the branch,
+    the family's mobile number and the kids, behind an unguessable token in
+    the waiver link (/waiver?r=<token>). The waiver page fills itself in from
+    it, so the parent doesn't retype (and misspell) anything, the number can't
+    drift to another family, and the signature lands at the right branch.
+    Nothing about a family can be looked up from a phone number alone."""
+    __tablename__ = "waiver_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    token = db.Column(db.String(40), nullable=False, unique=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True)
+    phone = db.Column(db.String(30), nullable=False)
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    email = db.Column(db.String(255), nullable=False, default="")
+    kids_json = db.Column(db.Text, nullable=False, default="[]")  # [{"childId": 3, "name": "Aarav"}, ...]
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    signed_at = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def kids(self):
+        return _loads(self.kids_json, [])
 
 
 # ──────────────────────────────── parties ────────────────────────────────
@@ -599,7 +651,9 @@ class Product(db.Model):
 
 class PosOrder(db.Model):
     """A café/retail bill. ``status``: tab (open, owed on a play session or
-    family), paid, void, refunded. Paid money lives in ``payments``."""
+    family), paid, void (rung up by mistake, items restocked), written_off
+    (eaten but never paid, nothing restocked), refunded. Paid money lives in
+    ``payments``."""
     __tablename__ = "pos_orders"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -619,6 +673,8 @@ class PosOrder(db.Model):
     total = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     amount_refunded = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     notes = db.Column(db.String(300), nullable=False, default="")
+    # Why a tab was let go unpaid at check-out, or written off.
+    unpaid_note = db.Column(db.String(200), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
     paid_at = db.Column(db.DateTime, nullable=True)
@@ -635,6 +691,7 @@ class PosOrder(db.Model):
             "subtotal": _money(self.subtotal), "discountAmount": _money(self.discount_amount),
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "amountRefunded": _money(self.amount_refunded), "notes": self.notes,
+            "unpaidNote": self.unpaid_note or "",
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),
             "paidAt": to_iso_utc(self.paid_at), "lines": [line.to_dict() for line in self.lines],
         }

@@ -19,6 +19,7 @@ _SETTING_FIELDS = {
     # camelCase key: (attribute, type, min, max)
     "waiverRequired": ("waiver_required", bool, None, None),
     "waiverValidityDays": ("waiver_validity_days", int, 1, 3650),
+    "waiverBeforeSale": ("waiver_before_sale", bool, None, None),
     "ticketValidityHours": ("ticket_validity_hours", int, 1, 72),
     "reentryAllowed": ("reentry_allowed", bool, None, None),
     "maxReentries": ("max_reentries", int, 0, 20),
@@ -32,6 +33,9 @@ _SETTING_FIELDS = {
     "partyOpenTime": ("party_open_time", "time", None, None),
     "partyCloseTime": ("party_close_time", "time", None, None),
     "posAllowTab": ("pos_allow_tab", bool, None, None),
+    "posTabLimit": ("pos_tab_limit", int, 0, 100000),
+    "posTabBlockOld": ("pos_tab_block_old", bool, None, None),
+    "gateHoldUnpaidTab": ("gate_hold_unpaid_tab", bool, None, None),
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }

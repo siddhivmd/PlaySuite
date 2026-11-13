@@ -49,7 +49,7 @@ const FM_STATUS_TAGS = {
     confirmed: ['Confirmed', 'fm-tag-green'], completed: ['Completed', 'fm-tag-blue'],
     cancelled: ['Cancelled', 'fm-tag-red'], refunded: ['Refunded', 'fm-tag-muted'],
     // POS
-    paid: ['Paid', 'fm-tag-green'], tab: ['On tab', 'fm-tag-yellow'],
+    paid: ['Paid', 'fm-tag-green'], tab: ['On tab', 'fm-tag-yellow'], written_off: ['Written off', 'fm-tag-red'],
     partially_refunded: ['Part refunded', 'fm-tag-violet'],
     // payments / messages
     success: ['Success', 'fm-tag-green'], failed: ['Failed', 'fm-tag-red'],

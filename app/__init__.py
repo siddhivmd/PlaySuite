@@ -71,6 +71,7 @@ def _ensure_schema(app):
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
         ("pos_order_lines", "refunded_qty", "INT NOT NULL DEFAULT 0"),
+        ("fm_settings", "waiver_before_sale", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "overtime_payment_method", "VARCHAR(20)"),
         ("checkin_sessions", "extended", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "extension_amount", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
@@ -190,6 +191,15 @@ def _ensure_schema(app):
         ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
         ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("events", "receipt_sent_at", "DATETIME NULL"),
+        # Café tabs: why a tab was left unpaid or written off, and the
+        # branch's tab rules. Defaults keep every branch working as before.
+        ("pos_orders", "unpaid_note", "VARCHAR(200) NULL"),
+        ("fm_settings", "pos_tab_limit", "INT NOT NULL DEFAULT 0"),
+        ("fm_settings", "pos_tab_block_old", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("fm_settings", "gate_hold_unpaid_tab", "TINYINT(1) NOT NULL DEFAULT 0"),
+        # Waivers name each kid they cover (NULL = an older, name-only one).
+        ("waiver_signatures", "child_ids_json", "TEXT NULL"),
+        ("waiver_signatures", "request_id", "INT NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);

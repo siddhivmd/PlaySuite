@@ -5,7 +5,8 @@ from flask import Blueprint, Response, g, jsonify, request
 from ..extensions import db
 from ..models import Cancellation, CheckinSession, Child, Customer, Firm
 from ..security import firm_required, firm_scope, get_scoped, role_required
-from ..services import background, notifications, packages, visits
+from ..services import background, notifications, packages, pos, visits
+from ..services.fm_common import FmError
 from ..services.analytics import _resolve_ist_date_bounds
 from ..services.billing import parse_socks_quantity, parse_socks_sizes
 from ..services.features import new_features_enabled, new_features_required
@@ -38,6 +39,17 @@ def _refused(exc):
     return jsonify(exc.body()), exc.status
 
 
+def _refused_after_tab(exc, tab_done):
+    """A check-out refused *after* the café tab was paid (the tab is paid
+    first): staff must know the money was taken, so it isn't taken twice."""
+    body = exc.body()
+    if tab_done and tab_done.get("action") == "settled":
+        body["error"] = (f"The café tab ({pos.fm.rupees(tab_done['total'])}) was paid, but the check-out did not go "
+                         f"through: {body.get('error', '')}")
+        body["tab"] = tab_done
+    return jsonify(body), exc.status
+
+
 @checkins_bp.route("", methods=["GET"])
 @role_required("super_admin", "manager", "staff")
 def list_checkins():
@@ -45,6 +57,11 @@ def list_checkins():
     status = request.args.get("status")
     if status:
         query = query.filter_by(status=status)
+    if status == "checked_in":
+        # Sold at the ticket counter but not through the gate yet (no waiver,
+        # or not walked in): not playing. They are on Play Sessions as
+        # "not entered" until the gate scans them in.
+        query = query.filter(~CheckinSession.id.in_(visits.awaiting_gate_ids()))
     bill_number = request.args.get("billNumber")
     if bill_number:
         query = query.filter_by(bill_number=bill_number)
@@ -229,6 +246,21 @@ def checkout_checkin(checkin_id):
     except VisitError as exc:
         return _refused(exc)
 
+    # The kid's unpaid café tab (pos.checkout_tab): collected here, or let go
+    # with a reason. A client that doesn't send "tab" at all (the Android app
+    # until it learns about tabs) checks out as before; the tab stays owed and
+    # shows on the unpaid tabs list as left without paying.
+    tab_orders = pos.checkout_tab(checkin)
+    try:
+        tab_done = pos.checkout_tab_answer(firm, tab_orders, data.get("tab"))
+        db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+    except FmError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status
+
     try:
         visits.check_out(
             checkin,
@@ -239,13 +271,28 @@ def checkout_checkin(checkin_id):
             extra_gift=extra_gift,
         )
     except VisitError as exc:
-        return _refused(exc)
-    # Same warning the gate exit scan gives: café/retail orders put on this
-    # kid's (or family's) tab and not yet paid. Checking out at reception used
-    # to let the family leave without anyone being told.
-    from ..services.pos import open_tab_summary
-    tab = open_tab_summary(customer_id=checkin.customer_id, checkin_id=checkin.id, firm_id=checkin.firm_id)
-    return jsonify({**checkin.to_dict(), "openTab": {"count": tab["count"], "total": tab["total"]}})
+        return _refused_after_tab(exc, tab_done)
+    body = checkin.to_dict()
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
+        db.session.commit()
+    if tab_done:
+        body["tab"] = tab_done
+    elif tab_orders:
+        body["tab"] = {"action": "unpaid", "count": len(tab_orders),
+                       "total": round(sum(float(o.total) for o in tab_orders), 2)}
+    return jsonify(body)
+
+
+@checkins_bp.route("/<int:checkin_id>/tab", methods=["GET"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def checkout_tab(checkin_id):
+    """What the check-out screen should collect from the café tab."""
+    checkin = get_scoped(CheckinSession, checkin_id)
+    if not checkin:
+        return jsonify({"error": "Not found"}), 404
+    return jsonify(pos.tab_summary(pos.checkout_tab(checkin)))
 
 
 @checkins_bp.route("/<int:checkin_id>/extend", methods=["PATCH"])
@@ -460,6 +507,21 @@ def cancel_checkin(checkin_id):
             }), 400
         returned_requested = raw
 
+    # The kid's unpaid café tab: a cancelled visit still ate what it ate. As at
+    # check-out it is paid now or left unpaid with a reason; a client that
+    # doesn't send "tab" (the Android app today) cancels as before and the
+    # tab stays owed. Paid before the cancel is claimed, like a check-out.
+    tab_orders = pos.checkout_tab(checkin)
+    try:
+        tab_done = pos.checkout_tab_answer(firm, tab_orders, data.get("tab"))
+        db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+    except FmError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status
+
     admin = g.current_admin
 
     # Same claim as checkout, from the other direction: only one of the two may
@@ -514,14 +576,29 @@ def cancel_checkin(checkin_id):
 
     _commit_with_number_retry(claim_and_refund)
     if not claim["won"]:
-        return jsonify({"error": "This session is no longer active and cannot be cancelled"}), 409
+        message = "This session is no longer active and cannot be cancelled"
+        if tab_done and tab_done["action"] == "settled":
+            message = f"The café tab ({pos.fm.rupees(tab_done['total'])}) was paid, but {message[0].lower()}{message[1:]}"
+        return jsonify({"error": message, **({"tab": tab_done} if tab_done else {})}), 409
 
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
+        db.session.commit()
+    elif tab_orders and not tab_done and pos.note_unpaid_tab(
+            tab_orders, "Visit cancelled without collecting the café tab"):
+        db.session.commit()
     # The WhatsApp notice to the parent follows in the background
     # (services.background): the cancellation is recorded, and reception
     # shouldn't wait on Meta for it.
     background.run_soon(_send_cancellation_notice_job, cancellation.id)
     db.session.refresh(cancellation)
-    return jsonify(cancellation.to_dict())
+    body = cancellation.to_dict()
+    if tab_done:
+        body["tab"] = tab_done
+    elif tab_orders:
+        body["tab"] = {"action": "unpaid", "count": len(tab_orders),
+                       "total": round(sum(float(o.total) for o in tab_orders), 2)}
+    return jsonify(body)
 
 
 def _send_cancellation_notice_job(cancellation_id):

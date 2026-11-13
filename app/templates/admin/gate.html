@@ -76,6 +76,7 @@ const RESULT_UI = {
   no_waiver: ['bi-file-earmark-x-fill', 'NO WAIVER'],
   void: ['bi-slash-circle-fill', 'VOID'],
   not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
+  unpaid_tab: ['bi-cup-hot-fill', 'PAY CAFÉ TAB'],
 };
 
 renderChoiceButtons($('dirChoice'), [
@@ -122,12 +123,18 @@ function showResult(r) {
     meta = `<div class="gt-result-who">${escapeHtml(t.childName)}</div>
       <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
   }
-  const tab = r.tab && r.tab.amount > 0 ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  // No waiver for this kid: the parent can scan this to sign it, already
+  // filled in with the family and this kid.
+  const waiver = r.result === 'no_waiver' && r.waiverUrl
+    ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
+        <img src="/qr.svg?s=150&path=${encodeURIComponent(r.waiverUrl)}" alt="QR code for the parent to sign the waiver" style="width:120px;height:120px;background:#fff;border-radius:8px;padding:4px">
+        <span style="max-width:220px;text-align:left">Parent scans this to sign the waiver, then scan the ticket again.</span></div>` : '';
   const box = $('resultBox');
   box.className = `gt-result is-${r.result}`;
   box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
     <div class="gt-result-word">${word}</div>${meta}
-    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}`;
+    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}${waiver}`;
   void box.offsetWidth; box.classList.add('is-pulse');
   feedback(r.accepted);
   if (r.insideNow != null) $('insideNow').textContent = r.insideNow;
@@ -198,7 +205,7 @@ $('btnFocusMode').addEventListener('click', () => {
   focusInput();
 });
 
-const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn' };
+const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', unpaid_tab: 'warn' };
 async function loadStats() {
   const s = await apiGet('/api/gate/stats');
   if (!s) return;

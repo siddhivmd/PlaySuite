@@ -69,6 +69,10 @@ def run(now=None):
                 CheckinSession.firm_id == firm.id,
                 CheckinSession.status == "checked_in",
                 CheckinSession.check_in_time <= now - grace - timedelta(minutes=30),
+                # A ticket sold but never scanned in at the gate: the kid never
+                # played, so there is nothing to check out (and no gift to give).
+                # An unused ticket's session is closed when the ticket expires.
+                ~CheckinSession.id.in_(visits.awaiting_gate_ids()),
             )
             .order_by(CheckinSession.check_in_time)
             .all()
@@ -82,7 +86,7 @@ def run(now=None):
                 visits.check_out(
                     checkin, firm,
                     return_gift=bool(gift), return_gift_name=gift, socks_taken=None,
-                    at=deadline,
+                    at=deadline, tab_note="Auto check-out: nobody collected the café tab",
                 )
             except visits.VisitError as exc:
                 # Checked out or cancelled by hand since the read: nothing to do.

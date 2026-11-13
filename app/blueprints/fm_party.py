@@ -26,7 +26,7 @@ from ..models import Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import party_booking as pb
-from ..services import ratelimit
+from ..services import pos, ratelimit
 from ..services.validation import has_markup_chars
 
 party_bp = Blueprint("party", __name__)
@@ -201,6 +201,9 @@ def _detail(booking):
     data["display"] = {"date": pb.fmt_day(booking.party_date),
                        "time": f"{pb.fmt_time(booking.start_time)} – {pb.fmt_time(booking.end_time)}"}
     data["gst"] = fm.gst_breakdown(pb._gst_lines(booking))
+    # Café orders put on the party's bill and not paid yet (collected when
+    # the party is marked completed).
+    data["cafeTab"] = pos.tab_summary(pos.party_tab(booking))
     return data
 
 
@@ -376,6 +379,9 @@ def staff_cancel(booking_id):
         return jsonify({"error": "Refund method must be cash, UPI, card or online"}), 400
     try:
         booking = pb.cancel(_booking(booking_id), data.get("reason"), data.get("refundAmount") or 0, method)
+        # Any café orders already on the party's bill stay owed, with a note.
+        if pos.note_unpaid_tab(pos.party_tab(booking), "Party cancelled with café orders unpaid"):
+            db.session.commit()
         return jsonify(_detail(booking))
     except fm.FmError as exc:
         return _err(exc)
@@ -385,8 +391,26 @@ def staff_cancel(booking_id):
 @role_required(*fm.PARTY_ADMIN)
 @firm_required
 def staff_complete(booking_id):
+    """Marks the party done. Café orders put on the party's bill are settled
+    here, like a kid's tab at check-out: ``tab: {orderIds, action: settle |
+    leave, paymentMethod, reason}``; without an answer it is refused (409,
+    openTab). The tab payment and the completion are one transaction."""
+    data = request.get_json(silent=True) or {}
     try:
-        return jsonify(_detail(pb.complete(_booking(booking_id))))
+        booking = _booking(booking_id)
+        if booking.status not in ("partially_paid", "confirmed"):
+            raise pb.PartyError("Only a confirmed booking can be marked completed", 409)
+        orders = pos.party_tab(booking, lock=True)
+        tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), orders, data.get("tab"), required=True)
+        if tab_done and tab_done["action"] == "left":
+            pos.leave_tab_unpaid(orders, tab_done["reason"], f"{booking.birthday_child}'s party")
+        body = _detail(pb.complete(booking))  # commits
+        if tab_done:
+            body["tabDone"] = tab_done
+        return jsonify(body)
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
     except fm.FmError as exc:
         return _err(exc)
 

@@ -28,7 +28,7 @@ _lock = threading.Lock()
 def run_once():
     """One round of every job. Returns {job: result} for the CLI to print."""
     from ..blueprints.held_entries import purge_expired
-    from . import auto_checkout, birthdays, checkin_requests
+    from . import auto_checkout, birthdays, checkin_requests, gate
     from . import party_booking
 
     results = {}
@@ -38,6 +38,7 @@ def run_once():
         ("tablet requests", checkin_requests.expire_stale),
         ("birthday wishes", birthdays.run),
         ("party holds", party_booking.run_scheduled),
+        ("unused tickets", gate.expire_unused_tickets),
     ):
         try:
             result = job()

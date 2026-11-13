@@ -8,9 +8,11 @@ a ticket and answers one of:
     exit          scanned out — exit time recorded
     already_used  inside already (duplicate scan), or re-entry not allowed
     expired       validity window passed unused, or play time is over
-    no_waiver     waiver required and the family has no valid signature
+    no_waiver     waiver required and no valid signature names this kid
     void          the ticket was cancelled
     not_inside    an exit scan for a kid who is not inside
+    unpaid_tab    exit held: the family owes on a café tab (only when the
+                  branch's "hold exit" setting is on)
     invalid       nothing matches
 
 Every scan, accepted or not, is written to ``gate_scans``.
@@ -50,16 +52,51 @@ def resolve(firm_id, code):
     return None
 
 
+def close_unused_session(ticket, at):
+    """A ticket that never got through the gate: its play session (opened at
+    the sale) is closed as a visit that didn't happen, so the kid stops
+    looking "inside" anywhere and can be sold a new ticket. Same shape as a
+    void. The money stays where it is -- the ticket's payment row -- and a
+    refund, if one is due, is still a manager's void. Does not commit."""
+    if not ticket.checkin_id or ticket.entered_at is not None:
+        return
+    checkin = db.session.get(CheckinSession, ticket.checkin_id)
+    if checkin is None or checkin.status != "checked_in":
+        return
+    checkin.status = "checked_out"
+    checkin.check_out_time = at
+    checkin.actual_duration = 0
+    checkin.total_amount = checkin.base_amount
+    checkin.notes = ((checkin.notes or "") + " · Ticket expired unused")[:500]
+
+
 def refresh(ticket, now=None):
     """Applies time-based expiry. Returns True when the status changed."""
     now = now or datetime.utcnow()
     if ticket.status == "not_entered" and now > ticket.valid_until:
         ticket.status = "expired"
+        close_unused_session(ticket, ticket.valid_until)
         return True
     if ticket.status == "active" and ticket.play_ends_at and now > ticket.play_ends_at:
         ticket.status = "expired"  # still physically inside until scanned out ("overstay")
         return True
     return False
+
+
+def expire_unused_tickets(now=None):
+    """Scheduled job: tickets past their validity that nobody scanned in are
+    expired and their play sessions closed (close_unused_session). Without
+    it a kid sold a ticket but never let in stays "playing" until somebody
+    happens to scan the band again. Returns the tickets it expired."""
+    now = now or datetime.utcnow()
+    done = []
+    for ticket in GateTicket.query.filter(GateTicket.status == "not_entered",
+                                          GateTicket.valid_until < now).all():
+        if refresh(ticket, now):
+            done.append(ticket)
+    if done:
+        db.session.commit()
+    return done
 
 
 def seconds_left(ticket, now=None):
@@ -69,13 +106,26 @@ def seconds_left(ticket, now=None):
     return max(0, int((ticket.play_ends_at - now).total_seconds()))
 
 
-def open_tab(ticket):
-    """Unpaid café/retail orders on this kid's session or family."""
+def exit_tab_orders(ticket):
+    """The unpaid café/retail orders this kid's exit should collect -- the
+    same ones a check-out at reception collects (pos.checkout_tab: this
+    session's, and the family's when it is the last kid playing). Once the
+    session is closed, whatever is still owed on the ticket or family."""
+    from . import pos
+
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    if checkin is not None and checkin.status == "checked_in":
+        return pos.checkout_tab(checkin)
     conditions = [PosOrder.gate_ticket_id == ticket.id, PosOrder.customer_id == ticket.customer_id]
     if ticket.checkin_id:
         conditions.append(PosOrder.checkin_id == ticket.checkin_id)
-    rows = PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
-                                 db.or_(*conditions)).all()
+    return (PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
+                                  db.or_(*conditions)).order_by(PosOrder.created_at).all())
+
+
+def open_tab(ticket):
+    """What the gate screen shows of the tab: count, amount, order numbers."""
+    rows = exit_tab_orders(ticket)
     return {"count": len(rows), "amount": round(sum(fm.money(r.total) for r in rows), 2),
             "orders": [r.order_number for r in rows]}
 
@@ -95,7 +145,8 @@ def _close_session(ticket, now):
         return
     firm = db.session.get(Firm, ticket.firm_id)
     try:
-        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now)
+        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now,
+                         tab_note="Left through the gate without paying the café tab")
     except visits.VisitError:
         db.session.rollback()
 
@@ -146,10 +197,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
                            operator, code, manual, now)
         overstay = int((now - ticket.play_ends_at).total_seconds() // 60) \
             if ticket.play_ends_at and now > ticket.play_ends_at else 0
+        tab = open_tab(ticket)
+        # Branch setting: no exit while the family owes on a café tab. The
+        # kid stays inside until it is settled; a manager's manual exit
+        # (manual=True, with a reason) still lets them out.
+        if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
+            return _result(ticket, "unpaid_tab",
+                           f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
+                           "Send the parent to the café counter, then scan again.",
+                           "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
         ticket.status = "exited"
-        tab = open_tab(ticket)
         message = f"Goodbye {ticket.child_name}!" + (f" Overstayed {overstay} min." if overstay else "")
         if tab["amount"] > 0:
             message += f" Unpaid café tab {fm.rupees(tab['amount'])} — collect before leaving."
@@ -168,11 +227,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         return _result(ticket, "expired", f"Expired — {why}", "in", operator, code, manual, now)
 
     settings = fm.get_settings(firm_id)
-    if settings.waiver_required and waivers.active_version(firm_id) is not None:
-        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now)
+    # The waiver must name *this* kid (waivers.covers). A kid who already went
+    # in on this ticket with a waiver checked isn't turned away on re-entry
+    # because the text was updated or the waiver lapsed since that entry.
+    rechecked = ticket.entered_at is not None and ticket.waiver_signature_id is not None
+    if settings.waiver_required and waivers.active_version(firm_id) is not None and not rechecked:
+        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now,
+                                            child_id=ticket.child_id, child_name=ticket.child_name)
         if signature is None:
-            return _result(ticket, "no_waiver", "No signed waiver — ask the parent to sign before entry",
-                           "in", operator, code, manual, now, {"waiverUrl": f"/waiver?phone={ticket.phone}"})
+            message = waivers.refusal_message(firm_id, ticket.phone, ticket.customer_id, ticket.child_name, now)
+            link = waivers.request_for_ticket(ticket, now)
+            return _result(ticket, "no_waiver", message, "in", operator, code, manual, now,
+                           {"waiverUrl": f"/waiver?r={link.token}"})
         ticket.waiver_signature_id = signature.id
 
     if ticket.entered_at is None:
