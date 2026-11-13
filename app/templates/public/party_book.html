@@ -1,7 +1,7 @@
 {% extends "public/base.html" %}
 {% block title %}Book a Birthday Party | Funkey Monkey{% endblock %}
 {% block description %}Book your child's birthday party at Funkey Monkey online — live availability, packages, themes and add-ons.{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261112a">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261113a">{% endblock %}
 {% block content %}
 <section class="fp-hero">
   <div class="fm-container">
@@ -151,7 +151,9 @@
     $('btnBack').style.visibility = S.step === 0 ? 'hidden' : 'visible';
     const onReview = STEPS[S.step].key === 'review';
     const next = $('btnNext');
-    next.disabled = !stepValid();
+    // On the details step Continue stays pressable: pressing it says what is
+    // missing, where a greyed-out button explained nothing (QA-47).
+    next.disabled = STEPS[S.step].key === 'details' ? S.busy : !stepValid();
     next.innerHTML = S.busy ? '<span class="fm-spinner"></span> Securing your slot…'
       : onReview ? `🔒 Pay ${S.quote ? money(S.paymentOption === 'full' || !S.quote.depositDue ? S.quote.total : S.quote.depositDue) : ''}` : 'Continue';
     next.classList.toggle('fm-btn-banana', onReview);
@@ -164,6 +166,7 @@
     const st = STEPS[S.step];
     let sub = st.sub;
     if (st.key === 'slot' && S.date) sub = `Available times on ${fmtDate(S.date)}.`;
+    if (st.key === 'date' && pkg()) sub = `${sub} You've chosen the ${pkg().name} package — you can change it at step 4.`;
     if (st.key === 'guests' && pkg()) sub = `${pkg().name} includes ${pkg().includedKids} kids; extra kids ${money(pkg().extraKidPrice)} each.`;
     return `<h2 class="fp-step-title">${esc(st.title)}</h2>${sub ? `<p class="fp-step-sub">${esc(sub)}</p>` : ''}`;
   }
@@ -450,12 +453,26 @@
       clampGuests(); refreshQuote(); renderStep();
     }));
     body.querySelectorAll('[data-key]').forEach((input) => {
-      input.addEventListener('input', () => { S.details[input.dataset.key] = input.value; renderNav(); });
+      input.addEventListener('input', () => {
+        S.details[input.dataset.key] = input.value; renderNav();
+        if (!detailsErrors().length) showError('');
+      });
       input.addEventListener('blur', () => showFieldErrors(input.dataset.key));
     });
     body.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => { S.step = Number(b.dataset.goto); onEnter(); }));
     const accept = $('acceptTerms');
     if (accept) accept.addEventListener('change', () => { S.accept = accept.checked; renderNav(); });
+  }
+
+  const FIELD_NAMES = { parentName: 'your name', phone: 'mobile number', email: 'email address', childName: "birthday child's name", childAge: 'age', notes: 'no < or > characters' };
+  function explainDetails() {
+    const errs = detailsErrors();
+    if (!errs.length) return false;
+    showFieldErrors();
+    showError(`Please check: ${[...new Set(errs.map((e) => FIELD_NAMES[e[0]]))].join(', ')}.`);
+    const first = $('d_' + errs[0][0]);
+    if (first) first.focus({ preventScroll: true });
+    return true;
   }
 
   function showFieldErrors(only) {
@@ -496,7 +513,7 @@
   $('btnBack').addEventListener('click', () => go(-1));
   $('btnNext').addEventListener('click', async () => {
     const key = STEPS[S.step].key;
-    if (key === 'details') { showFieldErrors(); if (detailsErrors().length) return; }
+    if (key === 'details' && explainDetails()) return;
     if (key !== 'review') { if (stepValid()) go(1); return; }
     S.busy = true; renderNav();
     try {
@@ -522,6 +539,10 @@
     try {
       S.config = await getJson(`${API}/config`);
       if (!S.config.packages.length || !S.config.rooms.length) throw new Error('Online party booking is not open yet. Please call us to book.');
+      // "Check dates" on a package (/party/book?package=N) arrives with it chosen (QA-34).
+      const wanted = Number(new URLSearchParams(window.location.search).get('package'));
+      const chosen = wanted && S.config.packages.find((p) => p.id === wanted);
+      if (chosen) { S.packageId = chosen.id; S.kids = chosen.includedKids; }
       const today = new Date();
       const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(today).slice(0, 7);
       await loadCalendar(fmt);

@@ -476,6 +476,11 @@ class PartyBooking(db.Model):
     theme_id = db.Column(db.Integer, db.ForeignKey("party_addons.id"), nullable=True)
     theme_name = db.Column(db.String(60), nullable=False, default="")
     addons_json = db.Column(db.Text, nullable=False, default="[]")  # priced snapshot
+    # Every priced line (package, extra kids, theme, extras) with its amount
+    # and GST rate, as booked. The GST-by-rate rows are worked out from these,
+    # not from today's catalogue, so they always add up to the stored tax and
+    # total. NULL on bookings made before it existed (see party_booking.gst_lines).
+    price_lines_json = db.Column(db.Text, nullable=True)
     kids_count = db.Column(db.Integer, nullable=False, default=10)
     adults_count = db.Column(db.Integer, nullable=False, default=0)
 
@@ -504,6 +509,9 @@ class PartyBooking(db.Model):
     # lost meanwhile (a refund is owed). Shown prominently in the admin.
     attention = db.Column(db.String(300), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
+    # Where an online hold came from, so one connection can't hold every slot
+    # (party_booking.hold_limit_problem). NULL for counter bookings.
+    client_ip = db.Column(db.String(45), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -512,7 +520,16 @@ class PartyBooking(db.Model):
         return _loads(self.addons_json, [])
 
     @property
+    def price_lines(self):
+        return _loads(self.price_lines_json, None)
+
+    @property
     def balance_due(self):
+        # A cancelled booking is owed nothing: whatever was kept under the
+        # policy is not a debt. Negative means paid above the total (a refund
+        # is due — party_booking flags it).
+        if self.status in ("cancelled", "refunded"):
+            return 0.0
         return round(_money(self.total) - _money(self.amount_paid) + _money(self.amount_refunded), 2)
 
     def to_dict(self):

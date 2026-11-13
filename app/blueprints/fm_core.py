@@ -1,6 +1,7 @@
 """Funkey Monkey — core: business-rule settings, and (below) the central
 overview, families, ledger, reports, team, messages and audit endpoints."""
 import json
+import math
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -35,6 +36,28 @@ _SETTING_FIELDS = {
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }
+# What each setting is called on screen (Ticketing Setup, Party Setup →
+# Rules), and its unit, for error messages: "Play arena capacity must be
+# between 1 and 5000 kids", not "playCapacity must be between 1 and 5000".
+_SETTING_LABELS = {
+    "waiverRequired": ("Signed waiver required for entry", ""),
+    "waiverValidityDays": ("Waiver validity", " days"),
+    "ticketValidityHours": ("Unused ticket validity", " hours"),
+    "reentryAllowed": ("Allow re-entry", ""),
+    "maxReentries": ("Re-entries per ticket", ""),
+    "playCapacity": ("Play arena capacity", " kids"),
+    "staffDiscountLimitPercent": ("Reception discount limit", "%"),
+    "partyDepositPercent": ("Deposit to confirm", "%"),
+    "partyHoldMinutes": ("Slot hold while paying", " minutes"),
+    "partyMinDaysAhead": ("Minimum notice", " days"),
+    "partyMaxDaysAhead": ("Booking window", " days ahead"),
+    "partyFreeCancelDays": ("Free cancellation", " days before"),
+    "partyOpenTime": ("Party hours open", ""),
+    "partyCloseTime": ("Party hours close", ""),
+    "posAllowTab": ("Allow tabs at the POS", ""),
+    "gstin": ("GSTIN", ""),
+    "invoiceFooter": ("Invoice footer", ""),
+}
 
 
 @core_bp.route("/api/fm/settings", methods=["GET"])
@@ -57,28 +80,49 @@ def update_settings():
         if others:
             return jsonify({"error": "Party managers can only change party booking rules"}), 403
     settings = fm.get_settings(g.firm_id)
-    changed = {}
+    # Everything is checked before anything is saved, so a refused request
+    # changes nothing.
+    clean = {}
     for key, value in data.items():
         if key not in _SETTING_FIELDS:
             continue
         attr, kind, lo, hi = _SETTING_FIELDS[key]
+        label, unit = _SETTING_LABELS.get(key, (key, ""))
         if kind is bool:
-            value = bool(value)
+            # A real true/false only: bool("false") is True.
+            if not isinstance(value, bool):
+                return jsonify({"error": f"{label} must be true or false"}), 400
         elif kind is int:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value:
-                return jsonify({"error": f"{key} must be a whole number"}), 400
+            # NaN / Infinity parse as JSON floats and int() can't take them.
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or (isinstance(value, float) and not (math.isfinite(value) and value.is_integer())):
+                return jsonify({"error": f"{label} must be a whole number"}), 400
             value = int(value)
             if not lo <= value <= hi:
-                return jsonify({"error": f"{key} must be between {lo} and {hi}"}), 400
+                return jsonify({"error": f"{label} must be between {lo} and {hi}{unit}"}), 400
         elif kind == "time":
             value = str(value or "").strip()
             if len(value) != 5 or value[2] != ":" or not (value[:2] + value[3:]).isdigit() \
                     or int(value[:2]) > 23 or int(value[3:]) > 59:
-                return jsonify({"error": f"{key} must be a time like 10:00"}), 400
+                return jsonify({"error": f"{label} must be a time like 10:00"}), 400
         else:
             value = str(value or "").strip()
             if len(value) > hi:
-                return jsonify({"error": f"{key} must be {hi} characters or fewer"}), 400
+                return jsonify({"error": f"{label} must be {hi} characters or fewer"}), 400
+        clean[key] = (attr, value)
+    # Rules that only make sense together: with these the portal would offer
+    # no bookable day (or slot) at all.
+    final = {key: (clean[key][1] if key in clean else getattr(settings, attr))
+             for key, (attr, _kind, _lo, _hi) in _SETTING_FIELDS.items()}
+    sent = set(clean)
+    if sent & {"partyMinDaysAhead", "partyMaxDaysAhead"} and final["partyMinDaysAhead"] > final["partyMaxDaysAhead"]:
+        return jsonify({"error": f"Minimum notice ({final['partyMinDaysAhead']} days) can't be more than the "
+                                 f"booking window ({final['partyMaxDaysAhead']} days ahead)"}), 400
+    if sent & {"partyOpenTime", "partyCloseTime"} and final["partyOpenTime"] >= final["partyCloseTime"]:
+        return jsonify({"error": f"Party hours must close after they open (open {final['partyOpenTime']}, "
+                                 f"close {final['partyCloseTime']})"}), 400
+    changed = {}
+    for key, (attr, value) in clean.items():
         if getattr(settings, attr) != value:
             changed[key] = {"from": getattr(settings, attr), "to": value}
             setattr(settings, attr, value)

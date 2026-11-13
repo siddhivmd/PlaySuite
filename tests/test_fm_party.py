@@ -234,14 +234,22 @@ def test_same_parent_retrying_reuses_their_own_hold(client, setup):
 
 
 def test_payment_after_the_slot_was_lost_is_flagged_not_lost(client, setup):
+    """The bank step now refuses a lapsed hold outright (tests/test_qa_party.py).
+    Money the gateway took while the hold was still good, but reported only
+    after the slot went to someone else (a webhook race), is still recorded
+    and flagged for a refund."""
     day = _day(1)
     data = client.post("/api/public/party/hold", json=_hold_body(setup, day)).get_json()
+    ref = data["checkout"]["orderRef"]
+    sim = client.post(f"/api/payments/simulate/{ref}", json={"outcome": "success", "method": "upi"}).get_json()
     booking = PartyBooking.query.filter_by(public_token=data["token"]).first()
     booking.hold_expires_at = datetime.utcnow() - timedelta(minutes=1)
     db.session.commit()
     pb.release_lapsed_holds()
     client.post("/api/public/party/hold", json=_hold_body(setup, day, phone="9123456780"))
-    _pay(client, data["checkout"])
+    late = client.post("/api/payments/verify", json={"orderRef": ref, "paymentId": sim["paymentId"],
+                                                     "signature": sim["signature"]})
+    assert late.status_code == 200
     db.session.refresh(booking)
     assert booking.attention and "refund" in booking.attention
     assert float(booking.amount_paid) > 0
@@ -308,6 +316,12 @@ def test_complete_and_board(client, setup, manager):
     chip = board["slots"][0]["rooms"][0]["booking"]
     assert chip["bookingNumber"] == booking["bookingNumber"]
     assert board["summary"]["bookings"] == 1
+    # Not before the party's day (QA-39) …
+    assert client.post(f"/api/party/bookings/{booking['id']}/complete", headers=manager).status_code == 409
+    # … but on it.
+    row = db.session.get(PartyBooking, booking["id"])
+    row.party_date = pb.now_ist().date()
+    db.session.commit()
     done = client.post(f"/api/party/bookings/{booking['id']}/complete", headers=manager).get_json()
     assert done["status"] == "completed"
     listed = client.get("/api/party/bookings?q=Rahul", headers=manager).get_json()

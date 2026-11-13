@@ -99,8 +99,11 @@
 .fp-review-grid { display: grid; gap: 16px; }
 @media (min-width: 720px) { .fp-review-grid { grid-template-columns: 1fr 1fr; } }
 .fp-review-block { border: 1.5px solid var(--fm-line); border-radius: var(--fm-radius); padding: 14px 16px; background: #fff; }
-.fp-review-block h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--fm-muted); margin: 0 0 8px; display: flex; justify-content: space-between; }
-.fp-review-block h4 button { border: 0; background: none; color: var(--fm-brand); font-weight: 800; cursor: pointer; font-size: .8rem; text-transform: none; letter-spacing: 0; }
+.fp-review-block h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--fm-muted); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+/* A 44 px tap target (it was 65 × 20 on phones); the negative margins keep
+   the block's layout as it was. */
+.fp-review-block h4 button { border: 0; background: none; color: var(--fm-brand); font-weight: 800; cursor: pointer; font-size: .8rem; text-transform: none; letter-spacing: 0; min-height: 44px; min-width: 64px; padding: 0 12px; margin: -12px -12px -12px 8px; border-radius: 10px; }
+.fp-review-block h4 button:hover, .fp-review-block h4 button:focus-visible { background: var(--fm-brand-soft); }
 .fp-review-block p { margin: 0 0 4px; }
 .fp-gst { font-size: .82rem; color: var(--fm-muted); margin-top: 8px; }
 .fp-pay-options { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 6px 0 14px; }

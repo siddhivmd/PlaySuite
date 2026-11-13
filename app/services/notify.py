@@ -33,12 +33,14 @@ TEMPLATES = {
     ),
     "party_confirmed": (
         "Your Funkey Monkey party is booked!",
+        # {balance_line}: "Paid …, balance … payable at the venue." or, once
+        # nothing is owed, "paid in full" (party_booking._notify_paid).
         "Hi {name}, {child}'s party is booked for {date}, {time} in the {room}. "
-        "Booking {number}. Paid {paid}, balance {balance} payable at the venue.",
+        "Booking {number}. {balance_line}",
     ),
     "party_payment_receipt": (
         "Payment received — Funkey Monkey",
-        "Hi {name}, we received {amount} for booking {number}. Balance due: {balance}.",
+        "Hi {name}, we received {amount} for booking {number}. {balance_line}",
     ),
     "party_reminder": (
         "Party reminder — Funkey Monkey",

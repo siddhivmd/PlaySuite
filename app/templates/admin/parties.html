@@ -184,7 +184,8 @@ async function loadList() {
 $('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 250); });
 $('btnCsv').addEventListener('click', () => downloadCsv('party-bookings.csv',
   ['Booking No.', 'Status', 'Source', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Kids', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
-  listRows.map((b) => [b.bookingNumber, b.status, b.source, b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv ? formatDateCsv(b.createdAt) : b.createdAt])));
+  // Booked On in IST, as on screen — createdAt itself is UTC.
+  listRows.map((b) => [b.bookingNumber, b.status, b.source, b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv(fmDateTime(b.createdAt))])));
 
 async function refreshCounts() {
   try {
@@ -209,7 +210,9 @@ function renderDrawer() {
   const b = current;
   $('dNumber').textContent = `${b.bookingNumber} · ${b.source === 'online' ? 'Booked online by the parent' : 'Booked at counter' + (b.createdByName ? ' by ' + b.createdByName : '')}`;
   $('dTitle').textContent = `${b.birthdayChild}'s party${b.childAge ? ' (turning ' + b.childAge + ')' : ''}`;
-  $('dStatus').innerHTML = fmTag(b.status) + (b.status === 'pending' && b.holdExpiresAt ? ` <span class="fm-page-sub">hold until ${fmTime(b.holdExpiresAt)}</span>` : '');
+  // A counter hold runs 24 hours, so it usually ends tomorrow: give the date unless it is today.
+  const holdEnds = b.holdExpiresAt && (fmDate(b.holdExpiresAt) === fmDate(fmTodayIso()) ? fmTime(b.holdExpiresAt) : fmDateTime(b.holdExpiresAt));
+  $('dStatus').innerHTML = fmTag(b.status) + (b.status === 'pending' && b.holdExpiresAt ? ` <span class="fm-page-sub">hold until ${holdEnds}</span>` : '');
   const pol = b.policy;
   $('dBody').innerHTML = `
     ${b.attention ? `<div class="pa-attention"><span><i class="bi bi-exclamation-triangle-fill"></i> ${escapeHtml(b.attention)}</span>${can(PARTY_ADMIN) ? '<button class="adm-btn adm-btn-secondary adm-btn-sm" data-act="resolve">Mark resolved</button>' : ''}</div>` : ''}
@@ -224,7 +227,7 @@ function renderDrawer() {
       <dt>Parent</dt><dd>${escapeHtml(b.parentName)}${b.customerId ? ` · <a href="/admin/families/${b.customerId}">family profile</a>` : ''}</dd>
       <dt>Mobile</dt><dd><a href="tel:${escapeHtml(b.phone)}">${escapeHtml(b.phone)}</a></dd>${b.email ? `<dt>Email</dt><dd>${escapeHtml(b.email)}</dd>` : ''}</dl></div>
     <div class="pa-section"><h4>Money</h4>
-      <div class="pa-money"><div><small>Total</small><strong>${fmMoney(b.total)}</strong></div><div><small>Paid (net)</small><strong class="fm-pos">${fmMoney(b.netPaid)}</strong></div><div><small>Balance</small><strong>${fmMoney(b.balanceDue)}</strong></div></div>
+      <div class="pa-money"><div><small>Total</small><strong>${fmMoney(b.total)}</strong></div><div><small>Paid (net)</small><strong class="fm-pos">${fmMoney(b.netPaid)}</strong></div>${b.balanceDue < 0 ? `<div><small>Refund due</small><strong class="fm-neg">${fmMoney(-b.balanceDue)}</strong></div>` : `<div><small>Balance</small><strong>${fmMoney(b.balanceDue)}</strong></div>`}</div>
       <div class="fm-page-sub" style="margin-top:6px">Deposit ${fmMoney(b.depositDue)} · GST included ${fmMoney(b.taxAmount)}${b.gst.rows.length ? ' (' + b.gst.rows.map((r) => `${r.rate}%: ${fmMoney(r.tax)}`).join(', ') + ')' : ''}</div></div>
     <div class="pa-section"><h4>Payments</h4>
       ${b.payments.length ? `<table class="adm-table adm-table-simple"><tbody>${b.payments.map((p) => `<tr><td class="adm-nowrap">${fmDateTime(p.createdAt)}</td><td>${p.kind === 'refund' ? '<span class="fm-tag fm-tag-red">Refund</span>' : fmMethod(p.method)}${p.gateway ? ' <span class="fm-sim-badge">' + escapeHtml(p.gateway) + '</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.paymentNumber)}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div></td><td class="fm-num ${p.kind === 'refund' ? 'fm-neg' : ''}">${p.kind === 'refund' ? '−' : ''}${fmMoney(p.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="fm-page-sub">No payments yet.</div>'}</div>
@@ -235,7 +238,8 @@ function renderDrawer() {
   if (can(PARTY_DESK) && b.balanceDue > 0 && !['cancelled', 'refunded', 'expired'].includes(b.status)) actions.push(['pay', 'adm-btn-primary', 'bi-cash-coin', 'Record payment']);
   if (can(PARTY_ADMIN) && live) actions.push(['reschedule', 'adm-btn-secondary', 'bi-calendar2-week', 'Reschedule']);
   if (can(PARTY_ADMIN) && live) actions.push(['modify', 'adm-btn-secondary', 'bi-pencil', 'Modify']);
-  if (can(PARTY_ADMIN) && ['partially_paid', 'confirmed'].includes(b.status)) actions.push(['complete', 'adm-btn-secondary', 'bi-check2-circle', 'Mark completed']);
+  // Only on or after the party's day (the server refuses earlier).
+  if (can(PARTY_ADMIN) && ['partially_paid', 'confirmed'].includes(b.status) && b.partyDate <= fmTodayIso()) actions.push(['complete', 'adm-btn-secondary', 'bi-check2-circle', 'Mark completed']);
   if (can(PARTY_DESK) && ['partially_paid', 'confirmed', 'completed'].includes(b.status)) actions.push(['resend', 'adm-btn-secondary', 'bi-send', 'Resend confirmation']);
   if (live || b.status === 'expired') actions.push(['link', 'adm-btn-secondary', 'bi-link-45deg', 'Customer page']);
   if (can(PARTY_ADMIN) && (live || b.status === 'completed')) actions.push(['cancel', 'adm-btn-danger', 'bi-x-circle', 'Cancel / refund']);
@@ -299,21 +303,39 @@ function paymentModal(b) {
 
 function cancelModal(b) {
   const pol = b.policy;
+  // The refund can be split across methods and starts out going back the way
+  // it was paid — a party paid partly online and partly in cash is no longer
+  // refunded all one way (QA-39). Online refunds only exist for money paid online.
+  const paidBy = pol.paidByMethod || {};
+  const split = Object.fromEntries((pol.suggestedSplit || []).map((r) => [r.method, r.amount]));
+  const methods = ['online', 'upi', 'card', 'cash'].filter((m) => m !== 'online' || paidBy.online > 0);
+  const refundRows = pol.netPaid > 0
+    ? `<div class="fm-grid fm-grid-2" style="gap:10px">${methods.map((m) => `<div><label class="adm-form-label" for="cAmt_${m}">${fmMethod(m)}${paidBy[m] ? ` <span class="fm-page-sub">paid ${fmMoney(paidBy[m])}</span>` : ''}</label>
+        <input type="number" class="adm-form-control" id="cAmt_${m}" min="0" step="0.01" value="${split[m] || 0}"></div>`).join('')}</div>
+      <div class="fm-page-sub" id="cTotal" style="margin-top:6px"></div>`
+    : '<div class="fm-page-sub">Nothing has been paid, so there is nothing to refund.</div>';
   openModal('Cancel booking', `
     <div class="fm-alerts" style="margin-bottom:12px"><li class="${pol.freeCancel ? 'is-ok' : ''}"><i class="bi bi-info-circle"></i><span>${pol.daysUntil} day(s) before the party — ${pol.freeCancel ? 'free cancellation: refund everything paid' : 'deposit is retained under the policy'}. Paid so far ${fmMoney(pol.netPaid)}; suggested refund <strong>${fmMoney(pol.suggestedRefund)}</strong>.</span></li></div>
     <label class="adm-form-label" for="cReason">Reason</label>
     <select class="adm-form-select" id="cReason"><option>Customer request</option><option>Date change not possible</option><option>Illness</option><option>Venue issue</option><option>Duplicate booking</option><option>Other</option></select>
     <label class="adm-form-label" for="cNote" style="margin-top:10px">Note <span class="fm-page-sub">(optional)</span></label>
     <input type="text" class="adm-form-control" id="cNote" maxlength="150">
-    <label class="adm-form-label" for="cAmt" style="margin-top:10px">Refund amount (₹)</label>
-    <input type="number" class="adm-form-control" id="cAmt" min="0" max="${pol.netPaid}" step="1" value="${pol.suggestedRefund}">
-    <label class="adm-form-label" style="margin-top:10px">Refund via</label>${methodPicker('rm', ['online', 'cash', 'upi', 'card'], b.payments.some((p) => p.method === 'online') ? 'online' : 'cash')}
+    <label class="adm-form-label" style="margin-top:10px">Refund (₹) <span class="fm-page-sub">— by default, back the way it was paid</span></label>
+    ${refundRows}
     <div class="fm-page-sub" style="margin-top:8px">The slot is released immediately. The customer is notified.</div>`, 'Cancel booking', async () => {
     const reason = $('cReason').value + ($('cNote').value.trim() ? ' — ' + $('cNote').value.trim() : '');
-    const updated = await fmSend(`/api/party/bookings/${b.id}/cancel`, 'POST', { reason, refundAmount: Number($('cAmt').value || 0), refundMethod: pickedMethod('rm') });
+    const refunds = pol.netPaid > 0 ? methods.map((m) => ({ method: m, amount: Number($('cAmt_' + m).value || 0) })).filter((r) => r.amount > 0) : [];
+    const updated = await fmSend(`/api/party/bookings/${b.id}/cancel`, 'POST', { reason, refunds });
     closeModal(); afterChange(updated, updated.status === 'refunded' ? 'Cancelled and refunded' : 'Booking cancelled');
   }, 'adm-btn-danger');
-  bindMethodPicker('rm');
+  if (pol.netPaid > 0) {
+    const showTotal = () => {
+      const total = methods.reduce((sum, m) => sum + Number($('cAmt_' + m).value || 0), 0);
+      $('cTotal').textContent = `Total refund ${fmMoney(Math.round(total * 100) / 100)} of ${fmMoney(pol.netPaid)} paid`;
+    };
+    methods.forEach((m) => $('cAmt_' + m).addEventListener('input', showTotal));
+    showTotal();
+  }
 }
 
 // Slot picker shared by reschedule and new booking

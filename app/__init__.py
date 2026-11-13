@@ -170,6 +170,11 @@ def _ensure_schema(app):
         ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
         ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("events", "receipt_sent_at", "DATETIME NULL"),
+        # Party bookings: the priced lines as booked (GST rows) and where an
+        # online hold came from (hold limits). NULL is the truth for every
+        # booking on record: the lines were not kept and the address unknown.
+        ("party_bookings", "price_lines_json", "TEXT NULL"),
+        ("party_bookings", "client_ip", "VARCHAR(45) NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
@@ -477,6 +482,11 @@ def _conditional_api_reads(response):
         or response.direct_passthrough
         or g.get("renewed_token")
     ):
+        return response
+    if request.path.startswith("/api/payments/"):
+        # A payment's state must never be replayed from a cache — browser
+        # Back after paying redrew the Pay button from one (QA-32).
+        response.headers["Cache-Control"] = "no-store"
         return response
     response.headers["Cache-Control"] = "private, no-cache"
     response.vary.update(("Authorization", "X-Firm-Id"))
