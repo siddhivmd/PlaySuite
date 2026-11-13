@@ -107,7 +107,7 @@ async function loadDashboard() {
     apiGet('/api/dashboard/super-admin-summary'), apiGet('/api/dashboard/frequent-customers'), apiGet('/api/dashboard/cancellations-today'),
   ]);
   const all = checkins || [];
-  const today = all.filter((c) => isToday(parseUTCDate(c.checkInTime)));
+  const today = all.filter((c) => isToday(parseUTCDate(c.enteredAt || c.checkInTime)));
   const playing = all.filter((c) => c.status === 'checked_in');
   const checkedOutToday = all.filter((c) => c.checkOutTime && isToday(parseUTCDate(c.checkOutTime)));
   const staff = (users || []).filter((u) => u.role === 'staff');
@@ -250,7 +250,7 @@ function renderCheckinsTrend(checkins) {
   const buckets = buildLastDaysBuckets(14);
   const byKey = new Map(buckets.map((b) => [b.key, b]));
   checkins.forEach((c) => {
-    const bucket = byKey.get(localDateKey(parseUTCDate(c.checkInTime)));
+    const bucket = byKey.get(localDateKey(parseUTCDate(c.enteredAt || c.checkInTime)));
     if (bucket) bucket.value += 1;
   });
 
@@ -338,7 +338,7 @@ function renderPaymentMix(invoices) {
 function renderPeakHours(checkins) {
   const buckets = Array.from({ length: 24 }, (_, hour) => ({ hour, value: 0 }));
   checkins.forEach((c) => {
-    buckets[parseUTCDate(c.checkInTime).getHours()].value += 1;
+    buckets[parseUTCDate(c.enteredAt || c.checkInTime).getHours()].value += 1;
   });
 
   new Chart(document.getElementById('chartPeakHours'), {

@@ -1069,6 +1069,17 @@ document.getElementById('btnCheckIn').addEventListener('click', async () => {
   let result;
   try {
     result = await apiSend('/api/checkins', 'POST', payload);
+    // A kid checked out earlier today whose gate ticket still has time: staff
+    // are told to scan it at the gate; a manager may check in anyway, which
+    // closes the old ticket (one visit, one bill).
+    if (!result.ok && result.status === 409 && result.data && result.data.ticketTimeLeft) {
+      if (!result.data.canOverride) {
+        alert(`${result.data.error}\n\nOnly a manager can check this kid in again.`);
+        return;
+      }
+      if (!confirm(`${result.data.error}\n\nCheck in anyway? The old ticket will be closed so it can't also be used (manager override).`)) return;
+      result = await apiSend('/api/checkins', 'POST', { ...payload, overrideTicket: true });
+    }
   } finally {
     btn.disabled = false;
   }
@@ -1103,7 +1114,7 @@ function showCheckinConfirmation(checkins) {
   const socksQty = checkins.reduce((sum, c) => sum + (c.socksQuantity || 0), 0);
   const socksTotal = checkins.reduce((sum, c) => sum + (c.socksAmount || 0), 0);
   document.getElementById('rcParent').textContent = first.parentName;
-  document.getElementById('rcTime').textContent = parseUTCDate(first.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('rcTime').textContent = parseUTCDate(first.enteredAt || first.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   // One plan for everyone, or each kid's own when they differ.
   const plans = Array.from(new Set(checkins.map((c) => c.plannedDuration)));
   document.getElementById('rcDuration').textContent = plans.length === 1

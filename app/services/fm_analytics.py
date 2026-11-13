@@ -351,7 +351,7 @@ def family_profile(firm_id, customer_id):
         "waiverSignedOlderVersion": signed_older,
         "tickets": [t_.to_dict() for t_ in tickets],
         "visits": [{"id": v.id, "billNumber": v.bill_number, "childName": v.child_name, "status": v.status,
-                    "checkInTime": to_iso_utc(v.check_in_time), "checkOutTime": to_iso_utc(v.check_out_time),
+                    "checkInTime": to_iso_utc(v.entered_at), "checkOutTime": to_iso_utc(v.check_out_time),
                     "minutes": v.planned_duration, "amount": _f(v.paid_amount), "ticketed": v.id in ticketed}
                    for v in visits],
         "parties": [b.to_dict() for b in parties],

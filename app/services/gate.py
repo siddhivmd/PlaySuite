@@ -11,6 +11,8 @@ a ticket and answers one of:
     expired       validity window passed unused, or play time is over
     no_waiver     waiver required and no valid signature names this kid
     void          the ticket was cancelled, or the band scanned was replaced
+    already_used  also: checked out for good on the Live Floor (status
+                  "closed"), or the kid is checked in on another visit
     not_inside    an exit scan for a kid who is not inside
     unpaid_tab    exit held: the family owes on a café tab (only when the
                   branch's "hold exit" setting is on)
@@ -207,26 +209,31 @@ def _close_session(ticket, now):
         checkin.check_in_time = ticket.entered_at
 
 
-def exit_ticket_for_checkout(checkin_id, at):
+def exit_ticket_for_checkout(checkin_id, at, final=False):
     """The visit was checked out away from the gate -- the Live Floor's Check
     Out, the automatic check-out, or the phone app. The kid's gate ticket is
     scanned out as well, so Play Sessions and the Gate show the kid as gone
     too, and the play clock pauses at that moment (seconds_left): a re-entry
-    at the gate later carries on with the time that was left. Written to the
-    gate log as a manual exit. Called from services.visits.check_out; after a
-    gate exit the ticket is no longer inside and nothing happens. Does not
-    commit."""
+    at the gate later carries on with the time that was left.
+
+    ``final`` (the Live Floor's "Leaving for good") closes the ticket instead:
+    status "closed", and the gate refuses any re-entry on it.
+
+    Written to the gate log as a manual exit. Called from
+    services.visits.check_out; after a gate exit the ticket is no longer
+    inside and nothing happens. Does not commit."""
     ticket = GateTicket.query.filter_by(checkin_id=checkin_id, inside=True).first()
     if ticket is None:
         return None
     ticket.inside = False
     ticket.exited_at = at
-    ticket.status = "exited"
+    ticket.status = "closed" if final else "exited"
     # A staff member when this comes from a request; the scheduler has none.
     staff = getattr(g, "current_admin", None) if has_request_context() else None
+    where = "Checked out on the Live Floor" if staff else "Checked out automatically"
     db.session.add(GateScan(
         firm_id=ticket.firm_id, ticket_id=ticket.id, raw_code=ticket.ticket_number, direction="out",
-        result="exit", message="Checked out on the Live Floor" if staff else "Checked out automatically",
+        result="exit", message=where + (" — leaving for good, re-entry closed" if final else ""),
         manual=True, operator_name=(staff.name or staff.email) if staff else "Automatic check-out",
         scanned_at=at,
     ))
@@ -256,16 +263,88 @@ def _reopen_session(ticket):
     checkin = db.session.get(CheckinSession, ticket.checkin_id)
     if checkin is None or checkin.status != "checked_out":
         return
-    other = CheckinSession.query.filter(CheckinSession.child_id == checkin.child_id,
-                                        CheckinSession.status == "checked_in",
-                                        CheckinSession.id != checkin.id).first()
-    if other is not None:
+    if other_open_visit(ticket) is not None:
         return
     checkin.status = "checked_in"
+    # check_in_time is the countdown base (the Android app counts down from
+    # it too); first_entry_at keeps the real first entry for every list,
+    # export and report (CheckinSession.entered_at).
+    checkin.first_entry_at = ticket.entered_at
     checkin.check_in_time = ticket.play_ends_at - timedelta(minutes=checkin.planned_duration)
     checkin.check_out_time = None
     checkin.actual_duration = None
     checkin.auto_checked_out = False
+
+
+def other_open_visit(ticket):
+    """Another visit of this kid that is open right now (checked in at
+    reception, say), or None: the kid is already inside on that one."""
+    if not ticket.child_id:
+        return None
+    return CheckinSession.query.filter(CheckinSession.child_id == ticket.child_id,
+                                       CheckinSession.status == "checked_in",
+                                       CheckinSession.id != ticket.checkin_id).first()
+
+
+def _reopen_unentered_session(ticket, now):
+    """First entry for a ticket whose visit was closed before the kid ever
+    came in (a check-out from an older client, or a void undone): the visit
+    is opened again from now, so the kid is on the Live Floor like any other.
+    A cancelled visit stays cancelled. Does not commit."""
+    if not ticket.checkin_id:
+        return
+    checkin = db.session.get(CheckinSession, ticket.checkin_id)
+    if checkin is None or checkin.status != "checked_out" or other_open_visit(ticket) is not None:
+        return
+    checkin.status = "checked_in"
+    checkin.check_in_time = now
+    checkin.first_entry_at = now
+    checkin.check_out_time = None
+    checkin.actual_duration = None
+    checkin.auto_checked_out = False
+
+
+def reentry_ticket(child_id, now=None):
+    """A gate ticket this kid can still walk back in on today -- scanned in
+    before, out now (not closed for good), a re-entry allowed and left, and
+    play time left -- as ``(ticket, seconds_left)``, or None."""
+    now = now or datetime.utcnow()
+    today = (now + fm.IST_OFFSET).date()
+    rows = (GateTicket.query
+            .filter(GateTicket.child_id == child_id, GateTicket.status == "exited",
+                    GateTicket.inside.is_(False), GateTicket.entered_at.isnot(None),
+                    GateTicket.exited_at.isnot(None))
+            .order_by(GateTicket.id.desc()).all())
+    for ticket in rows:
+        if (ticket.entered_at + fm.IST_OFFSET).date() != today:
+            continue
+        settings = fm.get_settings(ticket.firm_id)
+        if not settings.reentry_allowed or ticket.reentry_count >= settings.max_reentries:
+            continue
+        left = _seconds_left_at_exit(ticket)
+        if left > 0:
+            return ticket, left
+    return None
+
+
+def close_for_reception_checkin(ticket, by_name=None):
+    """A manager checked the kid in again at reception although this ticket
+    still had time: the ticket is closed (void, no refund) so the kid can't
+    also walk back in on it -- one visit, one bill. Logged at the gate and in
+    the audit log. Does not commit."""
+    reason = "Checked in again at reception (manager override)"
+    ticket.status = "void"
+    ticket.void_reason = reason
+    ticket.inside = False
+    for band in Wristband.query.filter_by(ticket_id=ticket.id, status="active"):
+        band.status = "void"
+    db.session.add(GateScan(
+        firm_id=ticket.firm_id, ticket_id=ticket.id, raw_code=ticket.ticket_number, direction="out",
+        result="cancelled", message=f"Ticket closed: {reason}", manual=True,
+        operator_name=by_name or _staff_name() or "Reception", scanned_at=datetime.utcnow(),
+    ))
+    fm.audit("ticket.void", "gate_ticket", ticket.id, firm_id=ticket.firm_id, reason=reason, refund=0,
+             source="reception check-in")
 
 
 def _result(ticket, result, message, direction, operator, raw, manual=False, now=None, extra=None):
@@ -347,6 +426,16 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     if ticket.status == "expired":
         why = "play time is over" if ticket.entered_at else "the ticket was not used in time"
         return _result(ticket, "expired", f"Expired — {why}", "in", operator, code, manual, now)
+    if ticket.status == "closed":
+        return _result(ticket, "already_used",
+                       f"{ticket.child_name} was checked out for the day on the Live Floor — re-entry is closed",
+                       "in", operator, code, manual, now)
+    other = other_open_visit(ticket)
+    if other is not None:
+        # One visit per kid: already checked in some other way (reception).
+        return _result(ticket, "already_used",
+                       f"{ticket.child_name} is already checked in on another visit ({other.bill_number}). "
+                       "Check that visit out first.", "in", operator, code, manual, now)
 
     settings = fm.get_settings(firm_id)
     # The waiver must name *this* kid (waivers.covers). A kid who already went
@@ -373,6 +462,11 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
             checkin = db.session.get(CheckinSession, ticket.checkin_id)
             if checkin is not None and checkin.status == "checked_in":
                 checkin.check_in_time = now  # the play clock starts at the gate
+            else:
+                # Closed before the kid ever came in: open it again so the kid
+                # is on the Live Floor (check-out now refuses this, but an
+                # older phone app may still have done it).
+                _reopen_unentered_session(ticket, now)
         return _result(ticket, "valid", f"Welcome {ticket.child_name}! Enjoy {fm_minutes(ticket.minutes)}." + note,
                        "in", operator, code, manual, now)
 
