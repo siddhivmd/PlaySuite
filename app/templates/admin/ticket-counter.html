@@ -74,7 +74,7 @@
         <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnSell" style="width:100%;margin-top:12px" disabled>
           <i class="bi bi-ticket-perforated"></i> <span id="sellLabel">Take payment &amp; issue tickets</span>
         </button>
-        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The QR ticket is valid for entry today; play time starts at the gate.</p>
+        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The QR ticket is valid for entry until the time printed on it; play time starts at the gate.</p>
       </aside>
     </section>
 
@@ -122,14 +122,31 @@ function isManager() { return ['super_admin', 'manager'].includes(getAdminRole()
 function currentPass() { return passes.find((p) => p.id === passId) || null; }
 function selectedKids() { return kids.filter((k) => k.on && !k.blocked); }
 
-// ── Load ────────────────────────────────────────────────────────────────
-async function init() {
+const SELL_LABEL = 'Take payment & issue tickets';
+
+// A time, with the date when it isn't today ("02:34 am, 14 Nov") — a ticket
+// sold late in the evening is valid into the next day.
+function fmTimeDay(iso) {
+  if (!iso) return '—';
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: FM_IST }).format(parseUTCDate(iso));
+  return day === fmTodayIso() ? fmTime(iso) : `${fmTime(iso)}, ${fmDate(iso, { year: undefined })}`;
+}
+
+// Payment method and discount type start every sale at Cash / %: the method
+// is chosen on purpose for each sale, so a card sale is never followed by a
+// cash sale booked as card (and a drawer that won't reconcile).
+function renderSaleChoices() {
   renderChoiceButtons($('discountType'), [{ value: 'percent', label: '%' }, { value: 'amount', label: '₹' }], discountType, (v) => { discountType = v; renderSummary(); });
   renderChoiceButtons($('payMethod'), [
     { value: 'cash', label: '<i class="bi bi-cash"></i> Cash' },
     { value: 'upi', label: '<i class="bi bi-phone"></i> UPI' },
     { value: 'card', label: '<i class="bi bi-credit-card"></i> Card' },
   ], payMethod, (v) => { payMethod = v; renderSummary(); });
+}
+
+// ── Load ────────────────────────────────────────────────────────────────
+async function init() {
+  renderSaleChoices();
   const [types, cfg] = await Promise.all([apiGet('/api/ticket-types'), apiGet('/api/fm/settings')]);
   passes = types || [];
   settings = cfg || {};
@@ -226,7 +243,10 @@ $('addKidForm').addEventListener('submit', (e) => {
 function renderWaiver() {
   const w = family.waiver || {};
   const box = $('waiverBox');
-  const path = `/waiver?phone=${encodeURIComponent(family.phone)}`;
+  // Signed links made by the server for this family (a family already on
+  // file can only be signed for through one).
+  const links = family.waiverLinks || {};
+  const path = links.qr || `/waiver?phone=${encodeURIComponent(family.phone)}`;
   if (!w.required) {
     box.className = 'tc-waiver';
     box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Waivers are not required for entry at this branch.</div>';
@@ -248,13 +268,36 @@ function renderWaiver() {
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter"><i class="bi bi-pen"></i> Sign at counter</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRecheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
       </div></div>`;
-  $('btnSignCounter').onclick = () => window.open(path + '&channel=counter', '_blank', 'noopener');
+  $('btnSignCounter').onclick = () => window.open(links.counter || (path + '&channel=counter'), '_blank', 'noopener');
   $('btnRecheck').onclick = recheckWaiver;
 }
 async function recheckWaiver() {
   if (!family) return;
+  const wasValid = !!(family.waiver && family.waiver.valid);
   const w = await apiGet(`/api/waivers/status?phone=${family.phone}`);
-  if (w) { family.waiver = w; renderWaiver(); if (w.valid) showToast('Waiver received ✓'); }
+  if (!w) return;
+  family.waiver = w; renderWaiver();
+  if (!w.valid) return;
+  // The waiver just arrived: it may have added the family and its kids, so
+  // load them, as pressing Find again would.
+  if (!wasValid) await refreshFamily();
+  showToast('Waiver received ✓');
+}
+async function refreshFamily() {
+  let fresh;
+  try { fresh = await fmGet(`/api/tickets/family?phone=${family.phone}`); } catch (err) { return; }
+  const prior = new Map(kids.filter((k) => k.childId).map((k) => [k.childId, k.on]));
+  const blocked = new Set((fresh.activeTickets || []).map((t) => t.childId));
+  const onFile = (fresh.kids || []).map((k) => ({
+    childId: k.id, name: k.name, blocked: blocked.has(k.id),
+    on: !blocked.has(k.id) && (prior.has(k.id) ? prior.get(k.id) : true),
+  }));
+  const names = new Set(onFile.map((k) => k.name.toLowerCase()));
+  // Keep kids reception typed that the waiver did not add.
+  kids = onFile.concat(kids.filter((k) => !k.childId && !names.has(k.name.toLowerCase())));
+  family = fresh;
+  if (!$('tcParent').value.trim() && fresh.customer && fresh.customer.name && fresh.customer.name !== '—') $('tcParent').value = fresh.customer.name;
+  renderKids(); renderWaiver(); renderPasses(); renderSummary();
 }
 // While a waiver is outstanding, keep an eye out for the parent's signature.
 startPolling(() => { if (family && family.waiver && family.waiver.required && !family.waiver.valid && !$('saleView').hidden) recheckWaiver(); }, 8000);
@@ -279,6 +322,7 @@ function renderSummary() {
   if (!q) {
     $('sumLines').innerHTML = `<li class="tc-sub"><span>${!family ? 'Find a family first' : !selectedKids().length ? 'Select at least one kid' : 'Choose a pass'}</span></li>`;
     $('btnSell').disabled = true;
+    $('sellLabel').textContent = SELL_LABEL;  // never the last sale's amount and method
     return;
   }
   const cgst = Math.round(q.tax / 2 * 100) / 100;
@@ -335,7 +379,7 @@ function showIssued(order) {
         <img src="${t.qrUrl}" alt="QR code for ${escapeHtml(t.childName)}">
         <div class="tc-ticket-name">${escapeHtml(t.childName)}</div>
         <div class="tc-ticket-no">${escapeHtml(t.ticketNumber)}</div>
-        <div class="tc-ticket-no">Band ${escapeHtml(t.wristband ? t.wristband.bandCode : '—')} · valid till ${fmTime(t.validUntil)}</div>
+        <div class="tc-ticket-no">Band ${escapeHtml(t.wristband ? t.wristband.bandCode : '—')} · valid till ${fmTimeDay(t.validUntil)}</div>
       </div>
     </div>`).join('');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -343,6 +387,8 @@ function showIssued(order) {
 
 function resetSale() {
   family = null; kids = []; passId = null;
+  payMethod = 'cash'; discountType = 'percent';
+  renderSaleChoices();
   $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
   $('discountValue').value = ''; $('discountReason').value = '';
   $('familyBox').hidden = true; $('phoneError').textContent = '';

@@ -266,6 +266,8 @@ def _ticket_by_code(firm_id, code):
     band = Wristband.query.filter(Wristband.firm_id == firm_id,
                                   db.func.upper(Wristband.band_code) == raw.upper()).first()
     if band:
+        if band.status != "active":  # replaced (lost/torn), or its ticket cancelled -- as at the gate
+            raise FmError("Old wristband — it was replaced or its ticket cancelled. Scan the kid's current band.", 409)
         return GateTicket.query.filter_by(firm_id=firm_id, id=band.ticket_id).first()
     return None
 

@@ -7,14 +7,14 @@ without touching the check-in/billing code the existing screens rely on.
 import json
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from flask import g, has_request_context, request
 
 from ..extensions import db
 from ..fm_models import AuditLog, FmSettings, Payment
 from ..models import Child, Customer, Firm
-from .validation import is_full_name, is_valid_email, is_valid_phone
+from .validation import NAME_MAX_LENGTH, is_full_name, is_valid_email, is_valid_phone, normalize_name, tidy_name
 
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
@@ -52,12 +52,15 @@ ROLE_LABELS = {
 
 
 class FmError(Exception):
-    """A refusal worded for the person at the screen."""
+    """A refusal worded for the person at the screen. ``field`` optionally
+    names the form field it is about (the API key, e.g. "parentName"), so a
+    long form can show the message beside that field."""
 
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, field=None):
         super().__init__(message)
         self.message = message
         self.status = status
+        self.field = field
 
 
 # ── Money ──────────────────────────────────────────────────────────────────
@@ -99,6 +102,15 @@ def gst_breakdown(lines):
 def rupees(amount):
     amount = money(amount)
     return f"Rs. {amount:,.0f}" if amount == int(amount) else f"Rs. {amount:,.2f}"
+
+
+def inr(amount):
+    """Money for the console's own screens, written the way they show it
+    (fmMoney): "₹1,047", "₹449.10", "−₹499". ``rupees`` stays "Rs." for the
+    WhatsApp/email texts."""
+    amount = money(amount)
+    sign, amount = ("−", -amount) if amount < 0 else ("", amount)
+    return f"{sign}₹{amount:,.0f}" if amount == int(amount) else f"{sign}₹{amount:,.2f}"
 
 
 # ── Numbers and tokens ─────────────────────────────────────────────────────
@@ -223,13 +235,15 @@ def find_or_create_customer(phone, name="", email=""):
     treats them. Does not commit."""
     phone = (phone or "").strip()
     if not is_valid_phone(phone):
-        raise FmError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9")
-    name = (name or "").strip()
+        raise FmError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9", field="phone")
+    name = tidy_name(name)
     if name and not is_full_name(name):
-        raise FmError("Please enter a valid parent's name")
+        raise FmError("Please enter a valid parent's name", field="parentName")
+    if len(name) > NAME_MAX_LENGTH:
+        raise FmError(f"The parent's name is too long (up to {NAME_MAX_LENGTH} characters)", field="parentName")
     email = (email or "").strip()
     if email and not is_valid_email(email):
-        raise FmError("Please enter a valid email address")
+        raise FmError("Please enter a valid email address", field="email")
     customer = Customer.query.filter_by(phone=phone).first()
     if customer is None:
         customer = Customer(name=name, phone=phone, email=email, address="")
@@ -243,26 +257,78 @@ def find_or_create_customer(phone, name="", email=""):
     return customer
 
 
+KID_MAX_AGE = 17
+
+
+def kid_age(age):
+    """A typed kid's age as a whole number of years, None when left blank.
+    It used to be stored as given -- -5 and 250 went in, and "abc" crashed
+    the sale."""
+    if age is None or (isinstance(age, str) and not age.strip()):
+        return None
+    if isinstance(age, str):
+        age = int(age.strip()) if age.strip().isdigit() else None
+    elif isinstance(age, float) and age.is_integer():
+        age = int(age)
+    if isinstance(age, bool) or not isinstance(age, int) or not 0 <= age <= KID_MAX_AGE:
+        raise FmError(f"A kid's age must be a whole number from 0 to {KID_MAX_AGE}")
+    return age
+
+
 def find_or_create_child(customer, name, age=None):
-    """A kid on this family's record, matched case-insensitively by name."""
-    name = (name or "").strip()
+    """A kid on this family's record, matched by name ignoring case and extra
+    spaces ("Aarav  Kumar" is the Aarav Kumar already on file, not a second
+    kid). Compared in Python, not SQL: SQLite's lower() only folds A-Z, so
+    "ZOË" would not have matched "Zoë"."""
+    name = tidy_name(name if isinstance(name, str) else "")
     if not is_full_name(name):
-        raise FmError("Please enter each kid's name")
-    child = Child.query.filter(
-        Child.parent_id == customer.id, db.func.lower(Child.name) == name.lower()
-    ).first()
+        raise FmError("Please enter each kid's name", field="children")
+    if len(name) > NAME_MAX_LENGTH:
+        raise FmError(f"A kid's name is too long (up to {NAME_MAX_LENGTH} characters)", field="children")
+    age = kid_age(age)
+    key = normalize_name(name)
+    child = next((c for c in Child.query.filter_by(parent_id=customer.id).order_by(Child.id)
+                  if normalize_name(c.name) == key), None)
     if child is None:
-        child = Child(parent_id=customer.id, name=name, gender="",
-                      age=int(age) if age not in (None, "") else None)
+        child = Child(parent_id=customer.id, name=name, gender="", age=age)
         db.session.add(child)
         db.session.flush()
     return child
 
 
+# The days a date typed into a report or list may be. Anything outside is a
+# typo (0001-01-01, 9999-12-31): datetime arithmetic overflows at the edges of
+# the calendar, and MySQL refuses dates before the year 1000.
+FIRST_DAY = date(2000, 1, 1)
+LAST_DAY = date(2100, 12, 31)
+
+
+def parse_ist_day(value, default=None):
+    """A YYYY-MM-DD date from a query string or body, or ``default`` when it
+    is blank. Raises FmError (400) for anything else, or for a day outside
+    FIRST_DAY..LAST_DAY."""
+    if value in (None, ""):
+        return default
+    try:
+        day = datetime.strptime(value, "%Y-%m-%d").date() if isinstance(value, str) else None
+    except ValueError:
+        day = None
+    if day is None:
+        raise FmError("date must be YYYY-MM-DD")
+    if not FIRST_DAY <= day <= LAST_DAY:
+        raise FmError(f"Choose a date between {FIRST_DAY.year} and {LAST_DAY.year}")
+    return day
+
+
 def ist_day_bounds(day=None):
-    """UTC [start, end) of an IST calendar day (today by default)."""
+    """UTC [start, end) of an IST calendar day (today by default). A day
+    outside FIRST_DAY..LAST_DAY has nothing in it: an empty window, rather
+    than an overflow (a 500) in whichever list asked."""
     if day is None:
         day = (datetime.utcnow() + IST_OFFSET).date()
+    if not FIRST_DAY <= day <= LAST_DAY:
+        edge = datetime(FIRST_DAY.year, 1, 1)
+        return edge, edge
     start = datetime(day.year, day.month, day.day) - IST_OFFSET
     return start, start + timedelta(days=1)
 

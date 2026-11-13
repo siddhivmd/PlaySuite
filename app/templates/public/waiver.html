@@ -16,7 +16,12 @@
   .wv-section { margin-top: 22px; }
   .wv-section h2 { font-size: 1.1rem; margin-bottom: 10px; }
   .wv-done { text-align: center; padding: 12px 0; }
+  /* A long name (or a list of kids) wraps instead of pushing the page sideways. */
+  .wv-done h2, .wv-done p { overflow-wrap: anywhere; }
   .wv-done-icon { width: 76px; height: 76px; border-radius: 50%; background: var(--fm-brand-soft); color: var(--fm-brand); display: grid; place-items: center; font-size: 2.4rem; margin: 0 auto 14px; font-weight: 900; }
+  /* Comfortable finger targets (44 px) on a phone. */
+  #addKid, #clearPad { min-height: 44px; padding-inline: 16px; }
+  .wv-field-error { margin-top: 6px; }
 </style>
 {% endblock %}
 {% block content %}
@@ -102,10 +107,19 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const channel = params.get('channel') === 'counter' ? 'counter' : 'self';
+  // The signing link reception made for this family (the counter QR, "Sign
+  // at counter"). The server needs it to sign for a family already on file,
+  // and it is for one mobile number, so that number can't be changed here.
+  // Whether this is the counter's own screen is also decided by the server,
+  // from the link; ?channel=counter only shows the note below.
+  const linkToken = params.get('k') || '';
+  const atCounter = params.get('channel') === 'counter';
   let version = null;
-  if (/^\d{10}$/.test(params.get('phone') || '')) $('wPhone').value = params.get('phone');
-  if (channel === 'counter') $('counterNote').classList.remove('fm-hidden');
+  if (/^\d{10}$/.test(params.get('phone') || '')) {
+    $('wPhone').value = params.get('phone');
+    if (linkToken) $('wPhone').readOnly = true;
+  }
+  if (atCounter) $('counterNote').classList.remove('fm-hidden');
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -157,20 +171,47 @@
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => canvas.addEventListener(t, () => { drawing = false; }));
   $('clearPad').onclick = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); signed = false; $('padHint').style.display = ''; $('padWrap').classList.remove('is-signed'); };
 
-  function fail(msg, el) { $('wError').textContent = msg; if (el) { el.focus(); el.setAttribute('aria-invalid', 'true'); } }
-  document.querySelectorAll('.fm-input').forEach((el) => el.addEventListener('input', () => el.removeAttribute('aria-invalid')));
+  // An error is shown right under the field it is about, which is scrolled
+  // into view and focused -- not only at the foot of a long form, a phone's
+  // screen or two below the field.
+  function clearFieldError() {
+    const old = $('wFieldError');
+    if (old) old.remove();
+    document.querySelectorAll('[aria-invalid]').forEach((el) => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
+  }
+  function fail(msg, el) {
+    clearFieldError();
+    $('wError').textContent = msg;
+    if (!el) return;
+    const holder = el.closest('.fm-field, .wv-kid-row, .fm-checkline') || el;
+    const note = document.createElement('div');
+    note.className = 'fm-error wv-field-error'; note.id = 'wFieldError'; note.textContent = msg;
+    holder.insertAdjacentElement('afterend', note);
+    if (el.matches('input, textarea')) { el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', 'wFieldError'); }
+    if (el.focus) el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  // The field a server refusal names (FmError.field) → what to point at.
+  function fieldFor(name) {
+    const map = { parentName: 'wName', phone: 'wPhone', email: 'wEmail', emergencyName: 'wEName',
+      emergencyPhone: 'wEPhone', medicalNotes: 'wMedical', acceptedTerms: 'wSafety', acceptedSafety: 'wSafety', signature: 'padWrap' };
+    if (name === 'children') return $('kids').querySelector('input');
+    return map[name] ? $(map[name]) : null;
+  }
+  document.querySelectorAll('.fm-input').forEach((el) => el.addEventListener('input', () => { if (el.hasAttribute('aria-invalid')) clearFieldError(); }));
 
   $('waiverForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('wError').textContent = '';
+    clearFieldError();
     const children = [...$('kids').querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean);
     if ($('wName').value.trim().length < 2) return fail("Please enter your full name.", $('wName'));
     if (!/^[6-9]\d{9}$/.test($('wPhone').value.trim())) return fail('Enter a valid 10-digit mobile number.', $('wPhone'));
     if (!children.length) return fail('Add at least one child.', $('kids').querySelector('input'));
     if (!$('wEName').value.trim()) return fail('Add an emergency contact name.', $('wEName'));
     if (!/^[6-9]\d{9}$/.test($('wEPhone').value.trim())) return fail("Enter the emergency contact's 10-digit mobile number.", $('wEPhone'));
-    if (!$('wSafety').checked || !$('wTerms').checked) return fail('Please tick both boxes to accept the waiver.');
-    if (!signed) return fail('Please sign in the signature box.');
+    if (!$('wSafety').checked || !$('wTerms').checked) return fail('Please tick both boxes to accept the waiver.', $('wSafety').checked ? $('wTerms') : $('wSafety'));
+    if (!signed) return fail('Please sign in the signature box.', $('padWrap'));
     $('wSubmit').disabled = true;
     $('wSubmit').innerHTML = '<span class="fm-spinner"></span> Signing…';
     try {
@@ -181,11 +222,15 @@
           email: $('wEmail').value.trim(), children, emergencyName: $('wEName').value.trim(),
           emergencyPhone: $('wEPhone').value.trim(), medicalNotes: $('wMedical').value.trim(),
           acceptedSafety: $('wSafety').checked, acceptedTerms: $('wTerms').checked,
-          signature: canvas.toDataURL('image/png'), channel,
+          signature: canvas.toDataURL('image/png'), k: linkToken || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Could not save the waiver. Please try again.');
+      if (!res.ok) {
+        const err = new Error(data.error || 'Could not save the waiver. Please try again.');
+        err.field = data.field;
+        throw err;
+      }
       $('waiverForm').classList.add('fm-hidden');
       $('done').classList.remove('fm-hidden');
       $('dName').textContent = data.parentName.split(' ')[0];
@@ -193,13 +238,16 @@
       $('dMeta').textContent = `Version ${data.versionNumber} · valid until ${new Date(data.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      fail(err.message);
+      fail(err.message, fieldFor(err.field));
     } finally {
       $('wSubmit').disabled = false;
       $('wSubmit').textContent = 'Sign waiver';
     }
   });
-  $('signAnother').onclick = () => { window.location.href = '/waiver' + (channel === 'counter' ? '?channel=counter' : ''); };
+  // A link from reception is for one family: the next family gets its own
+  // from reception, so only the plain page offers "another family".
+  if (linkToken) $('signAnother').classList.add('fm-hidden');
+  $('signAnother').onclick = () => { window.location.href = '/waiver'; };
 })();
 </script>
 {% endblock %}

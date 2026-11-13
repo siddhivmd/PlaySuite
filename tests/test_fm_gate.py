@@ -1,5 +1,9 @@
 """Funkey Monkey gate ticketing: sales, QR scans, waivers, wristbands, roles."""
+import base64
+import struct
+import zlib
 from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -12,7 +16,24 @@ from app.models import CheckinSession
 from app.services.payments import cash_upi
 from tests.conftest import headers, login, make_user
 
-SIG = "data:image/png;base64," + "A" * 800
+def signature_png(width=60, height=20, ink=True):
+    """A signature-pad PNG data URL (RGBA, transparent background, as a
+    browser canvas writes it), with a diagonal stroke when ``ink``. The server
+    decodes the image and refuses a blank pad (services.waivers)."""
+    def pixel(x, y):
+        return b"\x1a\x22\x30\xff" if ink and abs(y - x // 3) < 2 else b"\x00\x00\x00\x00"
+
+    raw = b"".join(b"\x00" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return "data:image/png;base64," + base64.b64encode(png).decode()
+
+
+SIG = signature_png()
 
 
 @pytest.fixture
@@ -42,11 +63,20 @@ def sell(client, auth, fkm, phone="9876543210", kids=("Aarav",), method="cash", 
     return client.post("/api/tickets/orders", json=body, headers=auth)
 
 
+def signing_token(phone, channel="self"):
+    """The token of the waiver link reception would show this family (the
+    counter QR): needed to sign for a family already on file."""
+    from app.services.waivers import signing_link
+
+    return parse_qs(urlparse(signing_link(phone, channel)).query)["k"][0]
+
+
 def sign_waiver(client, phone="9876543210", children=("Aarav",)):
+    """Signs the way the counter flow does: the parent opens the QR link."""
     return client.post("/api/public/waivers", json={
         "parentName": "Rahul Sharma", "phone": phone, "children": list(children),
         "emergencyName": "Priya Sharma", "emergencyPhone": "9123456780", "acceptedTerms": True,
-        "acceptedSafety": True, "signature": SIG,
+        "acceptedSafety": True, "signature": SIG, "k": signing_token(phone),
     })
 
 

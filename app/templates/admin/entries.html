@@ -67,6 +67,15 @@ async function load() {
   render();
 }
 
+// A time, with the date when it isn't today ("02:34 am, 14 Nov"): a pass sold
+// late is valid into the next day, and today's list also shows kids still
+// inside from an earlier day.
+function fmTimeDay(iso) {
+  if (!iso) return '—';
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: FM_IST }).format(parseUTCDate(iso));
+  return day === fmTodayIso() ? fmTime(iso) : `${fmTime(iso)}, ${fmDate(iso, { year: undefined })}`;
+}
+
 function displayStatus(r) {
   if (r.status === 'expired' && r.inside) return '<span class="fm-tag fm-tag-red">Overstay · inside</span>';
   if (r.status === 'active') return '<span class="fm-tag fm-tag-green">Active</span>';
@@ -105,8 +114,8 @@ function render() {
       <td>${escapeHtml(formatParentName(r.parentName, r.phone, ''))}<div class="adm-text-secondary" style="font-size:.82rem">${escapeHtml(r.phone)}</div></td>
       <td class="adm-nowrap" style="font-family:ui-monospace,Consolas,monospace;font-size:.82rem">${escapeHtml(r.ticketNumber)}<div class="adm-text-secondary">${escapeHtml(r.bandCode || '')}</div></td>
       <td>${escapeHtml(r.ticketTypeName)}</td>
-      <td class="adm-nowrap">${r.enteredAt ? fmTime(r.enteredAt) : '—'}</td>
-      <td class="adm-nowrap">${r.playEndsAt ? fmTime(r.playEndsAt) : `<span class="adm-text-secondary">valid till ${fmTime(r.validUntil)}</span>`}</td>
+      <td class="adm-nowrap">${r.enteredAt ? fmTimeDay(r.enteredAt) : '—'}</td>
+      <td class="adm-nowrap">${r.playEndsAt ? fmTimeDay(r.playEndsAt) : `<span class="adm-text-secondary">valid till ${fmTimeDay(r.validUntil)}</span>`}</td>
       <td>${leftCell(r)}</td>
       <td>${displayStatus(r)}</td>
       <td class="adm-nowrap"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${r.id}">Manage</button></td>
@@ -134,7 +143,7 @@ async function openTicket(id) {
         <dt>Parent</dt><dd>${escapeHtml(formatParentName(t.parentName, t.phone, ''))} ${escapeHtml(t.phone)}</dd>
         <dt>Issued</dt><dd>${fmDateTime(t.createdAt)} by ${escapeHtml(t.createdByName || '')}</dd>
         <dt>Entered</dt><dd>${t.enteredAt ? fmDateTime(t.enteredAt) : '—'}</dd>
-        <dt>Play ends</dt><dd>${t.playEndsAt ? fmTime(t.playEndsAt) : '—'}</dd>
+        <dt>Play ends</dt><dd>${t.playEndsAt ? fmTimeDay(t.playEndsAt) : '—'}</dd>
         <dt>Exited</dt><dd>${t.exitedAt ? fmDateTime(t.exitedAt) : '—'}</dd>
         <dt>Wristband</dt><dd>${band ? `${escapeHtml(band.bandCode)} · printed ${band.printCount}×` : '—'}</dd>
         ${t.voidReason ? `<dt>Void reason</dt><dd>${escapeHtml(t.voidReason)}</dd>` : ''}

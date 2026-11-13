@@ -166,9 +166,11 @@ def transactions():
 @firm_required
 def cash_reconciliation():
     """Expected takings per method for one day, and the counts saved for it."""
-    day = _parse_day(request.args.get("date"), fm.ist_today())
-    if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    try:
+        # 0001-01-01 used to overflow (a 500); a day outside 2000-2100 is a typo.
+        day = fm.parse_ist_day(request.args.get("date"), fm.ist_today())
+    except fm.FmError as exc:
+        return jsonify({"error": exc.message}), exc.status
     start, end = ledger.ist_bounds(day, day)
     t = ledger.totals(ledger.entries(g.firm_id, start, end))
     saved = (AuditLog.query.filter_by(firm_id=g.firm_id, action="cash.reconcile", entity_type="day")
@@ -177,22 +179,36 @@ def cash_reconciliation():
     return jsonify({"date": day.isoformat(), "expected": t["byMethod"], "net": t["net"], "counts": counts})
 
 
+# The most a day's count can be for one method: well above any real day's
+# takings, low enough that a slipped key (1e12) is caught.
+MAX_COUNTED = 10_000_000
+
+
 @core_bp.route("/api/fm/cash-reconciliation", methods=["POST"])
 @role_required(*fm.FINANCE)
 @firm_required
 def save_cash_count():
     data = request.get_json(silent=True) or {}
-    day = _parse_day(data.get("date"), fm.ist_today())
-    if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+    try:
+        day = fm.parse_ist_day(data.get("date"), fm.ist_today())
+    except fm.FmError as exc:
+        return jsonify({"error": exc.message}), exc.status
+    if day > fm.ist_today():
+        return jsonify({"error": "You can't count the takings of a day that hasn't happened yet"}), 400
     counted = data.get("counted") or {}
+    if not isinstance(counted, dict):
+        return jsonify({"error": "Enter at least one counted amount"}), 400
     clean = {}
     for method in ("cash", "upi", "card", "online"):
         value = counted.get(method)
         if value in (None, ""):
             continue
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            return jsonify({"error": f"Counted {method} must be 0 or more"}), 400
+        # NaN and Infinity passed the old "< 0" test and were saved -- NaN
+        # then broke the day's reconciliation page and made the audit JSON
+        # invalid. Both fail the range test below (any comparison with NaN
+        # is false).
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_COUNTED:
+            return jsonify({"error": f"Counted {method} must be an amount from ₹0 to ₹{MAX_COUNTED:,}"}), 400
         clean[method] = round(float(value), 2)
     if not clean:
         return jsonify({"error": "Enter at least one counted amount"}), 400

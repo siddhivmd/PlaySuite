@@ -1,6 +1,7 @@
 """The server's timed work, run by the app itself: automatic check-outs,
-expired held entries and stale tablet requests every minute, and birthday
-wishes once a day (each job's own module says what it does).
+expired held entries, stale tablet requests and the gate's end-of-day close
+of kids never scanned out every minute, and birthday wishes once a day (each
+job's own module says what it does).
 
 Started by the first request each worker process serves, so it works
 however the app is run -- the dev server on a laptop, or gunicorn on the VPS
@@ -28,7 +29,7 @@ _lock = threading.Lock()
 def run_once():
     """One round of every job. Returns {job: result} for the CLI to print."""
     from ..blueprints.held_entries import purge_expired
-    from . import auto_checkout, birthdays, checkin_requests
+    from . import auto_checkout, birthdays, checkin_requests, gate
     from . import party_booking
 
     results = {}
@@ -38,6 +39,8 @@ def run_once():
         ("tablet requests", checkin_requests.expire_stale),
         ("birthday wishes", birthdays.run),
         ("party holds", party_booking.run_scheduled),
+        # Kids still "inside" from a previous day, never scanned out.
+        ("gate end-of-day close", gate.close_previous_days),
     ):
         try:
             result = job()

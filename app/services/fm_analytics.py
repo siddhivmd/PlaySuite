@@ -27,15 +27,15 @@ def _settings(firm_id):
 
 
 def inside_now(firm_id):
-    """Kids on the play floor right now: active gate tickets plus visits from
-    the original check-in screens that are still open."""
-    ticketed = db.session.query(GateTicket.checkin_id).filter(
-        GateTicket.firm_id == firm_id, GateTicket.checkin_id.isnot(None))
-    tickets = GateTicket.query.filter_by(firm_id=firm_id, status="active").count()
-    legacy = CheckinSession.query.filter(
-        CheckinSession.firm_id == firm_id, CheckinSession.status == "checked_in",
-        ~CheckinSession.id.in_(ticketed)).count()
-    return tickets + legacy
+    """Kids on the play floor right now: the gate's own count
+    (services.gate.inside_count -- tickets scanned in and not out, overstays
+    included, plus visits from the original check-in screens that are still
+    open), so the Overview and the Gate always show the same figure. Counting
+    only "active" tickets here left out every kid whose time was up but who
+    was still inside."""
+    from .gate import inside_count
+
+    return inside_count(firm_id)
 
 
 def open_tabs(firm_id):

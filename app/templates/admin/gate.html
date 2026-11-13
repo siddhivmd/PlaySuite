@@ -76,6 +76,7 @@ const RESULT_UI = {
   no_waiver: ['bi-file-earmark-x-fill', 'NO WAIVER'],
   void: ['bi-slash-circle-fill', 'VOID'],
   not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
+  cancelled: ['bi-slash-circle', 'CANCELLED'],  // a visit cancelled on the Live Floor (gate log only)
 };
 
 renderChoiceButtons($('dirChoice'), [
@@ -96,7 +97,8 @@ $('scanForm').addEventListener('submit', (e) => {
 });
 
 async function submitScan(code) {
-  // A camera sees the same QR many times a second: one scan per code per 2.5s.
+  // A double press of a USB scanner: one scan per code per 2.5s. (The camera
+  // has its own, stricter rule: see heldCode below.)
   const now = Date.now();
   if (busy || (code === lastCode && now - lastAt < 2500)) return;
   lastCode = code; lastAt = now; busy = true;
@@ -151,12 +153,21 @@ function feedback(ok) {
   } catch (_) { /* sound is a nicety */ }
 }
 
-// ── Camera scanning (BarcodeDetector: Chrome / Edge / Android) ──────────
+// ── Camera scanning (BarcodeDetector) ────────────────────────────────────
+// The browser's own QR reader. Chrome and Edge have it on Android phones and
+// tablets, Macs and Chromebooks -- but not on Windows, even in Chrome.
 let stream = null, detector = null, scanTimer = null;
+// A band held up to the camera is seen four times a second for as long as it
+// stays there. It is scanned once; the same code is only scanned again after
+// it has been out of view for HELD_GONE_MS (otherwise a kid who holds the
+// band still for a few seconds got VALID, then ALREADY USED, ALREADY USED…,
+// each one counted in "Refused today").
+const HELD_GONE_MS = 3000;
+let heldCode = '', heldSeenAt = 0;
 $('btnCamera').addEventListener('click', async () => {
   if (stream) return stopCamera();
   if (!('BarcodeDetector' in window)) {
-    $('cameraNote').textContent = 'Camera scanning needs Chrome or Edge (BarcodeDetector). A USB scanner or typed code always works.';
+    $('cameraNote').textContent = "This browser can't read QR codes from the camera. Camera scanning works on an Android phone or tablet, a Mac or a Chromebook (Chrome or Edge) — not on Windows. A USB scanner or a typed code always works.";
     return;
   }
   try {
@@ -170,16 +181,23 @@ $('btnCamera').addEventListener('click', async () => {
   video.srcObject = stream; await video.play();
   $('cameraBox').hidden = false; $('cameraLabel').textContent = 'Stop camera';
   $('cameraNote').textContent = 'Hold the QR code inside the frame.';
+  heldCode = '';
   scanTimer = setInterval(async () => {
     if (busy || video.readyState < 2) return;
-    try {
-      const codes = await detector.detect(video);
-      if (codes.length) submitScan(codes[0].rawValue);
-    } catch (_) { /* frame not ready */ }
+    let codes;
+    try { codes = await detector.detect(video); } catch (_) { return; /* frame not ready */ }
+    const code = codes.length ? codes[0].rawValue : '';
+    const now = Date.now();
+    if (code && code === heldCode) { heldSeenAt = now; return; }   // still the same band in view
+    if (!code) { if (heldCode && now - heldSeenAt > HELD_GONE_MS) heldCode = ''; return; }
+    if (busy) return;
+    heldCode = code; heldSeenAt = now;
+    submitScan(code);
   }, 250);
 });
 function stopCamera() {
   clearInterval(scanTimer);
+  heldCode = '';
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
   $('cameraBox').hidden = true; $('cameraLabel').textContent = 'Use camera'; $('cameraNote').textContent = '';
@@ -198,7 +216,7 @@ $('btnFocusMode').addEventListener('click', () => {
   focusInput();
 });
 
-const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn' };
+const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', cancelled: 'out' };
 async function loadStats() {
   const s = await apiGet('/api/gate/stats');
   if (!s) return;
