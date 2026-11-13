@@ -234,38 +234,16 @@ def checkout_checkin(checkin_id):
     # with a reason. A client that doesn't send "tab" at all (the Android app
     # until it learns about tabs) checks out as before; the tab stays owed and
     # shows on the unpaid tabs list as left without paying.
-    tab_request = data.get("tab")
     tab_orders = pos.checkout_tab(checkin)
-    tab_done = None
-    if tab_request is not None:
-        if not isinstance(tab_request, dict):
-            return jsonify({"error": "tab must be an object"}), 400
-        sent_ids = tab_request.get("orderIds") or []
-        if not isinstance(sent_ids, list) or not all(type(i) is int for i in sent_ids):
-            return jsonify({"error": "tab.orderIds must be a list of order ids"}), 400
-        if sorted(sent_ids) != sorted(o.id for o in tab_orders):
-            return jsonify({"error": "The café tab changed while this was open (an order was added or paid). "
-                                     "Close this and check out again.",
-                            "openTab": pos.tab_summary(tab_orders)}), 409
-        action = tab_request.get("action")
-        if tab_orders:
-            total = round(sum(float(o.total) for o in tab_orders), 2)
-            try:
-                if action == "settle":
-                    parts = pos.payments_from_picker(tab_request, total)
-                    pos.settle_tab(firm, {"orderIds": [o.id for o in tab_orders],
-                                          "payments": [{"method": m, "amount": a} for m, a in parts]})
-                    db.session.commit()
-                    tab_done = {"action": "settled", "count": len(tab_orders), "total": total}
-                elif action == "leave":
-                    reason = pos._clean_text(tab_request.get("reason"), "reason for leaving the tab unpaid", 200,
-                                             required=True)
-                    tab_done = {"action": "left", "count": len(tab_orders), "total": total, "reason": reason}
-                else:
-                    return jsonify({"error": "Choose whether the café tab is paid now or left unpaid"}), 400
-            except FmError as exc:
-                db.session.rollback()
-                return jsonify({"error": exc.message}), exc.status
+    try:
+        tab_done = pos.checkout_tab_answer(firm, tab_orders, data.get("tab"))
+        db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+    except FmError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status
 
     try:
         visits.check_out(
@@ -513,6 +491,21 @@ def cancel_checkin(checkin_id):
             }), 400
         returned_requested = raw
 
+    # The kid's unpaid café tab: a cancelled visit still ate what it ate. As at
+    # check-out it is paid now or left unpaid with a reason; a client that
+    # doesn't send "tab" (the Android app today) cancels as before and the
+    # tab stays owed. Paid before the cancel is claimed, like a check-out.
+    tab_orders = pos.checkout_tab(checkin)
+    try:
+        tab_done = pos.checkout_tab_answer(firm, tab_orders, data.get("tab"))
+        db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+    except FmError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status
+
     admin = g.current_admin
 
     # Same claim as checkout, from the other direction: only one of the two may
@@ -572,9 +565,18 @@ def cancel_checkin(checkin_id):
     # The WhatsApp notice to the parent follows in the background
     # (services.background): the cancellation is recorded, and reception
     # shouldn't wait on Meta for it.
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
+        db.session.commit()
     background.run_soon(_send_cancellation_notice_job, cancellation.id)
     db.session.refresh(cancellation)
-    return jsonify(cancellation.to_dict())
+    body = cancellation.to_dict()
+    if tab_done:
+        body["tab"] = tab_done
+    elif tab_orders:
+        body["tab"] = {"action": "unpaid", "count": len(tab_orders),
+                       "total": round(sum(float(o.total) for o in tab_orders), 2)}
+    return jsonify(body)
 
 
 def _send_cancellation_notice_job(cancellation_id):

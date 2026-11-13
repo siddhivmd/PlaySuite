@@ -154,6 +154,61 @@ def test_family_tab_waits_for_the_last_kid(client, staff, firm):
     assert [o["id"] for o in tab["orders"]] == [family_order["id"]]
 
 
+# ── Cancelling a kid who has a tab ──────────────────────────────────────
+
+def cancel(client, auth, checkin_id, **extra):
+    return client.post(f"/api/checkins/{checkin_id}/cancel",
+                       json={"reason": "Kid injured", "refundAmount": 0, **extra}, headers=auth)
+
+
+def test_cancel_collects_the_tab_separately_from_the_refund(client, staff, manager, firm):
+    customer, child = make_family("9811100020")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, qty=2, checkinId=visit)
+    res = cancel(client, manager, visit, tab={"orderIds": [order["id"]], "action": "settle", "paymentMethod": "upi"})
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["tab"] == {"action": "settled", "count": 1, "total": 198.0}
+    db.session.expire_all()
+    assert db.session.get(CheckinSession, visit).status == "cancelled"
+    assert db.session.get(PosOrder, order["id"]).status == "paid"
+    assert tab_revenue(firm) == 198.0
+
+
+def test_cancel_can_leave_the_tab_unpaid_with_a_reason(client, staff, manager, firm):
+    customer, child = make_family("9811100021")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, checkinId=visit)
+    assert cancel(client, manager, visit, tab={"orderIds": [order["id"]], "action": "leave"}).status_code == 400
+    assert db.session.get(CheckinSession, visit).status == "checked_in"
+
+    res = cancel(client, manager, visit, tab={"orderIds": [order["id"]], "action": "leave",
+                                              "reason": "Family rushed to the doctor"})
+    assert res.status_code == 200, res.get_json()
+    db.session.expire_all()
+    row = db.session.get(PosOrder, order["id"])
+    assert row.status == "tab" and row.unpaid_note == "Family rushed to the doctor"
+    assert db.session.get(CheckinSession, visit).status == "cancelled"
+
+
+def test_cancel_with_a_changed_tab_is_stopped(client, staff, manager, firm):
+    customer, child = make_family("9811100022")
+    visit = check_in(client, staff, customer, child)
+    on_tab(client, staff, firm, checkinId=visit)
+    res = cancel(client, manager, visit, tab={"orderIds": []})
+    assert res.status_code == 409 and res.get_json()["openTab"]["count"] == 1
+    assert db.session.get(CheckinSession, visit).status == "checked_in"
+
+
+def test_cancel_from_an_older_client_leaves_the_tab_owed(client, staff, manager, firm):
+    customer, child = make_family("9811100023")
+    visit = check_in(client, staff, customer, child)
+    order = on_tab(client, staff, firm, checkinId=visit)
+    res = cancel(client, manager, visit)  # no "tab" key
+    assert res.status_code == 200
+    assert res.get_json()["tab"]["action"] == "unpaid"
+    assert db.session.get(PosOrder, order["id"]).status == "tab"
+
+
 # ── 3: the gate can hold the exit ───────────────────────────────────────
 
 def test_gate_holds_the_exit_until_the_tab_is_paid(client, firm):
@@ -175,10 +230,43 @@ def test_gate_holds_the_exit_until_the_tab_is_paid(client, firm):
     assert "café tab" in held["message"]
     assert held["ticket"]["inside"] is True
 
-    # A manager can still let them out by hand.
-    out = client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "out", "reason": "Will pay online"},
-                      headers=manager).get_json()
-    assert out["result"] == "exit"
+    # A manager can still let them out by hand, but has to say what happens
+    # to the tab: without an answer the manual check-out is refused.
+    url = f"/api/tickets/{ticket['id']}/override"
+    asked = client.post(url, json={"action": "out", "reason": "Scanner down"}, headers=manager)
+    assert asked.status_code == 409
+    tab = asked.get_json()["openTab"]
+    assert tab["count"] == 1
+    assert db.session.get(CheckinSession, ticket["checkinId"]).status == "checked_in"
+
+    out = client.post(url, json={"action": "out", "reason": "Scanner down",
+                                 "tab": {"orderIds": [o["id"] for o in tab["orders"]], "action": "leave",
+                                         "reason": "Will pay online"}}, headers=manager).get_json()
+    assert out["result"] == "exit" and out["tabDone"]["action"] == "left"
+    db.session.expire_all()
+    order = db.session.get(PosOrder, tab["orders"][0]["id"])
+    assert order.status == "tab" and order.unpaid_note == "Will pay online"
+
+
+def test_manual_check_out_can_collect_the_tab(client, firm):
+    from tests.test_fm_gate import scan, sell, sign_waiver
+
+    make_user("reception@fm.in", "staff", firm.id)
+    staff = headers(login(client, "reception@fm.in"))
+    make_user("mgr@fm.in", "manager", firm.id)
+    manager = headers(login(client, "mgr@fm.in"))
+    sign_waiver(client)
+    ticket = sell(client, staff, firm).get_json()["tickets"][0]
+    scan(client, staff, ticket["qrPayload"])
+    order = on_tab(client, staff, firm, qty=2, gateTicketId=ticket["id"])
+    res = client.post(f"/api/tickets/{ticket['id']}/override", json={
+        "action": "out", "reason": "Scanner down",
+        "tab": {"orderIds": [order["id"]], "action": "settle", "paymentMethod": "cash"}}, headers=manager)
+    assert res.status_code == 200, res.get_json()
+    assert res.get_json()["result"] == "exit" and res.get_json()["tabDone"]["action"] == "settled"
+    db.session.expire_all()
+    assert db.session.get(PosOrder, order["id"]).status == "paid"
+    assert db.session.get(CheckinSession, ticket["checkinId"]).status == "checked_out"
 
 
 def test_gate_lets_them_out_with_a_warning_when_the_setting_is_off(client, firm):

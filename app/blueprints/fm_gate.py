@@ -15,10 +15,11 @@ from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
 from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
-from ..models import Child, Customer
+from ..models import Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
-from ..services import gate, ticketing, waivers
+from ..services import gate, pos, ticketing, waivers
+from ..services.fm_common import FmError
 from ..services.notify import notify
 
 gate_bp = Blueprint("gate", __name__)
@@ -383,8 +384,29 @@ def override(ticket_id):
         return jsonify({"error": "action must be in or out"}), 400
     if not reason:
         return jsonify({"error": "Give a reason for the manual override"}), 400
+    # A manual check-out closes the play session like any other, so it has to
+    # say what happens to the café tab: paid now, or left unpaid with a reason
+    # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
+    tab_orders, tab_done = [], None
+    if action == "out" and ticket.inside:
+        tab_orders = gate.exit_tab_orders(ticket)
+        try:
+            tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                               required=True)
+            db.session.commit()
+        except pos.TabNeedsAnswer as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+        except FmError as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message}), exc.status
     fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
     result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
+        db.session.commit()
+    if tab_done:
+        result["tabDone"] = tab_done
     return jsonify(result)
 
 

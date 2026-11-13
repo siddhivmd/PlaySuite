@@ -71,13 +71,26 @@ def seconds_left(ticket, now=None):
     return max(0, int((ticket.play_ends_at - now).total_seconds()))
 
 
-def open_tab(ticket):
-    """Unpaid café/retail orders on this kid's session or family."""
+def exit_tab_orders(ticket):
+    """The unpaid café/retail orders this kid's exit should collect -- the
+    same ones a check-out at reception collects (pos.checkout_tab: this
+    session's, and the family's when it is the last kid playing). Once the
+    session is closed, whatever is still owed on the ticket or family."""
+    from . import pos
+
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    if checkin is not None and checkin.status == "checked_in":
+        return pos.checkout_tab(checkin)
     conditions = [PosOrder.gate_ticket_id == ticket.id, PosOrder.customer_id == ticket.customer_id]
     if ticket.checkin_id:
         conditions.append(PosOrder.checkin_id == ticket.checkin_id)
-    rows = PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
-                                 db.or_(*conditions)).all()
+    return (PosOrder.query.filter(PosOrder.firm_id == ticket.firm_id, PosOrder.status == "tab",
+                                  db.or_(*conditions)).order_by(PosOrder.created_at).all())
+
+
+def open_tab(ticket):
+    """What the gate screen shows of the tab: count, amount, order numbers."""
+    rows = exit_tab_orders(ticket)
     return {"count": len(rows), "amount": round(sum(fm.money(r.total) for r in rows), 2),
             "orders": [r.order_number for r in rows]}
 

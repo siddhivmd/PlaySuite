@@ -425,6 +425,56 @@ def payments_from_picker(raw, total):
     return _read_payments(parts, total)
 
 
+class TabNeedsAnswer(FmError):
+    """A check-out that has to say what happens to the café tab (or whose
+    tab changed while the screen was open). Carries the tab to show."""
+
+    def __init__(self, message, orders):
+        super().__init__(message, 409)
+        self.tab = tab_summary(orders)
+
+
+def checkout_tab_answer(firm, orders, tab_request, required=False):
+    """Applies the ``tab`` part of a check-out request to ``orders`` (the
+    tab this check-out collects): ``{orderIds, action: settle|leave,
+    paymentMethod, upiAmount?, reason?}``.
+
+    * settle: paid now (Payment rows added; the caller commits).
+    * leave: validated here; the caller records it with leave_tab_unpaid
+      once the kid is actually out.
+    * absent: allowed only when not ``required`` (an older client that
+      doesn't know about tabs) -- the tab simply stays owed.
+
+    Returns what was done (``{"action", "count", "total", ...}``) or None."""
+    if tab_request is None:
+        if required and orders:
+            raise TabNeedsAnswer(
+                f"There is an unpaid café tab of {fm.rupees(sum(money(o.total) for o in orders))}. "
+                "Collect it now, or leave it unpaid with a reason.", orders)
+        return None
+    if not isinstance(tab_request, dict):
+        raise FmError("tab must be an object")
+    sent = tab_request.get("orderIds") or []
+    if not isinstance(sent, list) or not all(type(i) is int for i in sent):
+        raise FmError("tab.orderIds must be a list of order ids")
+    if sorted(sent) != sorted(o.id for o in orders):
+        raise TabNeedsAnswer("The café tab changed while this was open (an order was added or paid). "
+                             "Check it and confirm again.", orders)
+    if not orders:
+        return None
+    total = round(sum(money(o.total) for o in orders), 2)
+    action = tab_request.get("action")
+    if action == "settle":
+        parts = payments_from_picker(tab_request, total)
+        settle_tab(firm, {"orderIds": [o.id for o in orders],
+                          "payments": [{"method": m, "amount": a} for m, a in parts]})
+        return {"action": "settled", "count": len(orders), "total": total}
+    if action == "leave":
+        reason = _clean_text(tab_request.get("reason"), "reason for leaving the tab unpaid", 200, required=True)
+        return {"action": "left", "count": len(orders), "total": total, "reason": reason}
+    raise FmError("Choose whether the café tab is paid now or left unpaid")
+
+
 def leave_tab_unpaid(orders, reason, child_name=""):
     """Records that a kid left without paying these tab orders. They stay
     owed (status "tab") and show on the unpaid tabs list with the reason."""
