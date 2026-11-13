@@ -8,7 +8,7 @@ a ticket and answers one of:
     exit          scanned out — exit time recorded
     already_used  inside already (duplicate scan), or re-entry not allowed
     expired       validity window passed unused, or play time is over
-    no_waiver     waiver required and the family has no valid signature
+    no_waiver     waiver required and no valid signature names this kid
     void          the ticket was cancelled
     not_inside    an exit scan for a kid who is not inside
     invalid       nothing matches
@@ -168,11 +168,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         return _result(ticket, "expired", f"Expired — {why}", "in", operator, code, manual, now)
 
     settings = fm.get_settings(firm_id)
-    if settings.waiver_required and waivers.active_version(firm_id) is not None:
-        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now)
+    # The waiver must name *this* kid (waivers.covers). A kid who already went
+    # in on this ticket with a waiver checked isn't turned away on re-entry
+    # because the text was updated or the waiver lapsed since that entry.
+    rechecked = ticket.entered_at is not None and ticket.waiver_signature_id is not None
+    if settings.waiver_required and waivers.active_version(firm_id) is not None and not rechecked:
+        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now,
+                                            child_id=ticket.child_id, child_name=ticket.child_name)
         if signature is None:
-            return _result(ticket, "no_waiver", "No signed waiver — ask the parent to sign before entry",
-                           "in", operator, code, manual, now, {"waiverUrl": f"/waiver?phone={ticket.phone}"})
+            message = waivers.refusal_message(firm_id, ticket.phone, ticket.customer_id, ticket.child_name, now)
+            link = waivers.request_for_ticket(ticket, now)
+            return _result(ticket, "no_waiver", message, "in", operator, code, manual, now,
+                           {"waiverUrl": f"/waiver?r={link.token}"})
         ticket.waiver_signature_id = signature.id
 
     if ticket.entered_at is None:
