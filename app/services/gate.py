@@ -110,7 +110,8 @@ def _close_session(ticket, now):
         return
     firm = db.session.get(Firm, ticket.firm_id)
     try:
-        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now)
+        visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now,
+                         tab_note="Left through the gate without paying the café tab")
     except visits.VisitError:
         db.session.rollback()
 

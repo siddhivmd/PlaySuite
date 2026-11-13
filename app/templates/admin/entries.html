@@ -214,31 +214,30 @@ function actionForm(t, act) {
   $('actGo').addEventListener('click', async () => {
     $('actError').textContent = '';
     try {
-      if (isVoid) {
-        await fmSend(`/api/tickets/${t.id}/void`, 'POST', { reason: $('actReason').value, refundAmount: Number($('actRefund').value || 0), refundMethod: $('actRefundMethod').value });
-        showToast('Ticket voided');
-      } else {
-        const body = { action: act, reason: $('actReason').value };
-        if (exitTab) {
-          const tab = exitTabPayload();
-          if (!tab) return;
-          body.tab = tab;
-        }
-        let r;
-        try {
-          r = await fmSend(`/api/tickets/${t.id}/override`, 'POST', body);
-        } catch (err) {
-          if (err.status === 409 && err.data && err.data.openTab) {
-            showExitTab(err.data.openTab);
-            $('actError').textContent = err.message;
-            return;
-          }
-          throw err;
-        }
-        const done = r.tabDone;
-        const tabNote = done ? (done.action === 'settled' ? ` · Café tab ${fmMoney(done.total)} paid` : ` · Café tab ${fmMoney(done.total)} left unpaid`) : '';
-        showToast(`${r.result.replace('_', ' ').toUpperCase()}: ${r.message}${tabNote}`);
+      // Both close the kid's play session, so both answer for the café tab
+      // once the server shows it (409 with openTab).
+      const body = isVoid
+        ? { reason: $('actReason').value, refundAmount: Number($('actRefund').value || 0), refundMethod: $('actRefundMethod').value }
+        : { action: act, reason: $('actReason').value };
+      if (exitTab) {
+        const tab = exitTabPayload();
+        if (!tab) return;
+        body.tab = tab;
       }
+      let r;
+      try {
+        r = await fmSend(`/api/tickets/${t.id}/${isVoid ? 'void' : 'override'}`, 'POST', body);
+      } catch (err) {
+        if (err.status === 409 && err.data && err.data.openTab) {
+          showExitTab(err.data.openTab);
+          $('actError').textContent = err.message;
+          return;
+        }
+        throw err;
+      }
+      const done = r.tabDone;
+      const tabNote = done ? (done.action === 'settled' ? ` · Café tab ${fmMoney(done.total)} paid` : ` · Café tab ${fmMoney(done.total)} left unpaid`) : '';
+      showToast(isVoid ? `Ticket voided${tabNote}` : `${r.result.replace('_', ' ').toUpperCase()}: ${r.message}${tabNote}`);
       fmCloseModal('actModal');
       load();
     } catch (err) { $('actError').textContent = err.message; }

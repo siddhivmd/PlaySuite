@@ -15,7 +15,7 @@ from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
 from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
-from ..models import Child, Customer, Firm
+from ..models import CheckinSession, Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import gate, pos, ticketing, waivers
@@ -407,6 +407,10 @@ def override(ticket_id):
         db.session.commit()
     if tab_done:
         result["tabDone"] = tab_done
+        if tab_done["action"] == "settled" and result.get("result") != "exit":
+            # Paid first, then the exit was refused: say the money was taken.
+            result["message"] = (f"The café tab ({fm.rupees(tab_done['total'])}) was paid, but the check-out "
+                                 f"did not go through: {result.get('message', '')}")
     return jsonify(result)
 
 
@@ -421,15 +425,30 @@ def void(ticket_id):
     method = data.get("refundMethod") or "cash"
     if method not in ("cash", "upi", "card"):
         return jsonify({"error": "Refund method must be cash, UPI or card"}), 400
+    # Voiding closes the ticket's play session, so the café tab on it is asked
+    # about like at a check-out: paid now or left unpaid with a reason. The
+    # void, the tab payment and the note are one transaction.
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    tab_orders = pos.checkout_tab(checkin) if checkin is not None and checkin.status == "checked_in" else []
     try:
         refund = data.get("refundAmount") or 0
         if isinstance(refund, bool) or not isinstance(refund, (int, float)):
             raise fm.FmError("Refund must be a number")
         gate.void_ticket(ticket, data.get("reason"), refund, method)
+        tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                           required=True)
+        if tab_done and tab_done["action"] == "left":
+            pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
         db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
     except fm.FmError as exc:
         return _fail(exc)
-    return jsonify(ticket.to_dict())
+    body = ticket.to_dict()
+    if tab_done:
+        body["tabDone"] = tab_done
+    return jsonify(body)
 
 
 # ── Waivers (staff) ──────────────────────────────────────────────────────

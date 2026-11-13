@@ -113,8 +113,14 @@ are released on every read and by the scheduler.
 | GET | `/api/checkins/<id>/tab` | super_admin, manager, staff | The unpaid tab a kid's check-out collects (this session/ticket; the whole family's when it is the last kid playing) |
 | PATCH | `/api/checkins/<id>` | super_admin, manager, staff | Check-out also takes `tab: {orderIds, action: settle\|leave, paymentMethod, upiAmount?, reason?}`; a client that omits `tab` checks out as before and the tab stays owed |
 
-A manager's manual check-out (`POST /api/tickets/<id>/override`, `action: out`) takes the same `tab` object;
-without it, a kid with an unpaid tab is refused with `409` and `openTab`.
+A manager's manual check-out (`POST /api/tickets/<id>/override`, `action: out`), voiding a ticket
+(`POST /api/tickets/<id>/void`), cancelling a visit (`POST /api/checkins/<id>/cancel`) and completing a party
+(`POST /api/party/bookings/<id>/complete`, for café orders put on the party's bill) take the same `tab` object.
+Override, void and party completion refuse an unanswered tab with `409` and `openTab`; check-out and cancel
+from a client that omits `tab` go through and the tab stays owed with a note saying how the kid left.
+
+A tab can't be opened on a visit that has already closed (`409`), a family's tab isn't held open by a sibling
+whose ticket hasn't been scanned in, and reminders are refused while the family has a kid playing.
 
 Tab rules in `/api/fm/settings`: `posTabLimit` (₹ a family may owe, 0 = none), `posTabBlockOld` (no new tab
 while an earlier day's is unpaid), `gateHoldUnpaidTab` (the gate answers `unpaid_tab` instead of letting the

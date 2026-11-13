@@ -397,7 +397,10 @@ function makeTabSection(prefix, buttons, onChange) {
     el('TabError').classList.toggle('visible', !!message);
   };
   section.action = () => choiceGroupValue(el('TabAction')) || 'settle';
-  section.clear = () => { section.tab = null; el('TabBox').hidden = true; section.setError(null); };
+  section.clear = () => {
+    section.tab = null; el('TabBox').hidden = true; section.setError(null);
+    buttons.forEach((id) => { document.getElementById(id).disabled = false; });
+  };
   section.load = async (item, isCurrent) => {
     section.clear();
     el('TabLoading').hidden = false;
@@ -408,7 +411,18 @@ function makeTabSection(prefix, buttons, onChange) {
     } finally {
       if (isCurrent()) {
         el('TabLoading').hidden = true;
-        buttons.forEach((id) => { document.getElementById(id).disabled = false; });
+        // Not known whether there is a tab: confirming now could let the kid
+        // go without it, so the buttons stay off until it can be read.
+        buttons.forEach((id) => { document.getElementById(id).disabled = !tab; });
+        if (!tab) {
+          el('TabBox').hidden = false;
+          el('TabTotal').textContent = '—';
+          el('TabItems').textContent = '';
+          el('TabPayWrap').hidden = true;
+          el('TabLeaveWrap').hidden = true;
+          el('TabAction').innerHTML = '';
+          section.setError('Could not check the café tab. Close this window and try again.');
+        }
       }
     }
     if (!isCurrent() || !tab) return;

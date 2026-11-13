@@ -439,11 +439,14 @@ def settle_tab():
         db.session.commit()
     except FmError as exc:
         return _fail(exc)
-    # Now paid: each bill becomes a receipt, sent if the till asked for it.
-    if data.get("sendReceipt"):
-        for order in orders:
-            if order.phone:
-                _send_receipt(order)
+    # Now paid: the bills become receipts, sent as one message (every bill
+    # number, one total) if the till asked for it.
+    first = orders[0]
+    if data.get("sendReceipt") and first.phone:
+        notify("pos_receipt", firm_id=first.firm_id, phone=first.phone, related_type="pos_order",
+               related_id=first.id, commit=True, name=first.customer_name or "there",
+               number=", ".join(o.order_number for o in orders),
+               amount=fm.rupees(sum(money(o.total) for o in orders)))
     return jsonify({"orders": [pos.order_detail(o) for o in orders],
                     "total": round(sum(money(o.total) for o in orders), 2)})
 

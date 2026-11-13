@@ -39,6 +39,17 @@ def _refused(exc):
     return jsonify(exc.body()), exc.status
 
 
+def _refused_after_tab(exc, tab_done):
+    """A check-out refused *after* the café tab was paid (the tab is paid
+    first): staff must know the money was taken, so it isn't taken twice."""
+    body = exc.body()
+    if tab_done and tab_done.get("action") == "settled":
+        body["error"] = (f"The café tab ({pos.fm.rupees(tab_done['total'])}) was paid, but the check-out did not go "
+                         f"through: {body.get('error', '')}")
+        body["tab"] = tab_done
+    return jsonify(body), exc.status
+
+
 @checkins_bp.route("", methods=["GET"])
 @role_required("super_admin", "manager", "staff")
 def list_checkins():
@@ -255,7 +266,7 @@ def checkout_checkin(checkin_id):
             extra_gift=extra_gift,
         )
     except VisitError as exc:
-        return _refused(exc)
+        return _refused_after_tab(exc, tab_done)
     body = checkin.to_dict()
     if tab_done and tab_done["action"] == "left":
         pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
@@ -560,14 +571,20 @@ def cancel_checkin(checkin_id):
 
     _commit_with_number_retry(claim_and_refund)
     if not claim["won"]:
-        return jsonify({"error": "This session is no longer active and cannot be cancelled"}), 409
+        message = "This session is no longer active and cannot be cancelled"
+        if tab_done and tab_done["action"] == "settled":
+            message = f"The café tab ({pos.fm.rupees(tab_done['total'])}) was paid, but {message[0].lower()}{message[1:]}"
+        return jsonify({"error": message, **({"tab": tab_done} if tab_done else {})}), 409
 
-    # The WhatsApp notice to the parent follows in the background
-    # (services.background): the cancellation is recorded, and reception
-    # shouldn't wait on Meta for it.
     if tab_done and tab_done["action"] == "left":
         pos.leave_tab_unpaid(tab_orders, tab_done["reason"], checkin.child_name)
         db.session.commit()
+    elif tab_orders and not tab_done and pos.note_unpaid_tab(
+            tab_orders, "Visit cancelled without collecting the café tab"):
+        db.session.commit()
+    # The WhatsApp notice to the parent follows in the background
+    # (services.background): the cancellation is recorded, and reception
+    # shouldn't wait on Meta for it.
     background.run_soon(_send_cancellation_notice_job, cancellation.id)
     db.session.refresh(cancellation)
     body = cancellation.to_dict()

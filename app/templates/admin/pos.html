@@ -797,7 +797,7 @@
             <strong class="fm-num">${fmMoney(r.total)}</strong>
             <span style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-cid="${r.customerId}" data-name="${escapeHtml(r.customerName || r.phone)}"><i class="bi bi-wallet2"></i> Open</button>
-              <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-remind="${r.customerId}"><i class="bi bi-whatsapp"></i> Remind</button>
+              ${r.stillPlaying ? '' : `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-remind="${r.customerId}"><i class="bi bi-whatsapp"></i> Remind</button>`}
             </span></div>`).join('');
       }).join('');
   }
