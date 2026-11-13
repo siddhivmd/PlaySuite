@@ -189,8 +189,8 @@ def test_the_gate_no_waiver_link_lets_the_parent_sign(client, staff, fkm):  # no
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
     refused = scan(client, staff, ticket["qrPayload"], "in")
     assert refused["result"] == "no_waiver"
-    token = refused["waiverUrl"].split("&k=")[1]
-    assert post_waiver(client, k=token).status_code == 201
+    token = refused["waiverUrl"].split("r=")[1]
+    assert post_waiver(client, requestToken=token).status_code == 201
     assert scan(client, staff, ticket["qrPayload"], "in")["result"] == "valid"
 
 
@@ -248,7 +248,7 @@ def test_kids_left_inside_from_a_previous_day_are_closed_at_the_end_of_the_day(c
     from app.services import scheduler
 
     old = _ticket_inside(client, staff, fkm, phone="9876543210")
-    sign_waiver(client, phone="9000000044")
+    sign_waiver(client, phone="9000000044", children=("Diya",))
     today = sell(client, staff, fkm, phone="9000000044", kids=("Diya",)).get_json()["tickets"][0]
     scan(client, staff, today["qrPayload"], "in")
     row = _move_to_yesterday(old["id"])
@@ -352,7 +352,7 @@ def test_extra_spaces_do_not_make_a_second_kid(client, staff, fkm):  # noqa: F81
     assert signed.status_code == 201
     family = Customer.query.filter_by(phone="9876543210").one()
     assert sorted(c.name for c in Child.query.filter_by(parent_id=family.id)) == ["Aarav Kumar", "Diya Kumar"]
-    assert WaiverSignature.query.one().children == ["aarav kumar", "Diya Kumar"]
+    assert WaiverSignature.query.one().children == ["Aarav Kumar", "Diya Kumar"]  # the kids on record
 
 
 def test_waiver_fields_are_checked_not_truncated(client):

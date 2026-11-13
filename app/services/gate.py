@@ -9,7 +9,7 @@ a ticket and answers one of:
     exit          scanned out — exit time recorded, play clock paused
     already_used  inside already (duplicate scan), or re-entry not allowed
     expired       validity window passed unused, or play time is over
-    no_waiver     waiver required and the family has no valid signature
+    no_waiver     waiver required and no valid signature names this kid
     void          the ticket was cancelled, or the band scanned was replaced
     not_inside    an exit scan for a kid who is not inside
     invalid       nothing matches
@@ -67,16 +67,51 @@ def resolve(firm_id, code):
     return _lookup(firm_id, code)[0]
 
 
+def close_unused_session(ticket, at):
+    """A ticket that never got through the gate: its play session (opened at
+    the sale) is closed as a visit that didn't happen, so the kid stops
+    looking "inside" anywhere and can be sold a new ticket. Same shape as a
+    void. The money stays where it is -- the ticket's payment row -- and a
+    refund, if one is due, is still a manager's void. Does not commit."""
+    if not ticket.checkin_id or ticket.entered_at is not None:
+        return
+    checkin = db.session.get(CheckinSession, ticket.checkin_id)
+    if checkin is None or checkin.status != "checked_in":
+        return
+    checkin.status = "checked_out"
+    checkin.check_out_time = at
+    checkin.actual_duration = 0
+    checkin.total_amount = checkin.base_amount
+    checkin.notes = ((checkin.notes or "") + " · Ticket expired unused")[:500]
+
+
 def refresh(ticket, now=None):
     """Applies time-based expiry. Returns True when the status changed."""
     now = now or datetime.utcnow()
     if ticket.status == "not_entered" and now > ticket.valid_until:
         ticket.status = "expired"
+        close_unused_session(ticket, ticket.valid_until)
         return True
     if ticket.status == "active" and ticket.play_ends_at and now > ticket.play_ends_at:
         ticket.status = "expired"  # still physically inside until scanned out ("overstay")
         return True
     return False
+
+
+def expire_unused_tickets(now=None):
+    """Scheduled job: tickets past their validity that nobody scanned in are
+    expired and their play sessions closed (close_unused_session). Without
+    it a kid sold a ticket but never let in stays "playing" until somebody
+    happens to scan the band again. Returns the tickets it expired."""
+    now = now or datetime.utcnow()
+    done = []
+    for ticket in GateTicket.query.filter(GateTicket.status == "not_entered",
+                                          GateTicket.valid_until < now).all():
+        if refresh(ticket, now):
+            done.append(ticket)
+    if done:
+        db.session.commit()
+    return done
 
 
 def seconds_left(ticket, now=None):
@@ -290,11 +325,18 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         return _result(ticket, "expired", f"Expired — {why}", "in", operator, code, manual, now)
 
     settings = fm.get_settings(firm_id)
-    if settings.waiver_required and waivers.active_version(firm_id) is not None:
-        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now)
+    # The waiver must name *this* kid (waivers.covers). A kid who already went
+    # in on this ticket with a waiver checked isn't turned away on re-entry
+    # because the text was updated or the waiver lapsed since that entry.
+    rechecked = ticket.entered_at is not None and ticket.waiver_signature_id is not None
+    if settings.waiver_required and waivers.active_version(firm_id) is not None and not rechecked:
+        signature = waivers.valid_signature(firm_id, phone=ticket.phone, customer_id=ticket.customer_id, now=now,
+                                            child_id=ticket.child_id, child_name=ticket.child_name)
         if signature is None:
-            return _result(ticket, "no_waiver", "No signed waiver — ask the parent to sign before entry",
-                           "in", operator, code, manual, now, {"waiverUrl": waivers.signing_link(ticket.phone)})
+            message = waivers.refusal_message(firm_id, ticket.phone, ticket.customer_id, ticket.child_name, now)
+            link = waivers.request_for_ticket(ticket, now)
+            return _result(ticket, "no_waiver", message, "in", operator, code, manual, now,
+                           {"waiverUrl": f"/waiver?r={link.token}"})
         ticket.waiver_signature_id = signature.id
 
     if ticket.entered_at is None:

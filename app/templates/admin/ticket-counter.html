@@ -197,14 +197,14 @@ $('phoneForm').addEventListener('submit', async (e) => {
   $('tcParent').value = family.customer && family.customer.name && family.customer.name !== '—' ? family.customer.name : '';
   $('tcEmail').value = family.customer ? (family.customer.email || '') : '';
   $('familyBox').hidden = false;
-  renderKids();
-  renderWaiver();
+  renderKids();  // also draws the waiver box
   renderPasses();
   renderSummary();
   if (!kids.length) $('newKidName').focus();
 });
 
 function renderKids() {
+  renderWaiver();  // which of the selected kids the waiver covers
   if (!kids.length) {
     $('kidList').innerHTML = `<span class="adm-text-secondary">${family && family.found ? 'No kids on file yet' : 'New family'} — add each kid's name below.</span>`;
     return;
@@ -240,67 +240,107 @@ $('addKidForm').addEventListener('submit', (e) => {
   renderKids(); renderPasses(); renderSummary();
 });
 
+// ── Waiver: per kid ─────────────────────────────────────────────────────
+// The gate lets a kid in only when a signed waiver names that kid, so the
+// counter shows each selected kid's state, and the QR / Sign at counter open
+// a waiver request (/waiver?r=…) filled in with this family and the kids
+// still missing -- the parent retypes nothing and can't change the number.
+function kidCovered(k) {
+  const w = family.waiver || {};
+  if (k.childId && (w.coveredChildIds || []).includes(k.childId)) return true;
+  return (w.coveredNames || []).includes(k.name.trim().replace(/\s+/g, ' ').toLowerCase());
+}
+function missingKids() { return selectedKids().filter((k) => !kidCovered(k)); }
+
+let waiverLink = { key: null, url: null, pending: null };
+let waiverLinkSeq = 0;
+// A request link for the missing kids, made once per family/kids/parent
+// combination (a second render while one is being made reuses it).
+function requestWaiverLink(missing) {
+  const body = {
+    phone: family.phone, parentName: $('tcParent').value.trim(), email: $('tcEmail').value.trim(),
+    kids: missing.map((k) => (k.childId ? { childId: k.childId, name: k.name } : { name: k.name })),
+  };
+  const key = JSON.stringify(body);
+  if (waiverLink.key === key) return waiverLink.url ? Promise.resolve(waiverLink.url) : waiverLink.pending;
+  const pending = fmSend('/api/waivers/requests', 'POST', body).then((res) => {
+    if (waiverLink.key === key) waiverLink.url = res.url;
+    return res.url;
+  });
+  waiverLink = { key, url: null, pending };
+  pending.catch(() => { if (waiverLink.key === key) waiverLink = { key: null, url: null, pending: null }; });
+  return pending;
+}
+
 function renderWaiver() {
+  if (!family) return;
   const w = family.waiver || {};
   const box = $('waiverBox');
-  // Signed links made by the server for this family (a family already on
-  // file can only be signed for through one).
-  const links = family.waiverLinks || {};
-  const path = links.qr || `/waiver?phone=${encodeURIComponent(family.phone)}`;
   if (!w.required) {
     box.className = 'tc-waiver';
     box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Waivers are not required for entry at this branch.</div>';
     return;
   }
-  if (w.valid) {
+  const chosen = selectedKids();
+  const missing = missingKids();
+  const kidLine = chosen.length ? `<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${chosen.map((k) => kidCovered(k)
+    ? `<span class="fm-tag fm-tag-green"><i class="bi bi-check-lg"></i> ${escapeHtml(k.name)}</span>`
+    : `<span class="fm-tag fm-tag-red"><i class="bi bi-x-lg"></i> ${escapeHtml(k.name)} not on waiver</span>`).join('')}</div>` : '';
+  if (!chosen.length) {
+    box.className = 'tc-waiver';
+    box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Select the kids to see whether their waiver is signed.</div>';
+    return;
+  }
+  if (!missing.length) {
     const s = w.signature;
     box.className = 'tc-waiver is-ok';
     box.innerHTML = `<i class="bi bi-shield-fill-check tc-waiver-icon" style="color:var(--adm-green)"></i>
-      <div class="tc-waiver-text"><strong>Waiver signed</strong> by ${escapeHtml(s.parentName)} (v${s.versionNumber}) for ${escapeHtml((s.children || []).join(', '))}.
-      <div class="adm-text-secondary" style="font-size:.85rem">Valid until ${fmDate(s.expiresAt)}</div></div>`;
+      <div class="tc-waiver-text"><strong>Waiver signed for every kid selected</strong>${s ? `<div class="adm-text-secondary" style="font-size:.85rem">By ${escapeHtml(s.parentName)} (v${s.versionNumber}), valid until ${fmDate(s.expiresAt)}</div>` : ''}${kidLine}</div>`;
     return;
   }
+  const resign = w.needsResign && !w.valid
+    ? `<div style="font-size:.9rem;color:var(--adm-yellow)"><i class="bi bi-arrow-repeat"></i> The waiver text was updated (now v${w.activeVersion}; this family signed v${w.olderVersion}). They need to sign the new version.</div>` : '';
   box.className = 'tc-waiver is-missing';
-  box.innerHTML = `<img class="tc-waiver-qr" src="/qr.svg?s=200&path=${encodeURIComponent(path)}" alt="QR code for the parent to open the waiver on their phone">
-    <div class="tc-waiver-text"><strong>Waiver needed before entry</strong>
-      <div style="font-size:.9rem">Ask the parent to scan this QR with their phone and sign (version ${w.activeVersion}). You can still sell now — the gate checks it at entry.</div>
+  box.innerHTML = `<div class="tc-waiver-qr" id="waiverQr" style="display:grid;place-items:center;font-size:.8rem" aria-live="polite">Preparing QR…</div>
+    <div class="tc-waiver-text"><strong>${w.valid ? 'Add kids to the waiver' : 'Waiver needed before entry'}</strong>${kidLine}${resign}
+      <div style="font-size:.9rem;margin-top:4px">Ask the parent to scan this QR and sign. It opens the waiver already filled in with this family and the kids marked ✗. You can still sell now: the gate checks each kid at entry.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter"><i class="bi bi-pen"></i> Sign at counter</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter" disabled><i class="bi bi-pen"></i> Sign at counter</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRecheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
-      </div></div>`;
-  $('btnSignCounter').onclick = () => window.open(links.counter || (path + '&channel=counter'), '_blank', 'noopener');
+      </div><div class="fm-error" id="waiverLinkError"></div></div>`;
   $('btnRecheck').onclick = recheckWaiver;
+  const seq = ++waiverLinkSeq;
+  requestWaiverLink(missing).then((url) => {
+    if (seq !== waiverLinkSeq || !$('waiverQr')) return;
+    $('waiverQr').outerHTML = `<img class="tc-waiver-qr" id="waiverQr" src="/qr.svg?s=200&path=${encodeURIComponent(url)}" alt="QR code for the parent to open the waiver on their phone">`;
+    $('btnSignCounter').disabled = false;
+    $('btnSignCounter').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
+  }).catch((err) => {
+    if (seq !== waiverLinkSeq || !$('waiverLinkError')) return;
+    $('waiverQr').textContent = 'No QR';
+    $('waiverLinkError').textContent = err.message;
+  });
 }
 async function recheckWaiver() {
   if (!family) return;
-  const wasValid = !!(family.waiver && family.waiver.valid);
+  const before = missingKids().length;
   const w = await apiGet(`/api/waivers/status?phone=${family.phone}`);
-  if (!w) return;
-  family.waiver = w; renderWaiver();
-  if (!w.valid) return;
-  // The waiver just arrived: it may have added the family and its kids, so
-  // load them, as pressing Find again would.
-  if (!wasValid) await refreshFamily();
-  showToast('Waiver received ✓');
+  if (!w || !family) return;
+  family.waiver = w;
+  // Kids saved since (signing the waiver adds them to the family) get their id.
+  (w.kids || []).forEach((wk) => {
+    const k = kids.find((x) => !x.childId && x.name.trim().toLowerCase() === wk.name.trim().toLowerCase());
+    if (k) k.childId = wk.childId;
+  });
+  renderWaiver();
+  if (before && !missingKids().length) showToast('Waiver received ✓');
 }
-async function refreshFamily() {
-  let fresh;
-  try { fresh = await fmGet(`/api/tickets/family?phone=${family.phone}`); } catch (err) { return; }
-  const prior = new Map(kids.filter((k) => k.childId).map((k) => [k.childId, k.on]));
-  const blocked = new Set((fresh.activeTickets || []).map((t) => t.childId));
-  const onFile = (fresh.kids || []).map((k) => ({
-    childId: k.id, name: k.name, blocked: blocked.has(k.id),
-    on: !blocked.has(k.id) && (prior.has(k.id) ? prior.get(k.id) : true),
-  }));
-  const names = new Set(onFile.map((k) => k.name.toLowerCase()));
-  // Keep kids reception typed that the waiver did not add.
-  kids = onFile.concat(kids.filter((k) => !k.childId && !names.has(k.name.toLowerCase())));
-  family = fresh;
-  if (!$('tcParent').value.trim() && fresh.customer && fresh.customer.name && fresh.customer.name !== '—') $('tcParent').value = fresh.customer.name;
-  renderKids(); renderWaiver(); renderPasses(); renderSummary();
-}
-// While a waiver is outstanding, keep an eye out for the parent's signature.
-startPolling(() => { if (family && family.waiver && family.waiver.required && !family.waiver.valid && !$('saleView').hidden) recheckWaiver(); }, 8000);
+// The link carries the parent's name and email: a fresh one after they change.
+['tcParent', 'tcEmail'].forEach((id) => $(id).addEventListener('change', renderWaiver));
+// While a selected kid's waiver is outstanding, keep an eye out for the signature.
+startPolling(() => {
+  if (family && family.waiver && family.waiver.required && !$('saleView').hidden && missingKids().length) recheckWaiver();
+}, 8000);
 
 // ── Pricing (display only — the server prices the sale) ────────────────
 function gstOf(amount, rate) { return rate > 0 ? Math.round(amount * rate / (100 + rate) * 100) / 100 : 0; }

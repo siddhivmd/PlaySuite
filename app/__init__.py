@@ -57,6 +57,7 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        ("fm_settings", "waiver_before_sale", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "overtime_payment_method", "VARCHAR(20)"),
         ("checkin_sessions", "extended", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "extension_amount", "DECIMAL(10,2) NOT NULL DEFAULT 0"),
@@ -181,6 +182,9 @@ def _ensure_schema(app):
         # booking on record: the lines were not kept and the address unknown.
         ("party_bookings", "price_lines_json", "TEXT NULL"),
         ("party_bookings", "client_ip", "VARCHAR(45) NULL"),
+        # Waivers name each kid they cover (NULL = an older, name-only one).
+        ("waiver_signatures", "child_ids_json", "TEXT NULL"),
+        ("waiver_signatures", "request_id", "INT NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);

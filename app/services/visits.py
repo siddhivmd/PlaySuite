@@ -241,6 +241,20 @@ def next_invoice_number(now, firm):
     return f"INV-{firm.code}-{stamp}"
 
 
+def awaiting_gate_ids():
+    """Visits whose gate ticket was sold but never scanned in.
+
+    A ticket sale opens the kid's session straight away (status checked_in)
+    so the bill exists, but the kid is not on the floor until the gate lets
+    them in -- and the gate refuses entry without a waiver, or the family may
+    simply not have walked in yet. Every "who is playing" list, count and job
+    leaves these out. A subquery of CheckinSession ids."""
+    from ..fm_models import GateTicket
+
+    return db.session.query(GateTicket.checkin_id).filter(
+        GateTicket.checkin_id.isnot(None), GateTicket.entered_at.is_(None))
+
+
 def open_session_error(child, firm):
     """A VisitError if this kid is already inside somewhere, else None.
 
@@ -252,6 +266,16 @@ def open_session_error(child, firm):
     open_session = CheckinSession.query.filter_by(child_id=child.id, status="checked_in").first()
     if not open_session:
         return None
+    from ..fm_models import GateTicket
+
+    unused = GateTicket.query.filter(GateTicket.checkin_id == open_session.id,
+                                     GateTicket.entered_at.is_(None)).first()
+    if unused is not None:
+        return VisitError(
+            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}) — scan it at the gate, "
+                 f"or void it before checking in another way",
+            code="KID_HAS_UNUSED_TICKET", checkinId=open_session.id,
+        )
     if open_session.firm_id != firm.id:
         other = db.session.get(Firm, open_session.firm_id)
         where = other.name if other else "another branch"

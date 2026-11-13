@@ -41,6 +41,7 @@ def run_once():
         ("party holds", party_booking.run_scheduled),
         # Kids still "inside" from a previous day, never scanned out.
         ("gate end-of-day close", gate.close_previous_days),
+        ("unused tickets", gate.expire_unused_tickets),
     ):
         try:
             result = job()

@@ -15,7 +15,7 @@ from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
 from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
-from ..models import Child, Customer
+from ..models import Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import gate, ticketing, waivers
@@ -123,27 +123,51 @@ def any_qr():
     return _svg(ticketing.qr_svg(request.host_url.rstrip("/") + path, size=size))
 
 
+def _public_firm(token):
+    """The branch a public waiver page works for, and the request behind its
+    link: the request's branch when the link has one (a counter / gate link),
+    else the main branch (someone opening /waiver themselves). An expired or
+    unknown link is an error, never silently the main branch."""
+    if token:
+        req = waivers.request_by_token(token)
+        if req is None:
+            raise fm.FmError("This waiver link has expired. Please ask at reception for a new one.", 410)
+        return db.session.get(Firm, req.firm_id), req
+    return fm.default_firm(), None
+
+
 @gate_bp.route("/api/public/waiver", methods=["GET"])
 def public_waiver():
-    firm = fm.default_firm()
+    """The active waiver text; with ?r=<token>, that branch's text and the
+    family's details to fill in."""
+    try:
+        firm, req = _public_firm(request.args.get("r"))
+    except fm.FmError as exc:
+        return _fail(exc)
     version = waivers.active_version(firm.id) if firm else None
     if version is None:
         return jsonify({"error": "No waiver is published yet"}), 404
     settings = fm.get_settings(firm.id)
+    body = {**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name}
+    if req is not None:
+        body["prefill"] = waivers.request_prefill(req)
     db.session.commit()
-    return jsonify({**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name})
+    return jsonify(body)
 
 
 @gate_bp.route("/api/public/waivers", methods=["POST"])
 def public_sign_waiver():
-    firm = fm.default_firm()
-    if firm is None:
-        return jsonify({"error": "Not available"}), 404
     data = request.get_json(silent=True) or {}
     try:
+        firm, req = _public_firm(data.get("requestToken"))
+        if firm is None:
+            return jsonify({"error": "Not available"}), 404
         row = waivers.sign(firm, data, ip_address=request.headers.get("X-Forwarded-For", request.remote_addr),
-                           user_agent=request.headers.get("User-Agent"))
+                           user_agent=request.headers.get("User-Agent"), request=req)
         db.session.commit()
+    except waivers.NameCheck as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "suggestions": exc.suggestions}), 409
     except fm.FmError as exc:
         return _fail(exc)
     notify("waiver_signed", firm_id=firm.id, phone=row.phone, email=row.email or None,
@@ -455,6 +479,22 @@ def waiver_status():
     result = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
     db.session.commit()
     return jsonify(result)
+
+
+@gate_bp.route("/api/waivers/requests", methods=["POST"])
+@role_required(*fm.GATE)
+@firm_required
+def create_waiver_request():
+    """A waiver link for the parent (QR / Sign at counter): ``{phone,
+    parentName?, email?, kids: [{childId?, name}]}`` → ``{token, url}``."""
+    try:
+        row = waivers.create_request(db.session.get(Firm, g.firm_id), request.get_json(silent=True) or {},
+                                     by_name=fm.actor_name())
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify({"token": row.token, "url": f"/waiver?r={row.token}",
+                    "expiresAt": row.expires_at.isoformat() + "Z", "kids": row.kids}), 201
 
 
 @gate_bp.route("/api/waivers/versions", methods=["GET"])
