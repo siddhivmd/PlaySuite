@@ -122,6 +122,11 @@ class BaseConfig:
     # Online payments run on the simulated gateway (services.payment_gateway);
     # these sign its callbacks and webhooks. Derived from SECRET_KEY if unset.
     PAYMENT_GATEWAY = os.environ.get("PAYMENT_GATEWAY", "simulated")
+    # The simulator lets anyone "pay" without money moving, so outside
+    # development, tests and the DEMO=1 client demo it is switched off unless
+    # this is set to true on purpose (services.payment_gateway.simulator_enabled).
+    PAYMENT_SIMULATOR_ALLOWED = os.environ.get("PAYMENT_SIMULATOR_ALLOWED", "false").lower() == "true"
+    DEMO_MODE = os.environ.get("DEMO") == "1"
     PAYMENT_SIM_SECRET = os.environ.get("PAYMENT_SIM_SECRET", "")
     PAYMENT_SIM_WEBHOOK_SECRET = os.environ.get("PAYMENT_SIM_WEBHOOK_SECRET", "")
     # Customer notifications (services.notify): simulated and logged unless
@@ -141,6 +146,19 @@ class DevelopmentConfig(BaseConfig):
 
 class ProductionConfig(BaseConfig):
     DEBUG = False
+    # create_app refuses to start on placeholder secrets (see WEAK_SECRETS).
+    ENFORCE_SECRETS = True
+
+
+# Values that must never sign tokens on a real server: with a known key anyone
+# can forge a login (create_app refuses to start with them in production).
+WEAK_SECRETS = {"", "CHANGE_ME", "changeme", "secret", "dev"}
+
+
+def insecure_settings(config):
+    """Names of secret settings still on a placeholder value."""
+    return [name for name in ("SECRET_KEY", "JWT_SECRET_KEY")
+            if str(config.get(name) or "").strip() in WEAK_SECRETS or len(str(config.get(name) or "")) < 16]
 
 
 class TestingConfig(BaseConfig):

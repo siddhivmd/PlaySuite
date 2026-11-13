@@ -133,6 +133,20 @@ class AuthToken(db.Model):
     active_firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=True)
 
 
+class RateEvent(db.Model):
+    """One row per counted attempt (services.ratelimit): wrong passwords,
+    public waiver signings, public party holds. Shared by every worker
+    process, unlike an in-memory counter. Rows older than the longest window
+    are pruned as new ones are written."""
+    __tablename__ = "rate_events"
+    __table_args__ = (db.Index("ix_rate_events_action_key_at", "action", "key", "created_at"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    action = db.Column(db.String(30), nullable=False)
+    key = db.Column(db.String(300), nullable=False, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class Customer(db.Model):
     """A parent/guardian. Phone number is the single lookup key used at
     check-in — a family is always found (or created) by phone."""

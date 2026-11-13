@@ -923,8 +923,12 @@
       const paidMethod = (order.payments.find((p) => p.kind === 'payment') || {}).method || 'cash';
       renderChoiceButtons($('refundMethod'), ['cash', 'upi', 'card'].map((m) => ({ value: m, label: fmMethod(m) })), paidMethod);
       $('refundLines').innerHTML = `<div class="adm-text-secondary" style="margin-bottom:6px;">Choose how many of each item to refund.</div>` +
-        order.lines.map((l) => `<div class="pos-split-row"><div>${escapeHtml(l.name)}<div class="adm-text-secondary" style="font-size:.8rem;">${fmMoney(l.lineTotal)} for ${l.quantity}</div></div>
-          <input type="number" class="adm-form-control" min="0" max="${l.quantity}" step="1" value="${l.quantity}" data-line="${l.id}" aria-label="Quantity to refund"><span></span></div>`).join('');
+        // Only what hasn't been refunded yet can be refunded (refundedQty).
+        order.lines.filter((l) => l.quantity - (l.refundedQty || 0) > 0).map((l) => {
+          const left = l.quantity - (l.refundedQty || 0);
+          return `<div class="pos-split-row"><div>${escapeHtml(l.name)}<div class="adm-text-secondary" style="font-size:.8rem;">${fmMoney(l.lineTotal)} for ${l.quantity}${l.refundedQty ? ` · ${l.refundedQty} already refunded` : ''}</div></div>
+          <input type="number" class="adm-form-control" min="0" max="${left}" step="1" value="${left}" data-line="${l.id}" aria-label="Quantity to refund"><span></span></div>`;
+        }).join('');
     }
     fmOpenModal('refundModal');
   }

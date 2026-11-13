@@ -26,12 +26,17 @@ from ..models import Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import party_booking as pb
-from ..services import pos
+from ..services import pos, ratelimit
 from ..services.validation import has_markup_chars
 
 party_bp = Blueprint("party", __name__)
 
 PARTY_DESK = ("super_admin", "manager", "staff", "party_manager")
+
+# Each public hold locks a room/slot until it is paid or lapses, so holds are
+# throttled: without this one script could keep the whole calendar unbookable.
+HOLDS_PER_IP_PER_HOUR = 10
+HOLDS_PER_PHONE_PER_DAY = 5
 
 
 def _err(exc):
@@ -122,6 +127,14 @@ def public_hold():
     data = request.get_json(silent=True) or {}
     if not data.get("acceptTerms"):
         return jsonify({"error": "Please accept the booking terms to continue"}), 400
+    ip = ratelimit.client_ip()
+    phone = str(data.get("phone") or "").strip()[:30]
+    if (ratelimit.too_many("party_hold_ip", ip, HOLDS_PER_IP_PER_HOUR, timedelta(hours=1))
+            or ratelimit.too_many("party_hold_phone", phone, HOLDS_PER_PHONE_PER_DAY, timedelta(days=1))):
+        return jsonify({"error": "Too many booking attempts. Please try again later or call us to book."}), 429
+    ratelimit.record("party_hold_ip", ip)
+    ratelimit.record("party_hold_phone", phone)
+    db.session.commit()
     try:
         firm = _public_firm()
         booking = pb.create_booking(firm, data, source="online")
