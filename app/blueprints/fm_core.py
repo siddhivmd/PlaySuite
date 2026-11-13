@@ -19,6 +19,7 @@ _SETTING_FIELDS = {
     # camelCase key: (attribute, type, min, max)
     "waiverRequired": ("waiver_required", bool, None, None),
     "waiverValidityDays": ("waiver_validity_days", int, 1, 3650),
+    "waiverBeforeSale": ("waiver_before_sale", bool, None, None),
     "ticketValidityHours": ("ticket_validity_hours", int, 1, 72),
     "reentryAllowed": ("reentry_allowed", bool, None, None),
     "maxReentries": ("max_reentries", int, 0, 20),

@@ -50,16 +50,51 @@ def resolve(firm_id, code):
     return None
 
 
+def close_unused_session(ticket, at):
+    """A ticket that never got through the gate: its play session (opened at
+    the sale) is closed as a visit that didn't happen, so the kid stops
+    looking "inside" anywhere and can be sold a new ticket. Same shape as a
+    void. The money stays where it is -- the ticket's payment row -- and a
+    refund, if one is due, is still a manager's void. Does not commit."""
+    if not ticket.checkin_id or ticket.entered_at is not None:
+        return
+    checkin = db.session.get(CheckinSession, ticket.checkin_id)
+    if checkin is None or checkin.status != "checked_in":
+        return
+    checkin.status = "checked_out"
+    checkin.check_out_time = at
+    checkin.actual_duration = 0
+    checkin.total_amount = checkin.base_amount
+    checkin.notes = ((checkin.notes or "") + " · Ticket expired unused")[:500]
+
+
 def refresh(ticket, now=None):
     """Applies time-based expiry. Returns True when the status changed."""
     now = now or datetime.utcnow()
     if ticket.status == "not_entered" and now > ticket.valid_until:
         ticket.status = "expired"
+        close_unused_session(ticket, ticket.valid_until)
         return True
     if ticket.status == "active" and ticket.play_ends_at and now > ticket.play_ends_at:
         ticket.status = "expired"  # still physically inside until scanned out ("overstay")
         return True
     return False
+
+
+def expire_unused_tickets(now=None):
+    """Scheduled job: tickets past their validity that nobody scanned in are
+    expired and their play sessions closed (close_unused_session). Without
+    it a kid sold a ticket but never let in stays "playing" until somebody
+    happens to scan the band again. Returns the tickets it expired."""
+    now = now or datetime.utcnow()
+    done = []
+    for ticket in GateTicket.query.filter(GateTicket.status == "not_entered",
+                                          GateTicket.valid_until < now).all():
+        if refresh(ticket, now):
+            done.append(ticket)
+    if done:
+        db.session.commit()
+    return done
 
 
 def seconds_left(ticket, now=None):

@@ -172,6 +172,15 @@ def sell(firm, admin, data):
     email = (data.get("email") or "").strip()
     pricing = quote(firm.id, ticket_type, len(kids), data, admin)
     settings = fm.get_settings(firm.id)
+    # Branch setting (Passes & Waivers > Rules): no sale until the family has a
+    # valid waiver. Off by default -- many counters sell first and let the
+    # parent sign on their phone while the bands are printed.
+    if settings.waiver_before_sale and settings.waiver_required:
+        from . import waivers
+        if waivers.active_version(firm.id) is not None and \
+                waivers.valid_signature(firm.id, phone=phone) is None:
+            raise fm.FmError("This branch needs the waiver signed before the ticket is sold. "
+                             "Ask the parent to scan the waiver QR code, then sell.", 409)
     created = {}
 
     def assign():
@@ -191,7 +200,19 @@ def sell(firm, admin, data):
             seen.add(child.id)
             open_session = CheckinSession.query.filter_by(child_id=child.id, status="checked_in").first()
             if open_session:
-                raise fm.FmError(f"{child.name} is already inside on another bill", 409)
+                unused = GateTicket.query.filter(GateTicket.checkin_id == open_session.id,
+                                                 GateTicket.entered_at.is_(None)).first()
+                if unused is None:
+                    raise fm.FmError(f"{child.name} is already inside on another bill", 409)
+                # Sold earlier but never scanned in. Expired: its session is
+                # closed now and a new ticket can be sold. Still valid: a
+                # second sale would charge the family twice, so say which
+                # ticket to use (or void).
+                from .gate import refresh
+                if not refresh(unused, now):
+                    raise fm.FmError(
+                        f"{child.name} already has an unused ticket ({unused.ticket_number}) — scan it at the "
+                        f"gate, or void it to sell a new one", 409)
             children.append(child)
 
         order = TicketOrder(

@@ -42,6 +42,7 @@
       <form class="fm-panel" id="rulesForm" style="max-width:720px">
         <div class="adm-form-stack">
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rWaiverRequired" style="width:20px;height:20px"> Signed waiver required for entry</label>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rWaiverBeforeSale" style="width:20px;height:20px"> Waiver must be signed before a ticket can be sold</label>
           <div class="adm-form-pair">
             <div><label class="adm-form-label" for="rWaiverDays">Waiver valid for (days)</label><input type="number" class="adm-form-control" id="rWaiverDays" min="1" max="3650"></div>
             <div><label class="adm-form-label" for="rValidity">Unused ticket valid for (hours)</label><input type="number" class="adm-form-control" id="rValidity" min="1" max="72"></div>
@@ -219,6 +220,7 @@ async function loadRules() {
   const s = await apiGet('/api/fm/settings');
   if (!s) return;
   $('rWaiverRequired').checked = s.waiverRequired; $('rWaiverDays').value = s.waiverValidityDays;
+  $('rWaiverBeforeSale').checked = !!s.waiverBeforeSale;
   $('rValidity').value = s.ticketValidityHours; $('rReentry').checked = s.reentryAllowed;
   $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
 }
@@ -227,6 +229,7 @@ $('rulesForm').addEventListener('submit', async (e) => {
   try {
     await fmSend('/api/fm/settings', 'PATCH', {
       waiverRequired: $('rWaiverRequired').checked, waiverValidityDays: Number($('rWaiverDays').value),
+      waiverBeforeSale: $('rWaiverBeforeSale').checked,
       ticketValidityHours: Number($('rValidity').value), reentryAllowed: $('rReentry').checked,
       maxReentries: Number($('rMaxReentries').value), playCapacity: Number($('rCapacity').value),
       staffDiscountLimitPercent: Number($('rDiscount').value),

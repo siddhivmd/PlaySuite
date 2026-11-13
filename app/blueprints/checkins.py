@@ -45,6 +45,11 @@ def list_checkins():
     status = request.args.get("status")
     if status:
         query = query.filter_by(status=status)
+    if status == "checked_in":
+        # Sold at the ticket counter but not through the gate yet (no waiver,
+        # or not walked in): not playing. They are on Play Sessions as
+        # "not entered" until the gate scans them in.
+        query = query.filter(~CheckinSession.id.in_(visits.awaiting_gate_ids()))
     bill_number = request.args.get("billNumber")
     if bill_number:
         query = query.filter_by(bill_number=bill_number)

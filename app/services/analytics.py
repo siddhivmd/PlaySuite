@@ -213,7 +213,12 @@ def todays_summary(firm_id=None, date_str=None):
     upi = round(upi + events["eventUpi"], 2)
 
     completed = [c for c in checkins if c.status == "checked_out"]
-    active = [c for c in checkins if c.status == "checked_in"]
+    # Not counting tickets sold but never scanned in at the gate.
+    from .visits import awaiting_gate_ids
+
+    waiting = {row[0] for row in awaiting_gate_ids()} if any(
+        c.status == "checked_in" for c in checkins) else set()
+    active = [c for c in checkins if c.status == "checked_in" and c.id not in waiting]
     times = [c.check_in_time for c in checkins]
     cancellations = todays_cancellations(date_str=date_str, firm_id=firm_id)
     today_ist = (datetime.utcnow() + IST_OFFSET).date()

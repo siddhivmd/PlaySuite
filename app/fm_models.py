@@ -46,6 +46,9 @@ class FmSettings(db.Model):
     # Ticketing / gate
     waiver_required = db.Column(db.Boolean, nullable=False, default=True)
     waiver_validity_days = db.Column(db.Integer, nullable=False, default=365)
+    # Refuse to sell a ticket until the family has a valid waiver (otherwise
+    # the waiver is only checked at the gate).
+    waiver_before_sale = db.Column(db.Boolean, nullable=False, default=False)
     # A ticket not used by then can no longer enter (same-day validity).
     ticket_validity_hours = db.Column(db.Integer, nullable=False, default=12)
     # Re-entry: out and back in, while play time is left, at most this often.
@@ -75,6 +78,7 @@ class FmSettings(db.Model):
         return {
             "waiverRequired": self.waiver_required,
             "waiverValidityDays": self.waiver_validity_days,
+            "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
