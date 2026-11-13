@@ -11,17 +11,24 @@ Public (no sign-in; addressed by unguessable token)
     POST /api/public/waivers                sign the waiver
 Staff API — see the route docstrings below.
 """
+from datetime import timedelta
+
 from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
 from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
-from ..models import Child, Customer, Firm
+from ..models import CheckinSession, Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
-from ..services import gate, ticketing, waivers
+from ..services import gate, pos, ratelimit, ticketing, waivers
+from ..services.fm_common import FmError
 from ..services.notify import notify
 
 gate_bp = Blueprint("gate", __name__)
+
+# Public waiver signing (no sign-in): see public_sign_waiver.
+WAIVERS_PER_PHONE_PER_DAY = 5
+WAIVERS_PER_IP_PER_HOUR = 60
 
 
 def _fail(exc):
@@ -158,12 +165,21 @@ def public_waiver():
 @gate_bp.route("/api/public/waivers", methods=["POST"])
 def public_sign_waiver():
     data = request.get_json(silent=True) or {}
+    # Anyone can call this, so it is throttled: a few signings per mobile
+    # number a day (each one messages that number), and a cap per device/IP
+    # that a busy counter tablet stays well under.
+    ip = ratelimit.client_ip()
+    phone = str(data.get("phone") or "").strip()[:30]
+    if (ratelimit.too_many("waiver_phone", phone, WAIVERS_PER_PHONE_PER_DAY, timedelta(days=1))
+            or ratelimit.too_many("waiver_ip", ip, WAIVERS_PER_IP_PER_HOUR, timedelta(hours=1))):
+        return jsonify({"error": "Too many waivers have been signed from here. Please ask at the counter."}), 429
     try:
         firm, req = _public_firm(data.get("requestToken"))
         if firm is None:
             return jsonify({"error": "Not available"}), 404
-        row = waivers.sign(firm, data, ip_address=request.headers.get("X-Forwarded-For", request.remote_addr),
-                           user_agent=request.headers.get("User-Agent"), request=req)
+        row = waivers.sign(firm, data, ip_address=ip, user_agent=request.headers.get("User-Agent"), request=req)
+        ratelimit.record("waiver_phone", phone)
+        ratelimit.record("waiver_ip", ip)
         db.session.commit()
     except waivers.NameCheck as exc:
         db.session.rollback()
@@ -441,8 +457,33 @@ def override(ticket_id):
         return jsonify({"error": "action must be in or out"}), 400
     if not reason:
         return jsonify({"error": "Give a reason for the manual override"}), 400
+    # A manual check-out closes the play session like any other, so it has to
+    # say what happens to the café tab: paid now, or left unpaid with a reason
+    # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
+    tab_orders, tab_done = [], None
+    if action == "out" and ticket.inside:
+        tab_orders = gate.exit_tab_orders(ticket)
+        try:
+            tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                               required=True)
+            db.session.commit()
+        except pos.TabNeedsAnswer as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message, "openTab": exc.tab}), 409
+        except FmError as exc:
+            db.session.rollback()
+            return jsonify({"error": exc.message}), exc.status
     fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
     result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
+    if tab_done and tab_done["action"] == "left":
+        pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
+        db.session.commit()
+    if tab_done:
+        result["tabDone"] = tab_done
+        if tab_done["action"] == "settled" and result.get("result") != "exit":
+            # Paid first, then the exit was refused: say the money was taken.
+            result["message"] = (f"The café tab ({fm.rupees(tab_done['total'])}) was paid, but the check-out "
+                                 f"did not go through: {result.get('message', '')}")
     return jsonify(result)
 
 
@@ -457,15 +498,30 @@ def void(ticket_id):
     method = data.get("refundMethod") or "cash"
     if method not in ("cash", "upi", "card"):
         return jsonify({"error": "Refund method must be cash, UPI or card"}), 400
+    # Voiding closes the ticket's play session, so the café tab on it is asked
+    # about like at a check-out: paid now or left unpaid with a reason. The
+    # void, the tab payment and the note are one transaction.
+    checkin = db.session.get(CheckinSession, ticket.checkin_id) if ticket.checkin_id else None
+    tab_orders = pos.checkout_tab(checkin) if checkin is not None and checkin.status == "checked_in" else []
     try:
         refund = data.get("refundAmount") or 0
         if isinstance(refund, bool) or not isinstance(refund, (int, float)):
             raise fm.FmError("Refund must be a number")
         gate.void_ticket(ticket, data.get("reason"), refund, method)
+        tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
+                                           required=True)
+        if tab_done and tab_done["action"] == "left":
+            pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)
         db.session.commit()
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
     except fm.FmError as exc:
         return _fail(exc)
-    return jsonify(ticket.to_dict())
+    body = ticket.to_dict()
+    if tab_done:
+        body["tabDone"] = tab_done
+    return jsonify(body)
 
 
 # ── Waivers (staff) ──────────────────────────────────────────────────────

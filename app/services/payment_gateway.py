@@ -54,6 +54,24 @@ def register_capture_handler(source_type, fn, check=None):
         _PAYABLE_CHECKS[source_type] = check
 
 
+def simulator_enabled():
+    """The simulator confirms payments without money moving, so it only runs
+    where that is intended: development, tests, the DEMO=1 client demo, or a
+    server that set PAYMENT_SIMULATOR_ALLOWED=true on purpose. Any other
+    PAYMENT_GATEWAY value has no implementation yet and is refused rather
+    than silently simulated."""
+    cfg = current_app.config
+    if (cfg.get("PAYMENT_GATEWAY") or SIMULATED).strip().lower() != SIMULATED:
+        return False
+    return bool(cfg.get("DEBUG") or cfg.get("TESTING") or cfg.get("DEMO_MODE")
+                or cfg.get("PAYMENT_SIMULATOR_ALLOWED"))
+
+
+def _require_gateway():
+    if not simulator_enabled():
+        raise FmError("Online payment is not available yet. Please pay at the counter.", 503)
+
+
 def _secret():
     return (current_app.config.get("PAYMENT_SIM_SECRET")
             or hashlib.sha256(("sim:" + str(current_app.config.get("SECRET_KEY"))).encode()).hexdigest())
@@ -76,6 +94,7 @@ def sign_webhook(raw_body):
 def create_order(firm, *, source_type, source_id, amount, purpose, return_url,
                  description="", customer_name="", customer_phone=""):
     """Creates the gateway order for a server-computed amount. Does not commit."""
+    _require_gateway()
     amount = money(amount)
     if amount <= 0:
         raise FmError("Nothing to pay")
@@ -113,8 +132,22 @@ def checkout_payload(order):
     }
 
 
-def get_order(order_ref):
-    order = GatewayOrder.query.filter_by(order_ref=order_ref).first()
+def expire_open_orders(source_type, source_id):
+    """Retires every unpaid checkout for one booking/bill, so an old payment
+    link can't be completed after the amount owed has changed (a newer link
+    was opened, or the balance was paid at the counter). Does not commit."""
+    for order in GatewayOrder.query.filter(
+            GatewayOrder.source_type == source_type, GatewayOrder.source_id == source_id,
+            GatewayOrder.status.in_(("created", "failed"))).with_for_update():
+        order.status = "expired"
+        order.failure_reason = "Replaced by a newer payment"
+
+
+def get_order(order_ref, lock=False):
+    query = GatewayOrder.query.filter_by(order_ref=order_ref)
+    if lock:
+        query = query.with_for_update()
+    order = query.first()
     if order is None:
         raise FmError("Payment not found", 404)
     return order
@@ -125,6 +158,7 @@ def simulate_checkout(order_ref, outcome, method="upi"):
     Returns what Razorpay's checkout hands the browser on success, or a
     failure description. Never applies the payment — the browser must bring
     the signature back to ``verify_and_capture``, exactly as with Razorpay."""
+    _require_gateway()
     order = get_order(order_ref)
     if order.status == "paid":
         raise FmError("This payment has already been completed — you've already paid, and nothing more was taken.",
@@ -157,7 +191,9 @@ def simulate_checkout(order_ref, outcome, method="upi"):
 
 def verify_and_capture(order_ref, payment_id, signature):
     """Checks the signature and applies the payment once. Returns the order."""
-    order = get_order(order_ref)
+    _require_gateway()
+    # Locked: the browser callback and the webhook can arrive together.
+    order = get_order(order_ref, lock=True)
     expected = sign(order.order_ref, payment_id or "")
     if not signature or not hmac.compare_digest(expected, signature):
         raise FmError("Payment verification failed", 400)
@@ -186,6 +222,7 @@ def _capture(order, payment_id):
 
 def handle_webhook(raw_body, signature_header):
     """``payment.captured`` / ``payment.failed`` events. Signature first."""
+    _require_gateway()
     expected = sign_webhook(raw_body or b"")
     if not signature_header or not hmac.compare_digest(expected, signature_header):
         raise FmError("Invalid webhook signature", 401)
@@ -197,7 +234,7 @@ def handle_webhook(raw_body, signature_header):
     order_ref, payment_id = entity.get("order_id"), entity.get("id")
     if not order_ref or not payment_id:
         raise FmError("Webhook is missing the order or payment id", 400)
-    order = get_order(order_ref)
+    order = get_order(order_ref, lock=True)
     if event.get("event") == "payment.captured":
         _capture(order, payment_id)
         return {"status": "captured", "orderRef": order_ref}

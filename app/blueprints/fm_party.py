@@ -26,11 +26,17 @@ from ..models import Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import party_booking as pb
+from ..services import pos, ratelimit
 from ..services.validation import has_markup_chars
 
 party_bp = Blueprint("party", __name__)
 
 PARTY_DESK = ("super_admin", "manager", "staff", "party_manager")
+
+# Each public hold locks a room/slot until it is paid or lapses, so holds are
+# throttled: without this one script could keep the whole calendar unbookable.
+HOLDS_PER_IP_PER_HOUR = 10
+HOLDS_PER_PHONE_PER_DAY = 5
 
 
 def _err(exc):
@@ -128,6 +134,14 @@ def public_hold():
     data = request.get_json(silent=True) or {}
     if not data.get("acceptTerms"):
         return jsonify({"error": "Please accept the booking terms to continue"}), 400
+    ip = ratelimit.client_ip()
+    phone = str(data.get("phone") or "").strip()[:30]
+    if (ratelimit.too_many("party_hold_ip", ip, HOLDS_PER_IP_PER_HOUR, timedelta(hours=1))
+            or ratelimit.too_many("party_hold_phone", phone, HOLDS_PER_PHONE_PER_DAY, timedelta(days=1))):
+        return jsonify({"error": "Too many booking attempts. Please try again later or call us to book."}), 429
+    ratelimit.record("party_hold_ip", ip)
+    ratelimit.record("party_hold_phone", phone)
+    db.session.commit()
     try:
         firm = _public_firm()
         # remote_addr is the real client: wsgi.py's ProxyFix trusts the one
@@ -196,6 +210,9 @@ def _detail(booking):
     data["display"] = {"date": pb.fmt_day(booking.party_date),
                        "time": f"{pb.fmt_time(booking.start_time)} – {pb.fmt_time(booking.end_time)}"}
     data["gst"] = pb.booking_gst(booking)
+    # Café orders put on the party's bill and not paid yet (collected when
+    # the party is marked completed).
+    data["cafeTab"] = pos.tab_summary(pos.party_tab(booking))
     return data
 
 
@@ -377,6 +394,9 @@ def staff_cancel(booking_id):
         # refundAmount + refundMethod (one method) still works.
         booking = pb.cancel(_booking(booking_id), data.get("reason"), data.get("refundAmount") or 0, method,
                             refunds=data.get("refunds"))
+        # Any café orders already on the party's bill stay owed, with a note.
+        if pos.note_unpaid_tab(pos.party_tab(booking), "Party cancelled with café orders unpaid"):
+            db.session.commit()
         return jsonify(_detail(booking))
     except fm.FmError as exc:
         return _err(exc)
@@ -386,8 +406,26 @@ def staff_cancel(booking_id):
 @role_required(*fm.PARTY_ADMIN)
 @firm_required
 def staff_complete(booking_id):
+    """Marks the party done. Café orders put on the party's bill are settled
+    here, like a kid's tab at check-out: ``tab: {orderIds, action: settle |
+    leave, paymentMethod, reason}``; without an answer it is refused (409,
+    openTab). The tab payment and the completion are one transaction."""
+    data = request.get_json(silent=True) or {}
     try:
-        return jsonify(_detail(pb.complete(_booking(booking_id))))
+        booking = _booking(booking_id)
+        if booking.status not in ("partially_paid", "confirmed"):
+            raise pb.PartyError("Only a confirmed booking can be marked completed", 409)
+        orders = pos.party_tab(booking, lock=True)
+        tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), orders, data.get("tab"), required=True)
+        if tab_done and tab_done["action"] == "left":
+            pos.leave_tab_unpaid(orders, tab_done["reason"], f"{booking.birthday_child}'s party")
+        body = _detail(pb.complete(booking))  # commits
+        if tab_done:
+            body["tabDone"] = tab_done
+        return jsonify(body)
+    except pos.TabNeedsAnswer as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message, "openTab": exc.tab}), 409
     except fm.FmError as exc:
         return _err(exc)
 

@@ -77,6 +77,7 @@ const RESULT_UI = {
   void: ['bi-slash-circle-fill', 'VOID'],
   not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
   cancelled: ['bi-slash-circle', 'CANCELLED'],  // a visit cancelled on the Live Floor (gate log only)
+  unpaid_tab: ['bi-cup-hot-fill', 'PAY CAFÉ TAB'],
 };
 
 renderChoiceButtons($('dirChoice'), [
@@ -124,7 +125,7 @@ function showResult(r) {
     meta = `<div class="gt-result-who">${escapeHtml(t.childName)}</div>
       <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
   }
-  const tab = r.tab && r.tab.amount > 0 ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
   // No waiver for this kid: the parent can scan this to sign it, already
   // filled in with the family and this kid.
   const waiver = r.result === 'no_waiver' && r.waiverUrl
@@ -222,7 +223,7 @@ $('btnFocusMode').addEventListener('click', () => {
   focusInput();
 });
 
-const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', cancelled: 'out' };
+const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', unpaid_tab: 'warn', cancelled: 'out' };
 async function loadStats() {
   const s = await apiGet('/api/gate/stats');
   if (!s) return;

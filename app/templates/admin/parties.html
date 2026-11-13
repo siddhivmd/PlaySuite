@@ -231,6 +231,9 @@ function renderDrawer() {
       <div class="fm-page-sub" style="margin-top:6px">Deposit ${fmMoney(b.depositDue)} · GST included ${fmMoney(b.taxAmount)}${b.gst.rows.length ? ' (' + b.gst.rows.map((r) => `${r.rate}%: ${fmMoney(r.tax)}`).join(', ') + ')' : ''}</div></div>
     <div class="pa-section"><h4>Payments</h4>
       ${b.payments.length ? `<table class="adm-table adm-table-simple"><tbody>${b.payments.map((p) => `<tr><td class="adm-nowrap">${fmDateTime(p.createdAt)}</td><td>${p.kind === 'refund' ? '<span class="fm-tag fm-tag-red">Refund</span>' : fmMethod(p.method)}${p.gateway ? ' <span class="fm-sim-badge">' + escapeHtml(p.gateway) + '</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.paymentNumber)}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div></td><td class="fm-num ${p.kind === 'refund' ? 'fm-neg' : ''}">${p.kind === 'refund' ? '−' : ''}${fmMoney(p.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="fm-page-sub">No payments yet.</div>'}</div>
+    ${b.cafeTab && b.cafeTab.count ? `<div class="pa-section"><h4>Café tab (unpaid)</h4>
+      <div class="fm-page-sub">${b.cafeTab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
+      <div style="margin-top:4px"><strong>${fmMoney(b.cafeTab.total)}</strong> <span class="fm-page-sub">· collected when the party is marked completed</span></div></div>` : ''}
     ${['partially_paid', 'confirmed', 'pending'].includes(b.status) ? `<div class="pa-section"><h4>Cancellation policy</h4><div class="fm-page-sub">${pol.daysUntil} day(s) to the party · ${pol.freeCancel ? 'inside the free-cancellation window' : 'past the free-cancellation window'} · suggested refund ${fmMoney(pol.suggestedRefund)}</div></div>` : ''}
     ${b.cancelReason ? `<div class="pa-section"><h4>Cancelled</h4><div>${escapeHtml(b.cancelReason)} <span class="fm-page-sub">${fmDateTime(b.cancelledAt)}</span></div></div>` : ''}`;
   const live = ['pending', 'partially_paid', 'confirmed'].includes(b.status);
@@ -256,7 +259,16 @@ async function afterChange(updated, msg) {
 async function drawerAction(act) {
   const b = current;
   if (act === 'link') { window.open(`/party/booking/${b.publicToken}`, '_blank', 'noopener'); return; }
-  if (act === 'complete') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST'), 'Marked completed'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'complete') {
+    if (b.cafeTab && b.cafeTab.count) return completeModal(b, b.cafeTab);
+    try { afterChange(await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST'), 'Marked completed'); }
+    catch (e) {
+      // A café order was added since the drawer was opened.
+      if (e.status === 409 && e.data && e.data.openTab) return completeModal(b, e.data.openTab);
+      showToast(e.message);
+    }
+    return;
+  }
   if (act === 'resolve') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/resolve`, 'POST'), 'Resolved'); } catch (e) { showToast(e.message); } return; }
   if (act === 'resend') { try { await fmSend(`/api/party/bookings/${b.id}/resend`, 'POST'); showToast('Confirmation sent'); } catch (e) { showToast(e.message); } return; }
   if (act === 'pay') return paymentModal(b);
@@ -299,6 +311,41 @@ function paymentModal(b) {
     closeModal(); afterChange(updated, 'Payment recorded');
   });
   bindMethodPicker('pm');
+}
+
+// Completing a party with café orders on its bill: paid now, or left unpaid
+// with a reason (they then stay on the family's open tabs).
+function completeModal(b, tab) {
+  openModal('Mark party completed', `
+    <p>Café orders on this party's bill are still unpaid: <strong>${fmMoney(tab.total)}</strong></p>
+    <div class="fm-page-sub" style="margin-bottom:10px">${tab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
+    <label class="adm-form-label">Café tab</label><div class="adm-choice-group">
+      <label class="adm-choice-btn active" style="cursor:pointer"><input type="radio" name="ct" value="settle" checked hidden>Pay now</label>
+      <label class="adm-choice-btn" style="cursor:pointer"><input type="radio" name="ct" value="leave" hidden>Leave unpaid</label></div>
+    <div id="ctPay"><label class="adm-form-label" style="margin-top:10px">Paid via</label>${methodPicker('ctm', ['cash', 'upi', 'card'], 'cash')}</div>
+    <div id="ctLeave" hidden><label class="adm-form-label" for="ctReason" style="margin-top:10px">Why is it left unpaid?</label>
+      <input type="text" class="adm-form-control" id="ctReason" maxlength="200" placeholder="e.g. Host will pay tomorrow"></div>`,
+  'Mark completed', async () => {
+    const orderIds = tab.orders.map((o) => o.id);
+    const leave = pickedMethod('ct') === 'leave';
+    const reason = $('ctReason').value.trim();
+    if (leave && !reason) throw new Error('Enter why the café tab is left unpaid.');
+    const body = { tab: leave ? { orderIds, action: 'leave', reason } : { orderIds, action: 'settle', paymentMethod: pickedMethod('ctm') } };
+    let updated;
+    try {
+      updated = await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST', body);
+    } catch (e) {
+      if (e.status === 409 && e.data && e.data.openTab) { closeModal(); completeModal(b, e.data.openTab); }
+      throw e;
+    }
+    closeModal();
+    afterChange(updated, leave ? 'Marked completed · café tab left unpaid' : `Marked completed · café tab ${fmMoney(tab.total)} paid`);
+  });
+  bindMethodPicker('ct'); bindMethodPicker('ctm');
+  document.querySelectorAll('input[name="ct"]').forEach((i) => i.addEventListener('change', () => {
+    const leave = pickedMethod('ct') === 'leave';
+    $('ctPay').hidden = leave; $('ctLeave').hidden = !leave;
+  }));
 }
 
 function cancelModal(b) {

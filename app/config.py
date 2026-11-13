@@ -65,10 +65,6 @@ class BaseConfig:
 
     SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME")
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "CHANGE_ME")
-    # Whether create_app refuses to start on a missing or placeholder secret
-    # (see check_secrets below). Only ProductionConfig turns it on, so a
-    # developer's machine and the test suite keep working without a .env.
-    REQUIRE_STRONG_SECRETS = False
     # Meta's "App Secret" for the WhatsApp app. When set, the status webhook
     # (blueprints.webhooks) only accepts calls carrying a valid
     # X-Hub-Signature-256; left blank, it behaves as before.
@@ -92,11 +88,6 @@ class BaseConfig:
     # (security.renew_token_if_due), for the same login -- so a device in use
     # never reaches the ceiling and is never signed out by it.
     SESSION_RENEW_WITHIN_DAYS = int(os.environ.get("SESSION_RENEW_WITHIN_DAYS", "30"))
-    # Sign-in throttling (blueprints.auth.LoginThrottle): this many wrong
-    # passwords for one email from one address within the window, and that
-    # pair waits until the oldest of them is LOGIN_LOCKOUT_MINUTES old.
-    LOGIN_MAX_FAILURES = int(os.environ.get("LOGIN_MAX_FAILURES", "10"))
-    LOGIN_LOCKOUT_MINUTES = int(os.environ.get("LOGIN_LOCKOUT_MINUTES", "15"))
 
     ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@funkeymonkey.in")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "CHANGE_ME")
@@ -135,6 +126,11 @@ class BaseConfig:
     # Online payments run on the simulated gateway (services.payment_gateway);
     # these sign its callbacks and webhooks. Derived from SECRET_KEY if unset.
     PAYMENT_GATEWAY = os.environ.get("PAYMENT_GATEWAY", "simulated")
+    # The simulator lets anyone "pay" without money moving, so outside
+    # development, tests and the DEMO=1 client demo it is switched off unless
+    # this is set to true on purpose (services.payment_gateway.simulator_enabled).
+    PAYMENT_SIMULATOR_ALLOWED = os.environ.get("PAYMENT_SIMULATOR_ALLOWED", "false").lower() == "true"
+    DEMO_MODE = os.environ.get("DEMO") == "1"
     PAYMENT_SIM_SECRET = os.environ.get("PAYMENT_SIM_SECRET", "")
     PAYMENT_SIM_WEBHOOK_SECRET = os.environ.get("PAYMENT_SIM_WEBHOOK_SECRET", "")
     # Customer notifications (services.notify): simulated and logged unless
@@ -154,7 +150,19 @@ class DevelopmentConfig(BaseConfig):
 
 class ProductionConfig(BaseConfig):
     DEBUG = False
-    REQUIRE_STRONG_SECRETS = True
+    # create_app refuses to start on placeholder secrets (see WEAK_SECRETS).
+    ENFORCE_SECRETS = True
+
+
+# Values that must never sign tokens on a real server: with a known key anyone
+# can forge a login (create_app refuses to start with them in production).
+WEAK_SECRETS = {"", "CHANGE_ME", "changeme", "secret", "dev"}
+
+
+def insecure_settings(config):
+    """Names of secret settings still on a placeholder value."""
+    return [name for name in ("SECRET_KEY", "JWT_SECRET_KEY")
+            if str(config.get(name) or "").strip() in WEAK_SECRETS or len(str(config.get(name) or "")) < 16]
 
 
 class TestingConfig(BaseConfig):
@@ -188,18 +196,3 @@ def weak_secrets(config):
         if not value or value.lower() in _PLACEHOLDER_SECRETS or len(value) < MIN_SECRET_LENGTH:
             weak.append(env_name)
     return weak
-
-
-def check_secrets(app):
-    """Stops a production start with a plain explanation when a signing
-    secret is not real. Development and testing are never blocked."""
-    if not app.config.get("REQUIRE_STRONG_SECRETS") or app.debug or app.testing:
-        return
-    weak = weak_secrets(app.config)
-    if weak:
-        raise RuntimeError(
-            "Refusing to start in production: " + " and ".join(weak)
-            + f" must be set in .env to a random value of at least {MIN_SECRET_LENGTH} characters"
-            " (not CHANGE_ME). Generate one with:"
-            " python -c \"import secrets; print(secrets.token_hex(32))\""
-        )

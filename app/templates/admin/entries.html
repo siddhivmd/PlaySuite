@@ -167,26 +167,86 @@ async function openTicket(id) {
   fmOpenModal('actModal');
 }
 
+// A manual check-out with an unpaid café tab is refused (409, openTab) until
+// it says what happens to the tab: paid now or left unpaid with a reason.
+let exitTab = null;        // the tab the server asked about
+let exitTabPicker = null;  // Cash / UPI / Cash + UPI
+const EXIT_TAB_ACTIONS = [
+  { value: 'settle', label: '<i class="bi bi-wallet2"></i> Pay now' },
+  { value: 'leave', label: '<i class="bi bi-hourglass"></i> Leave unpaid' },
+];
+
+function showExitTab(tab) {
+  exitTab = tab;
+  $('actTab').innerHTML = `<div class="fm-panel adm-mt" style="background:#fff8e1">
+    <div class="adm-form-label"><i class="bi bi-cup-hot"></i> Unpaid café tab · <strong>${fmMoney(tab.total)}</strong></div>
+    <div class="adm-text-secondary" style="font-size:.85rem">${tab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
+    <div class="adm-choice-group adm-mt" id="actTabAction"></div>
+    <div id="actTabPay"><label class="adm-form-label adm-mt">Tab paid via</label><div class="adm-choice-group" id="actTabMethod"></div></div>
+    <div id="actTabLeave" hidden><label class="adm-form-label adm-mt" for="actTabReason">Why is it left unpaid?</label>
+      <input type="text" class="adm-form-control" id="actTabReason" maxlength="200" placeholder="e.g. Parent will pay on the next visit"></div>
+  </div>`;
+  renderChoiceButtons($('actTabAction'), EXIT_TAB_ACTIONS, 'settle', (value) => {
+    $('actTabPay').hidden = value !== 'settle';
+    $('actTabLeave').hidden = value !== 'leave';
+    if (value === 'leave') $('actTabReason').focus();
+  });
+  exitTabPicker = mountPaymentPicker($('actTabMethod'), tab.total);
+}
+
+// The tab field of the override request, or null (error shown) when incomplete.
+function exitTabPayload() {
+  const orderIds = exitTab.orders.map((o) => o.id);
+  if (!exitTab.count) return { orderIds };
+  if ((choiceGroupValue($('actTabAction')) || 'settle') === 'leave') {
+    const reason = $('actTabReason').value.trim();
+    if (!reason) { $('actError').textContent = 'Enter why the café tab is left unpaid.'; $('actTabReason').focus(); return null; }
+    return { action: 'leave', orderIds, reason };
+  }
+  const splitError = exitTabPicker.error();
+  if (splitError) { $('actError').textContent = splitError; return null; }
+  return { action: 'settle', orderIds, ...exitTabPicker.payload() };
+}
+
 function actionForm(t, act) {
   const isVoid = act === 'void';
+  exitTab = null;
   $('actForm').innerHTML = `<div class="fm-panel" style="background:#fafbfc">
     <div class="adm-form-label">${isVoid ? 'Void this ticket' : act === 'in' ? 'Manual check-in — the same entry rules apply (waiver, validity, re-entry)' : 'Manual check-out'}</div>
     <label class="adm-form-label" for="actReason">Reason (recorded in the audit log)</label>
     <input type="text" class="adm-form-control" id="actReason" maxlength="200" placeholder="${isVoid ? 'e.g. Family left before entering' : 'e.g. Scanner down, verified by ID'}">
     ${isVoid ? `<div class="adm-form-pair adm-mt"><div><label class="adm-form-label" for="actRefund">Refund (₹, up to ${fmMoney(t.price)})</label><input type="number" class="adm-form-control" id="actRefund" min="0" max="${t.price}" value="${t.price}"></div>
       <div><label class="adm-form-label" for="actRefundMethod">Refund via</label><select class="adm-form-control" id="actRefundMethod"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div></div>` : ''}
+    <div id="actTab"></div>
     <button type="button" class="adm-btn ${isVoid ? 'adm-btn-danger' : 'adm-btn-primary'} adm-mt" id="actGo">${isVoid ? 'Void ticket' : 'Confirm'}</button></div>`;
   $('actReason').focus();
   $('actGo').addEventListener('click', async () => {
     $('actError').textContent = '';
     try {
-      if (isVoid) {
-        await fmSend(`/api/tickets/${t.id}/void`, 'POST', { reason: $('actReason').value, refundAmount: Number($('actRefund').value || 0), refundMethod: $('actRefundMethod').value });
-        showToast('Ticket voided');
-      } else {
-        const r = await fmSend(`/api/tickets/${t.id}/override`, 'POST', { action: act, reason: $('actReason').value });
-        showToast(`${r.result.replace('_', ' ').toUpperCase()}: ${r.message}`);
+      // Both close the kid's play session, so both answer for the café tab
+      // once the server shows it (409 with openTab).
+      const body = isVoid
+        ? { reason: $('actReason').value, refundAmount: Number($('actRefund').value || 0), refundMethod: $('actRefundMethod').value }
+        : { action: act, reason: $('actReason').value };
+      if (exitTab) {
+        const tab = exitTabPayload();
+        if (!tab) return;
+        body.tab = tab;
       }
+      let r;
+      try {
+        r = await fmSend(`/api/tickets/${t.id}/${isVoid ? 'void' : 'override'}`, 'POST', body);
+      } catch (err) {
+        if (err.status === 409 && err.data && err.data.openTab) {
+          showExitTab(err.data.openTab);
+          $('actError').textContent = err.message;
+          return;
+        }
+        throw err;
+      }
+      const done = r.tabDone;
+      const tabNote = done ? (done.action === 'settled' ? ` · Café tab ${fmMoney(done.total)} paid` : ` · Café tab ${fmMoney(done.total)} left unpaid`) : '';
+      showToast(isVoid ? `Ticket voided${tabNote}` : `${r.result.replace('_', ' ').toUpperCase()}: ${r.message}${tabNote}`);
       fmCloseModal('actModal');
       load();
     } catch (err) { $('actError').textContent = err.message; }

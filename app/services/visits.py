@@ -636,8 +636,20 @@ def socks_in_stock_guard(firm_id, quantity):
         )
 
 
+def note_uncollected_tab(checkin, note):
+    """Notes how a kid left with café tab orders still owed (pos.note_unpaid_tab)."""
+    try:
+        from . import pos
+
+        if pos.note_unpaid_tab(pos.checkout_tab(checkin), note):
+            db.session.commit()
+    except Exception:  # noqa: BLE001 -- the visit is already closed
+        db.session.rollback()
+        current_app.logger.exception("Could not note the uncollected café tab")
+
+
 def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extra_gift=None,
-              at=None, sync=None, hooks=None):
+              at=None, sync=None, hooks=None, tab_note=None):
     """Checks a kid out and writes the invoice; then moves gift stock and
     sends the WhatsApp receipt, both best-effort. Returns the session.
 
@@ -785,6 +797,15 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
         except Exception:  # noqa: BLE001 -- the checkout has already landed
             db.session.rollback()
             current_app.logger.exception("Gift stock not decremented after checkout")
+
+    # A café tab nobody collected (auto check-out, the gate, the app, an older
+    # client) gets a note saying how the kid left, so the unpaid tabs list
+    # explains it. A check-out that collected the tab has nothing left, and
+    # one that let it go records its own reason over this. Best-effort, like
+    # the stock move above.
+    note_uncollected_tab(checkin, tab_note or (
+        "Checked out on the app without collecting the café tab" if sync
+        else "Checked out without collecting the café tab"))
 
     # Send the receipt to the parent, if this zone has that switched on.
     #

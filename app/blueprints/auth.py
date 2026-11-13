@@ -1,7 +1,5 @@
-import math
 import re
-import threading
-import time
+from datetime import timedelta
 
 import jwt
 from flask import Blueprint, current_app, g, jsonify, request
@@ -10,6 +8,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from ..extensions import db
 from ..models import AdminUser, AuthToken, Cancellation, CheckinSession, Firm
 from ..services import fm_common as fm
+from ..services import ratelimit
 from ..services.features import NOT_ENABLED, new_features_enabled
 from ..services.validation import has_markup_chars, markup_chars_error
 from ..security import (
@@ -61,84 +60,19 @@ def _password_problem(password):
     return None
 
 
-# ---------- Sign-in throttling ----------
-
-class LoginThrottle:
-    """Failed sign-ins per email + client address, kept in this process.
-
-    After ``max_failures`` wrong passwords inside ``window_seconds`` that
-    email/address pair is refused (429) until the oldest of those failures
-    ages out; a successful sign-in clears it. Keyed on the pair rather than
-    the email alone, so someone guessing at an address cannot lock its owner
-    out at the counter, and rather than the address alone, so one shared
-    front-desk network does not lock out every colleague.
-
-    In memory and per app instance on purpose: no new service to run, and each
-    test gets a fresh one. The demo runs one Gunicorn worker (DEPLOYMENT.md),
-    which sees every attempt. With N workers each keeps its own count, so the
-    effective limit becomes N x max_failures -- move this to a shared store
-    (a database table or Redis) before running more than one worker.
-    """
-
-    def __init__(self, max_failures, window_seconds):
-        self.max_failures = max_failures
-        self.window = window_seconds
-        self._failures = {}
-        self._lock = threading.Lock()
-
-    def _recent(self, key, now):
-        recent = [t for t in self._failures.get(key, ()) if now - t < self.window]
-        if recent:
-            self._failures[key] = recent
-        else:
-            self._failures.pop(key, None)
-        return recent
-
-    def retry_after(self, key, now=None):
-        """Seconds until ``key`` may try again; 0 when it may try now."""
-        now = time.monotonic() if now is None else now
-        with self._lock:
-            recent = self._recent(key, now)
-            if len(recent) < self.max_failures:
-                return 0
-            return max(1, math.ceil(recent[-self.max_failures] + self.window - now))
-
-    def failed(self, key, now=None):
-        now = time.monotonic() if now is None else now
-        with self._lock:
-            self._recent(key, now)
-            self._failures.setdefault(key, []).append(now)
-            # Forget pairs nobody has retried for a whole window, so the map
-            # cannot grow without bound under a spray of made-up emails.
-            if len(self._failures) > 5000:
-                for stale in [k for k, times in self._failures.items() if now - times[-1] >= self.window]:
-                    del self._failures[stale]
-
-    def clear(self, key):
-        with self._lock:
-            self._failures.pop(key, None)
+# Password-guessing brake: this many wrong passwords in the window, for one
+# email from one IP (or from one IP across all emails), and that caller must
+# wait until the window has passed.
+# Keyed by email *and* IP as well as by IP alone: a guesser somewhere else
+# can't lock the real person out at the counter.
+LOGIN_WINDOW = timedelta(minutes=15)
+MAX_FAILURES_PER_EMAIL_IP = 10
+MAX_FAILURES_PER_IP = 30
 
 
-def _login_throttle():
-    throttle = current_app.extensions.get("fm_login_throttle")
-    if throttle is None:
-        throttle = current_app.extensions["fm_login_throttle"] = LoginThrottle(
-            int(current_app.config.get("LOGIN_MAX_FAILURES", 10)),
-            int(current_app.config.get("LOGIN_LOCKOUT_MINUTES", 15)) * 60,
-        )
-    return throttle
-
-
-def _too_many_attempts(seconds):
-    minutes = max(1, math.ceil(seconds / 60))
-    wait = "a minute" if minutes == 1 else f"{minutes} minutes"
-    response = jsonify({
-        "error": f"Too many wrong passwords. Please wait {wait} and try again, "
-                 "or ask your manager to reset your password.",
-        "retryAfter": seconds,
-    })
-    response.headers["Retry-After"] = str(seconds)
-    return response, 429
+def login_blocked(email, ip):
+    return (ratelimit.too_many("login_ip", ip, MAX_FAILURES_PER_IP, LOGIN_WINDOW)
+            or ratelimit.too_many("login_email_ip", f"{email}|{ip}", MAX_FAILURES_PER_EMAIL_IP, LOGIN_WINDOW))
 
 
 @auth_bp.route("/login", methods=["POST"])
@@ -148,19 +82,20 @@ def login():
     password = data.get("password") or ""
     if not isinstance(email, str) or not isinstance(password, str):
         return jsonify({"error": "Invalid email or password"}), 401
-    email = email.strip().lower()
+    email = email.strip().lower()[:255]
+    ip = ratelimit.client_ip()
 
-    throttle = _login_throttle()
-    key = (email, request.remote_addr or "")
-    wait = throttle.retry_after(key)
-    if wait:
-        return _too_many_attempts(wait)
+    if login_blocked(email, ip):
+        minutes = int(LOGIN_WINDOW.total_seconds() // 60)
+        return jsonify({"error": f"Too many wrong passwords. Wait {minutes} minutes and try again."}), 429
 
     admin = AdminUser.query.filter_by(email=email).first()
     if not admin or not check_password_hash(admin.password_hash, password):
-        throttle.failed(key)
+        ratelimit.record("login_ip", ip)
+        ratelimit.record("login_email_ip", f"{email}|{ip}")
+        db.session.commit()
         return jsonify({"error": "Invalid email or password"}), 401
-    throttle.clear(key)
+    ratelimit.clear("login_email_ip", f"{email}|{ip}")
     if not admin.active:
         return jsonify({"error": "This account has been deactivated"}), 403
 
@@ -438,6 +373,14 @@ def update_admin_user(user_id):
         user.name = data["name"].strip()
     if new_password:
         user.password_hash = generate_password_hash(new_password)
+        # A reset is usually because someone else may know the old password:
+        # sign that account out everywhere (except the request making the
+        # change, if someone resets their own).
+        this_login = getattr(g, "auth_token", None)
+        others = AuthToken.query.filter(AuthToken.admin_id == user.id, AuthToken.revoked.is_(False))
+        if this_login is not None:
+            others = others.filter(AuthToken.id != this_login.id)
+        others.update({AuthToken.revoked: True}, synchronize_session=False)
     # Transferring someone between zones is a real event (a branch opens, a
     # manager moves), so it's allowed — but only explicitly, and only to a
     # zone that exists and is still open.

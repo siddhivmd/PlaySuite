@@ -1847,12 +1847,38 @@ document.addEventListener('DOMContentLoaded', () => {
 // yet (a no-op). Listening for the same event, registered after
 // admin-role.js's own listener (admin-role.js loads first), guarantees
 // the active link's gate class is already gone by the time this runs.
-function scrollActiveNavLinkIntoView() {
+const NAV_SCROLL_KEY = 'fkm_nav_scroll';
+
+function rememberNavScroll() {
     const nav = document.querySelector('.adm-nav');
-    const active = nav && nav.querySelector('.adm-nav-link.active');
-    if (active) active.scrollIntoView({ block: 'nearest' });
+    if (!nav) return;
+    const save = () => {
+        try { sessionStorage.setItem(NAV_SCROLL_KEY, String(nav.scrollTop)); } catch (e) { /* storage off */ }
+    };
+    nav.addEventListener('scroll', save, { passive: true });
+    nav.addEventListener('click', save);
 }
-document.addEventListener('admin-session-ready', scrollActiveNavLinkIntoView);
+
+function restoreNavScroll() {
+    const nav = document.querySelector('.adm-nav');
+    if (!nav) return;
+    let saved = null;
+    try { saved = sessionStorage.getItem(NAV_SCROLL_KEY); } catch (e) { /* storage off */ }
+    if (saved !== null) nav.scrollTop = parseInt(saved, 10) || 0;
+
+    // Only if the active option is still out of view, centre it in the menu.
+    const active = nav.querySelector('.adm-nav-link.active');
+    if (!active) return;
+    const navBox = nav.getBoundingClientRect();
+    const linkBox = active.getBoundingClientRect();
+    if (linkBox.top < navBox.top || linkBox.bottom > navBox.bottom) {
+        nav.scrollTop += (linkBox.top - navBox.top) - (nav.clientHeight - linkBox.height) / 2;
+    }
+}
+
+rememberNavScroll();
+document.addEventListener('admin-session-ready', restoreNavScroll);
+
 
 // ── Change Password (every role, their own account) ─────────────────────
 // The modal lives in partials/change-password-modal.html, on every page that

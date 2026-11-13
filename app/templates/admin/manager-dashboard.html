@@ -33,6 +33,10 @@
       <button type="button" class="adm-date-nav-btn" id="btnDateNext" aria-label="Next day" disabled><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
     </div>
 
+    <!-- Café tabs rung up on the day shown and still unpaid: collect before
+         closing. Hidden when there are none. -->
+    <div class="adm-refund-note adm-mt" id="unpaidTabsNote" hidden></div>
+
     <div class="adm-hero-card">
       <div class="adm-hero-pill" id="heroBillCount">Bill Count: 0</div>
       <div class="adm-hero-value" id="heroRevenue">₹0</div>
@@ -174,6 +178,22 @@ function updateDateNav(s) {
   if (document.activeElement !== input) input.value = s.date;
 }
 
+// Best-effort: a branch without the café till (or a failed request) shows nothing.
+let unpaidTabsSeq = 0;
+async function loadUnpaidTabsNote(day, isToday) {
+  const seq = ++unpaidTabsSeq;
+  const report = await apiGet(`/api/pos/tabs/unpaid?date=${encodeURIComponent(day)}`);
+  if (seq !== unpaidTabsSeq) return;
+  const note = document.getElementById('unpaidTabsNote');
+  if (!report || !report.count) { note.hidden = true; return; }
+  const families = report.families.length;
+  note.innerHTML = `<i class="bi bi-cup-hot"></i> <strong>${report.count} café tab order${report.count === 1 ? '' : 's'}</strong> `
+    + `from ${isToday ? 'today' : 'this day'} ${report.count === 1 ? 'is' : 'are'} still unpaid: `
+    + `<strong>${escapeHtml(formatRupees(report.total))}</strong> from ${families} famil${families === 1 ? 'y' : 'ies'}. `
+    + `${isToday ? 'Collect before closing, or record why in ' : 'See '}<a href="/admin/pos">Café &amp; Shop › Open tabs</a>.`;
+  note.hidden = false;
+}
+
 async function loadManagerSummary() {
   const url = (viewedDate && dateNavEnabled())
     ? `/api/dashboard/manager-summary?date=${viewedDate}`
@@ -184,6 +204,7 @@ async function loadManagerSummary() {
   latestManagerSummary = s;
   viewedDate = s.date;
   updateDateNav(s);
+  loadUnpaidTabsNote(s.date, s.isToday);
 
   const dayLabel = s.isToday ? "Today's" : formatDateNavLabel(s.date, false);
   document.getElementById('summarySectionTitle').textContent = s.isToday ? "Today's Summary" : `${dayLabel} Summary`;

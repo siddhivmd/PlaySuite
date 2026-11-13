@@ -10,9 +10,10 @@ Sources, and the rule that stops anything being counted twice:
   The only money source for those modules. Orders on a tab are *owed*, not
   revenue, until a payment row settles them.
 * Play visits rung up through the original check-in screens. A visit that
-  was created by a gate ticket is skipped here — the ticket order's payment
-  row already carries that money. Cancellation refunds of the remaining
-  visits are refund lines.
+  was created by a gate ticket counts only what was sold on top of the ticket
+  (extension, socks, gift: paid_amount - base_amount) — the ticket order's
+  payment row already carries the ticket itself. Cancellation refunds are
+  refund lines.
 * Prepaid hour packages and staff-entered events from the original console.
 
 Amounts are signed: payments positive, refunds negative.
@@ -48,6 +49,38 @@ def _split(method, amount, cash=None, upi=None):
         return out
     out[method if method in METHODS else "cash"] = amount
     return out
+
+
+def _ticketed_extras(c):
+    """Money a ticketed visit took on top of its ticket: an extension, socks
+    added later, an extra gift. The ticket itself is the ticket_order payment
+    row; these only ever land on the session's paid_amount (base_amount is the
+    ticket's share and never changes). Returns (amount, by-method split,
+    label of what was sold)."""
+    extra = round(_f(c.paid_amount) - _f(c.base_amount), 2)
+    out = {m: 0.0 for m in METHODS}
+    if extra <= 0:
+        return 0.0, out, ""
+    ext = min(_f(c.extension_amount) if c.extended else 0.0, extra)
+    gift = min(_f(getattr(c, "extra_gift_price", 0)), round(extra - ext, 2))
+    rest = round(extra - ext - gift, 2)
+    parts = (
+        (c.extension_payment_method or c.payment_method, ext, c.extension_upi_amount),
+        (getattr(c, "extra_gift_payment_method", None) or c.payment_method, gift,
+         getattr(c, "extra_gift_upi_amount", None)),
+        (c.payment_method, rest, None),
+    )
+    for method, part, upi_part in parts:
+        if part <= 0:
+            continue
+        if method == "split":
+            upi = min(max(_f(upi_part), 0.0), part)
+            out["upi"] += upi
+            out["cash"] += part - upi
+        else:
+            out[method if method in METHODS else "cash"] += part
+    labels = [name for name, part in (("extension", ext), ("gift", gift), ("socks", rest)) if part > 0]
+    return extra, {m: round(v, 2) for m, v in out.items()}, " + ".join(labels)
 
 
 def _pos_module_shares(order_ids):
@@ -185,6 +218,19 @@ def entries(firm_id, start=None, end=None, customer_id=None):
         add(c.check_in_time, "payment", "play", c.bill_number, f"Play visit · {c.child_name} · {c.planned_duration} min",
             c.customer_id, c.payment_method, paid, split=_split(c.payment_method, paid, cash, upi),
             source={"type": "checkin", "id": c.id})
+    # Ticketed visits: only what was sold on top of the ticket (the ticket's
+    # own money is its payment row, counted above).
+    q = window(CheckinSession.query.filter(CheckinSession.firm_id == firm_id,
+                                           CheckinSession.id.in_(ticketed)), CheckinSession.check_in_time)
+    if customer_id is not None:
+        q = q.filter(CheckinSession.customer_id == customer_id)
+    for c in q.all():
+        extra, split, what = _ticketed_extras(c)
+        if extra <= 0:
+            continue
+        main_method = max(split, key=split.get)
+        add(c.check_in_time, "payment", "play", c.bill_number, f"Play extras · {c.child_name} · {what}",
+            c.customer_id, main_method, extra, split=split, source={"type": "checkin", "id": c.id})
     # Every cancellation refund, ticketed visits included: a gate ticket's
     # money arrived through its payment row, but if staff cancel its visit
     # from the Live Floor, the refund they hand back is recorded here (the

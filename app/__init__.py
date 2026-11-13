@@ -13,7 +13,7 @@ import click
 from flask import Flask, render_template
 from werkzeug.security import generate_password_hash
 
-from .config import DevelopmentConfig, check_secrets
+from .config import DevelopmentConfig
 from .extensions import db
 from . import models  # noqa: F401  (import so tables register on db.metadata)
 from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
@@ -22,9 +22,7 @@ from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
 def create_app(config_class=DevelopmentConfig):
     app = Flask(__name__)
     app.config.from_object(config_class)
-    # Before anything touches the database: a production server with a
-    # placeholder signing secret must not come up at all (config.check_secrets).
-    check_secrets(app)
+    _refuse_insecure_secrets(app)
 
     db.init_app(app)
 
@@ -45,6 +43,24 @@ def create_app(config_class=DevelopmentConfig):
     return app
 
 
+def _refuse_insecure_secrets(app):
+    """A production server must not start on placeholder signing keys: with
+    the published default anyone could forge a Super Admin login. Only
+    ProductionConfig enforces it; development, tests and scripts are exempt."""
+    from .config import insecure_settings
+
+    if not app.config.get("ENFORCE_SECRETS"):
+        return
+    weak = insecure_settings(app.config)
+    if weak:
+        names = {"SECRET_KEY": "FLASK_SECRET_KEY", "JWT_SECRET_KEY": "JWT_SECRET_KEY"}
+        raise RuntimeError(
+            "Refusing to start: set a long random value for "
+            + ", ".join(names[w] for w in weak)
+            + " in .env (e.g. python -c \"import secrets; print(secrets.token_hex(32))\")."
+        )
+
+
 def _ensure_schema(app):
     """Lightweight, idempotent column adds for tables that already exist —
     this project has no migration framework, and ``db.create_all()`` never
@@ -57,6 +73,7 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        ("pos_order_lines", "refunded_qty", "INT NOT NULL DEFAULT 0"),
         ("fm_settings", "waiver_before_sale", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("checkin_sessions", "overtime_payment_method", "VARCHAR(20)"),
         ("checkin_sessions", "extended", "TINYINT(1) NOT NULL DEFAULT 0"),
@@ -182,6 +199,12 @@ def _ensure_schema(app):
         # booking on record: the lines were not kept and the address unknown.
         ("party_bookings", "price_lines_json", "TEXT NULL"),
         ("party_bookings", "client_ip", "VARCHAR(45) NULL"),
+        # Café tabs: why a tab was left unpaid or written off, and the
+        # branch's tab rules. Defaults keep every branch working as before.
+        ("pos_orders", "unpaid_note", "VARCHAR(200) NULL"),
+        ("fm_settings", "pos_tab_limit", "INT NOT NULL DEFAULT 0"),
+        ("fm_settings", "pos_tab_block_old", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("fm_settings", "gate_hold_unpaid_tab", "TINYINT(1) NOT NULL DEFAULT 0"),
         # Waivers name each kid they cover (NULL = an older, name-only one).
         ("waiver_signatures", "child_ids_json", "TEXT NULL"),
         ("waiver_signatures", "request_id", "INT NULL"),
@@ -544,6 +567,9 @@ def _seed_super_admin(app):
     from .models import AdminUser
 
     if AdminUser.query.count() == 0:
+        password = app.config.get("ADMIN_PASSWORD") or ""
+        if password in ("", "CHANGE_ME") and app.config.get("ENFORCE_SECRETS"):
+            raise click.ClickException("Set ADMIN_PASSWORD in .env before creating the first admin.")
         admin = AdminUser(
             email=app.config["ADMIN_EMAIL"].strip().lower(),
             password_hash=generate_password_hash(app.config["ADMIN_PASSWORD"]),

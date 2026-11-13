@@ -567,6 +567,13 @@ def net_paid(booking):
     return fm.money(fm.money(booking.amount_paid) - fm.money(booking.amount_refunded))
 
 
+def _lock(booking):
+    """Re-reads the booking under a row lock before money changes, so two
+    requests at once (a double-click, two counters, callback + webhook) are
+    applied one after the other and the second sees the first's result."""
+    db.session.refresh(booking, with_for_update=True)
+
+
 def _retake_lock(booking):
     """A pending booking whose hold lapsed: take the slot back if still free."""
     key = lock_key(booking.room_id, booking.party_date, booking.slot_id)
@@ -646,14 +653,23 @@ def capture_online(order, payment_id):
     booking = db.session.get(PartyBooking, order.source_id)
     if booking is None:
         raise PartyError("Booking not found for this payment", 404)
+    _lock(booking)
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
     amount = fm.money(order.amount)
+    # The customer's money has already moved, so it is always recorded -- but
+    # more than is owed (e.g. paid at the counter while a checkout was open)
+    # is flagged for a refund instead of passing silently.
+    owed = max(booking.balance_due, 0) if booking.status not in ("cancelled", "refunded") else 0
     fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
                       method="online", amount=amount, gateway="simulated", gateway_order_id=order.order_ref,
                       gateway_payment_id=payment_id, reference=booking.booking_number,
                       note=f"Online {order.purpose} payment")
     _after_payment(booking, amount, first)
+    over = fm.money(amount - owed)
+    if over > 0.009 and booking.status not in ("cancelled", "refunded"):
+        booking.attention = (f"Overpaid by {fm.rupees(over)} (online payment of {fm.rupees(amount)} "
+                             f"arrived when only {fm.rupees(owed)} was due) — refund the difference.")
 
 
 def payable_problem(order):
@@ -689,6 +705,7 @@ def start_online_payment(booking, option):
     remaining balance. Commits. Returns the checkout payload. Any older
     payment request still open for the booking is withdrawn first: one open
     order at a time, so two can never both be paid (QA-03)."""
+    _lock(booking)
     if booking.status in ("cancelled", "refunded", "completed"):
         raise PartyError("This booking can no longer be paid online", 409)
     if booking.status in ("pending", "expired"):
@@ -734,12 +751,16 @@ def record_counter_payment(booking, method, amount, reference=""):
         raise PartyError("Enter the amount received")
     if amount <= 0:
         raise PartyError("Enter the amount received")
+    _lock(booking)
     if booking.status in ("cancelled", "refunded"):
         raise PartyError("This booking is cancelled", 409)
     if amount > booking.balance_due + 0.001:
         raise PartyError(f"The balance due is only {fm.rupees(booking.balance_due)}")
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
+    # Paid at the counter: any checkout the parent left open is now for the
+    # wrong amount, so it can no longer be completed.
+    payment_gateway.expire_open_orders(SOURCE, booking.id)
     fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
                       method=method, amount=amount, reference=reference or booking.booking_number,
                       note="Paid at counter")
@@ -942,6 +963,7 @@ def _parse_refunds(booking, refund_amount, refund_method, refunds):
 
 
 def cancel(booking, reason, refund_amount=0, refund_method=None, refunds=None):
+    _lock(booking)
     if booking.status in ("cancelled", "refunded", "expired"):
         raise PartyError("This booking is already cancelled", 409)
     reason = str(reason or "").strip()

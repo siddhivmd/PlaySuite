@@ -87,7 +87,7 @@ does not interrupt the other sites.
    `PAYMENT_SIM_SECRET`, `PAYMENT_SIM_WEBHOOK_SECRET`, `SCHEDULER_ENABLED=true`
    (see `.env.example`); `chown root:funkeymonkey .env && chmod 640 .env`.
    With `APP_ENV=production` the app **refuses to start** if `FLASK_SECRET_KEY` or `JWT_SECRET_KEY`
-   is missing, `CHANGE_ME` or shorter than 32 characters (the error is in
+   is missing, `CHANGE_ME` or shorter than 16 characters (the error is in
    `journalctl -u funkeymonkey`). Generate each with
    `python3 -c "import secrets; print(secrets.token_hex(32))"`. Changing `JWT_SECRET_KEY` signs
    everyone out once. When a real WhatsApp account is connected, also set `WHATSAPP_APP_SECRET`
