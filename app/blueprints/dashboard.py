@@ -17,6 +17,21 @@ from ..services import analytics
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/api/dashboard")
 
 
+def _date_problem(date_str):
+    """Why ``date_str`` can't be reported on, or None. A date in the wrong
+    shape and one far outside the years on record (0001-01-01) both get a
+    400 here; the second used to overflow into a 500 further down."""
+    try:
+        day = datetime.strptime(date_str, "%Y-%m-%d")
+    except ValueError:
+        return "date must be in YYYY-MM-DD format"
+    try:
+        analytics.check_year(day.year)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
 @dashboard_bp.route("/manager-summary", methods=["GET"])
 @role_required("super_admin", "manager")
 def manager_summary():
@@ -29,10 +44,9 @@ def manager_summary():
     """
     date_str = request.args.get("date")
     if date_str:
-        try:
-            datetime.strptime(date_str, "%Y-%m-%d")
-        except ValueError:
-            return jsonify({"error": "date must be in YYYY-MM-DD format"}), 400
+        problem = _date_problem(date_str)
+        if problem:
+            return jsonify({"error": problem}), 400
     return jsonify(analytics.todays_summary(firm_id=g.firm_id, date_str=date_str))
 
 
@@ -73,10 +87,9 @@ def cancellations_today():
     requested = (date_str or "").strip().lower()
 
     if requested and requested not in ("all", "today"):
-        try:
-            datetime.strptime(date_str, "%Y-%m-%d")
-        except ValueError:
-            return jsonify({"error": "date must be in YYYY-MM-DD format"}), 400
+        problem = _date_problem(date_str)
+        if problem:
+            return jsonify({"error": problem}), 400
         return jsonify(analytics.todays_cancellations(date_str=date_str, firm_id=g.firm_id))
 
     if requested == "all" or request.args.get("all") == "true":
@@ -105,4 +118,7 @@ def monthly_report():
     month = request.args.get("month", type=int) or now_ist.month
     if month < 1 or month > 12:
         return jsonify({"error": "month must be between 1 and 12"}), 400
+    # year=-1 or 99999 used to reach datetime() and come back as a 500.
+    if not analytics.EARLIEST_YEAR <= year <= analytics.LATEST_YEAR:
+        return jsonify({"error": f"year must be between {analytics.EARLIEST_YEAR} and {analytics.LATEST_YEAR}"}), 400
     return jsonify(analytics.monthly_report(year, month, firm_id=g.firm_id))

@@ -355,7 +355,7 @@ def test_roles(client, setup):
     acct = headers(login(client, "acct@fm.in"))
     desk = headers(login(client, "desk@fm.in"))
     assert client.get("/api/party/bookings", headers=cafe).status_code == 403
-    assert client.get("/api/party/bookings", headers=acct).status_code == 200
+    assert client.get("/api/party/bookings", headers=acct).status_code == 403  # §8: no Party Bookings
     assert client.post("/api/party/bookings", json={}, headers=acct).status_code == 403
     assert client.post("/api/party/setup/rooms", json={"name": "X", "maxKids": 5, "maxGuests": 9},
                        headers=desk).status_code == 403

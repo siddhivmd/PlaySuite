@@ -8,7 +8,7 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261113a">
 </head>
 <body class="admin-page">
 
@@ -23,7 +23,7 @@
         <div id="loginErrorAlert" class="alert alert-danger d-none py-2 small" role="alert"></div>
         <div class="adm-form-group">
           <label for="loginEmail" class="adm-form-label">Email</label>
-          <input type="text" class="adm-form-control adm-form-control-lg" id="loginEmail" required>
+          <input type="text" class="adm-form-control adm-form-control-lg" id="loginEmail" autocomplete="username" required>
         </div>
         <div class="adm-form-group">
           <label for="loginPassword" class="adm-form-label">Password</label>
@@ -34,7 +34,7 @@
                and put the styling in the stylesheet where the responsive rules
                can reach it. -->
           <div class="adm-password-wrap">
-            <input type="password" class="adm-form-control adm-form-control-lg" id="loginPassword" required>
+            <input type="password" class="adm-form-control adm-form-control-lg" id="loginPassword" autocomplete="current-password" required>
             <button type="button" id="togglePasswordBtn" aria-label="Show password" class="adm-password-toggle">
               <i class="bi bi-eye-fill" id="togglePasswordIcon"></i>
             </button>
@@ -42,6 +42,12 @@
         </div>
         <button type="submit" id="loginSubmitBtn" class="adm-btn adm-btn-primary adm-btn-lg" style="width:100%;">Login</button>
       </form>
+      <!-- The way back to the public site. The staff manual is deliberately
+           not linked here: the client wants it offered only inside the signed-in
+           portal (tests/test_portal_pages.py). -->
+      <p class="adm-login-help">
+        <a href="/">Back to the Funkey Monkey website</a>
+      </p>
     </div>
   </div>
 

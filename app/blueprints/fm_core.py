@@ -134,13 +134,25 @@ def update_settings():
 
 # ───────────────────────── overview, ledger, reports ─────────────────────
 
+# Dates the money screens can be asked about. 0001-01-01 or 9999-12-31 used
+# to parse fine and then overflow the IST -> UTC arithmetic into a 500; the
+# same 2000-2099 window as ledger's own date checks.
+EARLIEST_YEAR, LATEST_YEAR = 2000, 2099
+DATE_ERROR = f"date must be a real date (YYYY-MM-DD) between {EARLIEST_YEAR} and {LATEST_YEAR}"
+
+
 def _parse_day(value, default=None):
+    """The date in ``value``, ``default`` when it is empty, or None when it is
+    not a real date in the years the screens cover (the caller answers 400)."""
     if not value:
         return default
+    if not isinstance(value, str):
+        return None
     try:
-        return datetime.strptime(value, "%Y-%m-%d").date()
+        day = datetime.strptime(value.strip(), "%Y-%m-%d").date()
     except ValueError:
         return None
+    return day if EARLIEST_YEAR <= day.year <= LATEST_YEAR else None
 
 
 def _range_args():
@@ -148,7 +160,7 @@ def _range_args():
     day_to = _parse_day(request.args.get("to"), today)
     day_from = _parse_day(request.args.get("from"), (day_to or today) - timedelta(days=6))
     if day_from is None or day_to is None:
-        return None, None, (jsonify({"error": "from/to must be YYYY-MM-DD"}), 400)
+        return None, None, (jsonify({"error": DATE_ERROR.replace("date must", "from and to must")}), 400)
     if day_from > day_to:
         return None, None, (jsonify({"error": "from must be on or before to"}), 400)
     if (day_to - day_from).days > 366:
@@ -162,8 +174,16 @@ def _range_args():
 def overview():
     day = _parse_day(request.args.get("date"), fm.ist_today())
     if day is None:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+        return jsonify({"error": DATE_ERROR}), 400
     data = fm_analytics.overview(g.firm_id, day)
+    # The Accountant sees party money here but has no Party Bookings access
+    # (test plan §8): only what the Upcoming parties table shows, never the
+    # phone, email, notes, child's age or the family's pay-link token.
+    if g.current_admin.role not in fm.PARTY_VIEW:
+        keep = ("id", "bookingNumber", "status", "roomName", "partyDate", "startTime", "endTime",
+                "packageName", "themeName", "kidsCount", "birthdayChild", "customerId", "parentName",
+                "total", "amountPaid", "balanceDue")
+        data["upcoming"] = [{k: b.get(k) for k in keep} for b in data["upcoming"]]
     firm = db.session.get(Firm, g.firm_id)
     data["branch"] = {"name": firm.name, "code": firm.code} if firm else None
     return jsonify(data)

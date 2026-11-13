@@ -85,7 +85,13 @@ does not interrupt the other sites.
 3. `python3 -m venv venv && venv/bin/pip install -r requirements.txt`
 4. `.env` with `APP_ENV=production`, `DEMO=1`, random `FLASK_SECRET_KEY`, `JWT_SECRET_KEY`,
    `PAYMENT_SIM_SECRET`, `PAYMENT_SIM_WEBHOOK_SECRET`, `SCHEDULER_ENABLED=true`
-   (see `.env.example`); `chown root:funkeymonkey .env && chmod 640 .env`
+   (see `.env.example`); `chown root:funkeymonkey .env && chmod 640 .env`.
+   With `APP_ENV=production` the app **refuses to start** if `FLASK_SECRET_KEY` or `JWT_SECRET_KEY`
+   is missing, `CHANGE_ME` or shorter than 32 characters (the error is in
+   `journalctl -u funkeymonkey`). Generate each with
+   `python3 -c "import secrets; print(secrets.token_hex(32))"`. Changing `JWT_SECRET_KEY` signs
+   everyone out once. When a real WhatsApp account is connected, also set `WHATSAPP_APP_SECRET`
+   (Meta's App Secret) so the status webhook only accepts signed calls.
 5. `mkdir demo && chown funkeymonkey:funkeymonkey demo`, then the reset command in section 3
 6. systemd unit:
 
@@ -115,6 +121,26 @@ One worker on purpose: the demo database is SQLite and the app runs its own sche
    `app/static/`, everything else `proxy_pass http://127.0.0.1:8003` with `Host`, `X-Real-IP`,
    `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`; `client_max_body_size 5m`.
 8. `nginx -t && systemctl reload nginx`, then HTTPS (section 4).
+
+### Security headers and nginx
+
+The app itself sets the browser security headers on every response: `X-Content-Type-Options`,
+`X-Frame-Options: SAMEORIGIN` (plus CSP `frame-ancestors 'self'`), `Referrer-Policy`,
+`Permissions-Policy` (camera allowed for the site itself, for the Gate Scanner) and, over HTTPS,
+`Strict-Transport-Security`. Don't add them again in nginx (duplicates confuse browsers).
+In the Funkey Monkey server block, hide the nginx version:
+
+```nginx
+server_tokens off;
+```
+
+then `sudo nginx -t && sudo systemctl reload nginx`. Note that nginx serves `/static/` itself, so
+static files don't get the app's headers; that is fine for images, CSS and JS.
+
+Sign-in throttling (10 wrong passwords per email and address in 15 minutes) is kept in the app's
+memory. That is correct with the single Gunicorn worker used here; with more workers each one
+counts separately, so move it to a shared store first (see `LoginThrottle` in
+`app/blueprints/auth.py`).
 
 ## 7. Moving to production later
 

@@ -14,7 +14,7 @@ URL their role isn't permitted to see.
 """
 import os
 
-from flask import Blueprint, current_app, redirect, render_template, send_from_directory, url_for
+from flask import Blueprint, Response, current_app, redirect, render_template, send_from_directory, url_for
 
 pages_bp = Blueprint("pages", __name__)
 
@@ -100,6 +100,38 @@ def manual():
 @pages_bp.route("/login")
 def login():
     return render_template("login.html")
+
+
+# Crawlers and browsers ask for these at the site root whatever the pages
+# link to; both used to be 404s. The staff console, the API and the private
+# per-family pages (pay links, booking pages, ticket QR pages) are kept out of
+# search engines; the public pages stay crawlable.
+ROBOTS_TXT = """User-agent: *
+Disallow: /admin
+Disallow: /api
+Disallow: /login
+Disallow: /kiosk
+Disallow: /pay/
+Disallow: /party/booking/
+Disallow: /t/
+"""
+
+
+@pages_bp.route("/robots.txt")
+def robots_txt():
+    return Response(ROBOTS_TXT, mimetype="text/plain")
+
+
+@pages_bp.route("/favicon.ico")
+def favicon():
+    """The site's existing icon (an SVG, which every current browser accepts
+    here) rather than a separate .ico to keep in step with it."""
+    response = send_from_directory(
+        os.path.join(current_app.static_folder, "images"), "favicon.svg", mimetype="image/svg+xml"
+    )
+    response.cache_control.max_age = 86400
+    response.cache_control.public = True
+    return response
 
 
 # ---------- Staff & Manager (also reachable by Super Admin) ----------

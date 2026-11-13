@@ -7,10 +7,17 @@ Two responsibilities:
    `notified` flag from "the send call succeeded" to "WhatsApp actually
    delivered it", and to flip it back to False on an explicit failure.
 
-Unauthenticated by design (Meta calls this, not a logged-in admin) — trust
-is established via the shared verify token (GET) and, implicitly, by only
-ever downgrading/upgrading a boolean flag on a matching message id (POST).
+No staff login is involved (Meta calls this, not a logged-in admin). Trust
+comes from the shared verify token (GET) and, once ``WHATSAPP_APP_SECRET`` is
+configured, from Meta's ``X-Hub-Signature-256`` header on every POST -- an
+HMAC-SHA256 of the raw body keyed with the app secret. Without that secret
+anyone could post fake "failed"/"delivered" statuses, so set it on any server
+connected to Meta; left blank (development, the simulated demo) POSTs are
+accepted unsigned as before, and the damage is still limited to a boolean
+flag on a matching message id.
 """
+import hashlib
+import hmac
 import logging
 
 from flask import Blueprint, current_app, jsonify, request
@@ -35,8 +42,21 @@ def verify_whatsapp_webhook():
     return jsonify({"error": "Verification failed"}), 403
 
 
+def _signature_ok(secret):
+    """Whether X-Hub-Signature-256 is Meta's signature of this exact body."""
+    sent = request.headers.get("X-Hub-Signature-256", "")
+    if not sent.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode(), request.get_data(cache=True), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sent[len("sha256="):].strip().lower(), expected)
+
+
 @webhooks_bp.route("/whatsapp", methods=["POST"])
 def whatsapp_status_callback():
+    secret = current_app.config.get("WHATSAPP_APP_SECRET")
+    if secret and not _signature_ok(secret):
+        logger.warning("WhatsApp webhook refused: missing or wrong X-Hub-Signature-256")
+        return jsonify({"error": "Invalid signature"}), 401
     payload = request.get_json(silent=True) or {}
     try:
         for entry in payload.get("entry", []):

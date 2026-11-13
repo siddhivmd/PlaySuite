@@ -16,6 +16,20 @@ from .payments import cash_upi, purchase_cash_upi
 
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
+# The years a report can be asked about. Anything outside is a typo, and the
+# extremes used to overflow the IST -> UTC arithmetic (0001-01-01 minus 5h30,
+# 9999-12-31 plus a day) into a 500 instead of an answer.
+EARLIEST_YEAR = 2000
+LATEST_YEAR = 2099
+YEAR_RANGE_ERROR = f"Pick a date between {EARLIEST_YEAR} and {LATEST_YEAR}"
+
+
+def check_year(year):
+    """Raises ValueError (with a message fit for the screen) for a year the
+    reports don't cover."""
+    if not EARLIEST_YEAR <= year <= LATEST_YEAR:
+        raise ValueError(YEAR_RANGE_ERROR)
+
 
 def _by_firm(query, model, firm_id):
     """Scopes an aggregation to one firm, or leaves it consolidated."""
@@ -27,7 +41,9 @@ def _by_firm(query, model, firm_id):
 def ist_date_utc_bounds(ist_date):
     """Returns (start, end) as naive UTC datetimes spanning the given IST
     calendar day — the same window every stored `datetime.utcnow()` value
-    should be compared against."""
+    should be compared against. ValueError for a date outside the years the
+    reports cover (see check_year)."""
+    check_year(ist_date.year)
     start_utc = datetime.combine(ist_date, time.min) - IST_OFFSET
     return start_utc, start_utc + timedelta(days=1)
 
@@ -363,6 +379,7 @@ def todays_cancellations(date_str=None, firm_id=None):
 def month_ist_utc_bounds(year, month):
     """Returns (start, end) as naive UTC datetimes spanning the given IST
     calendar month — mirrors ist_today_utc_bounds but for a whole month."""
+    check_year(year)
     start_ist = datetime(year, month, 1)
     if month == 12:
         end_ist = datetime(year + 1, 1, 1)

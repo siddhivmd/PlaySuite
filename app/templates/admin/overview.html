@@ -42,17 +42,19 @@
     </div>
 
     <div class="fm-grid fm-grid-2" style="margin-bottom:16px">
-      <section class="fm-panel">
+      <section class="fm-panel" style="min-width:0">
         <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-door-open"></i> Gate entries by hour</h2></div>
         <div class="fm-chart fm-chart-sm"><canvas id="chHourly" aria-label="Gate entries by hour" role="img"></canvas></div>
       </section>
-      <section class="fm-panel">
+      <!-- min-width:0 lets the panel shrink to its grid column; without it the
+           table's natural width pushed the panel 48px past its edge. -->
+      <section class="fm-panel" style="min-width:0">
         <div class="fm-panel-head">
           <h2 class="fm-panel-title"><i class="bi bi-calendar-heart"></i> Upcoming parties</h2>
-          <a href="/admin/parties" class="adm-btn adm-btn-secondary adm-btn-sm">All bookings</a>
+          <a href="/admin/parties" class="adm-btn adm-btn-secondary adm-btn-sm adm-role-gate" data-roles="super_admin manager staff party_manager">All bookings</a>
         </div>
         <div class="adm-table-wrap"><table class="adm-table adm-table-simple">
-          <thead><tr><th>Date</th><th>Party</th><th>Room</th><th>Status</th><th class="fm-num">Balance</th></tr></thead>
+          <thead><tr><th>Date</th><th>Party</th><th>Status</th><th class="fm-num">Balance</th></tr></thead>
           <tbody id="ovUpcoming"></tbody>
         </table></div>
       </section>
@@ -83,6 +85,16 @@ dateInput.max = fmTodayIso();
 
 function setText(id, text) { document.getElementById(id).textContent = text; }
 
+// Alert links only for screens this role can open: the Accountant sees the
+// party, stock and tab alerts too, but those pages would only bounce them.
+const LINK_ROLES = {
+  '/admin/parties': ['super_admin', 'manager', 'staff', 'party_manager'],
+  '/admin/products': ['super_admin', 'manager', 'cafe_staff', 'retail_staff'],
+  '/admin/pos': ['super_admin', 'manager', 'staff', 'cafe_staff', 'retail_staff'],
+  '/admin/messages': ['super_admin', 'manager'],
+};
+function canOpen(link) { return !LINK_ROLES[link] || LINK_ROLES[link].includes(getAdminRole()); }
+
 function drawChart(key, el, config) {
   if (charts[key]) { charts[key].data = config.data; charts[key].update('none'); return; }
   charts[key] = new Chart(el, config);
@@ -91,8 +103,9 @@ function drawChart(key, el, config) {
 function render(d) {
   const r = d.revenue;
   setText('ovSub', `· ${d.branch ? d.branch.name : ''} · ${fmDate(d.date, { weekday: 'short' })}`);
-  setText('kRevenue', fmMoney(r.net, { decimals: 0 }));
-  setText('kRevenueNote', `${fmMoney(r.gross, { decimals: 0 })} taken${r.refunds ? ' · ' + fmMoney(r.refunds, { decimals: 0 }) + ' refunded' : ''}`);
+  // Paise wherever a total has them -- the same figures as Transactions.
+  setText('kRevenue', fmMoney(r.net));
+  setText('kRevenueNote', `${fmMoney(r.gross)} taken${r.refunds ? ' · ' + fmMoney(r.refunds) + ' refunded' : ''}`);
   setText('kTickets', d.ticketsSold);
   setText('kTicketsNote', d.walkInVisits ? `+ ${d.walkInVisits} quick check-ins` : 'Gate tickets issued');
   setText('kInside', `${d.inside}`);
@@ -103,22 +116,23 @@ function render(d) {
   meter.classList.toggle('is-full', pct >= 90);
   setText('kInsideNote', `${d.available} of ${d.capacity} places free`);
   setText('kParties', d.upcomingParties);
-  setText('kPartiesNote', `upcoming · ${d.partyBookingsToday} booked today`);
-  setText('kCafe', fmMoney(d.cafeSales, { decimals: 0 }));
-  setText('kRetail', fmMoney(d.retailSales, { decimals: 0 }));
-  const pending = d.pending.partyBalance + d.pending.openTabs.total;
-  setText('kPending', fmMoney(pending, { decimals: 0 }));
+  const isToday = d.date === fmTodayIso();
+  setText('kPartiesNote', `upcoming · ${d.partyBookingsToday} booked ${isToday ? 'today' : 'on ' + fmDate(d.date, { year: undefined })}`);
+  setText('kCafe', fmMoney(d.cafeSales));
+  setText('kRetail', fmMoney(d.retailSales));
+  const pending = Math.round((d.pending.partyBalance + d.pending.openTabs.total) * 100) / 100;
+  setText('kPending', fmMoney(pending));
   setText('kPendingNote', `Party balances ${fmMoney(d.pending.partyBalance)} · Tabs ${fmMoney(d.pending.openTabs.total)}`);
-  setText('kRefunds', fmMoney(d.refunds, { decimals: 0 }));
+  setText('kRefunds', fmMoney(d.refunds));
   setText('kRefundsNote', `${d.cancellations} cancellation${d.cancellations === 1 ? '' : 's'}`);
-  setText('kWeek', fmMoney(d.weekNet, { decimals: 0 }));
-  setText('kMonth', fmMoney(d.monthNet, { decimals: 0 }));
+  setText('kWeek', fmMoney(d.weekNet));
+  setText('kMonth', fmMoney(d.monthNet));
 
   document.getElementById('ovAlerts').innerHTML = d.alerts.map((a) => {
     const cls = a.level === 'red' ? 'is-red' : a.level === 'ok' ? 'is-ok' : '';
     const icon = a.level === 'ok' ? 'bi-check-circle' : 'bi-exclamation-triangle';
     const text = escapeHtml(a.text);
-    return `<li class="${cls}"><i class="bi ${icon}"></i><span>${a.link ? `<a href="${a.link}" style="color:inherit;text-decoration:underline">${text}</a>` : text}</span></li>`;
+    return `<li class="${cls}"><i class="bi ${icon}"></i><span>${a.link && canOpen(a.link) ? `<a href="${a.link}" style="color:inherit;text-decoration:underline">${text}</a>` : text}</span></li>`;
   }).join('');
 
   const labels = d.chart.days.map((iso) => fmDate(iso, { year: undefined, day: '2-digit', month: 'short' }));
@@ -143,12 +157,17 @@ function render(d) {
     options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false } } } },
   });
 
-  document.getElementById('ovUpcoming').innerHTML = d.upcoming.length ? d.upcoming.map((b) => `<tr>
+  // Linked to the family, like Recent transactions below. The room moved
+  // under the party's name so the table fits its half of the row.
+  document.getElementById('ovUpcoming').innerHTML = d.upcoming.length ? d.upcoming.map((b) => {
+    const who = escapeHtml(b.birthdayChild || b.parentName);
+    return `<tr>
       <td class="adm-nowrap">${escapeHtml(fmDate(b.partyDate, { weekday: 'short', year: undefined }))}<div class="fm-page-sub">${escapeHtml(b.startTime)}–${escapeHtml(b.endTime)}</div></td>
-      <td><div class="adm-fw-600">${escapeHtml(b.birthdayChild || b.parentName)}</div><div class="fm-page-sub">${escapeHtml(b.packageName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''} · ${b.kidsCount} kids</div></td>
-      <td>${escapeHtml(b.roomName)}</td><td>${fmTag(b.status)}</td>
-      <td class="fm-num">${b.balanceDue > 0 ? fmMoney(b.balanceDue) : '<span class="fm-pos">Paid</span>'}</td></tr>`).join('')
-    : '<tr><td colspan="5" class="adm-table-empty">No parties in the next two weeks.</td></tr>';
+      <td><div class="adm-fw-600">${b.customerId ? `<a href="/admin/families/${b.customerId}">${who}</a>` : who}</div><div class="fm-page-sub">${escapeHtml(b.packageName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''} · ${b.kidsCount} kids · ${escapeHtml(b.roomName)}</div></td>
+      <td>${fmTag(b.status)}</td>
+      <td class="fm-num">${b.balanceDue > 0 ? fmMoney(b.balanceDue) : '<span class="fm-pos">Paid</span>'}</td></tr>`;
+  }).join('')
+    : '<tr><td colspan="4" class="adm-table-empty">No parties in the next two weeks.</td></tr>';
 
   document.getElementById('ovRecent').innerHTML = d.recent.length ? d.recent.map((t) => `<tr>
       <td class="adm-nowrap">${escapeHtml(fmTime(t.at))}</td>

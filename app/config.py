@@ -65,6 +65,14 @@ class BaseConfig:
 
     SECRET_KEY = os.environ.get("FLASK_SECRET_KEY", "CHANGE_ME")
     JWT_SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "CHANGE_ME")
+    # Whether create_app refuses to start on a missing or placeholder secret
+    # (see check_secrets below). Only ProductionConfig turns it on, so a
+    # developer's machine and the test suite keep working without a .env.
+    REQUIRE_STRONG_SECRETS = False
+    # Meta's "App Secret" for the WhatsApp app. When set, the status webhook
+    # (blueprints.webhooks) only accepts calls carrying a valid
+    # X-Hub-Signature-256; left blank, it behaves as before.
+    WHATSAPP_APP_SECRET = os.environ.get("WHATSAPP_APP_SECRET", "")
     # How long a login lasts.
     #
     # It used to be 12 hours flat, which meant reception signed in again most
@@ -84,6 +92,11 @@ class BaseConfig:
     # (security.renew_token_if_due), for the same login -- so a device in use
     # never reaches the ceiling and is never signed out by it.
     SESSION_RENEW_WITHIN_DAYS = int(os.environ.get("SESSION_RENEW_WITHIN_DAYS", "30"))
+    # Sign-in throttling (blueprints.auth.LoginThrottle): this many wrong
+    # passwords for one email from one address within the window, and that
+    # pair waits until the oldest of them is LOGIN_LOCKOUT_MINUTES old.
+    LOGIN_MAX_FAILURES = int(os.environ.get("LOGIN_MAX_FAILURES", "10"))
+    LOGIN_LOCKOUT_MINUTES = int(os.environ.get("LOGIN_LOCKOUT_MINUTES", "15"))
 
     ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "admin@funkeymonkey.in")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "CHANGE_ME")
@@ -141,6 +154,7 @@ class DevelopmentConfig(BaseConfig):
 
 class ProductionConfig(BaseConfig):
     DEBUG = False
+    REQUIRE_STRONG_SECRETS = True
 
 
 class TestingConfig(BaseConfig):
@@ -152,3 +166,40 @@ config_by_name = {
     "production": ProductionConfig,
     "testing": TestingConfig,
 }
+
+
+# ---- Signing secrets ----
+# SECRET_KEY and JWT_SECRET_KEY sign every staff login token and (through
+# services.payment_gateway) the simulated gateway's callbacks. With the
+# "CHANGE_ME" fallback above, anyone who has read .env.example can mint a
+# token for the Super Admin, so a production start without real values is
+# refused outright rather than allowed to run insecurely.
+MIN_SECRET_LENGTH = 32  # HS256 wants a key of at least 32 bytes
+_PLACEHOLDER_SECRETS = {"change_me", "changeme", "secret", "dev", "test", "password"}
+_SECRET_ENV_NAMES = {"SECRET_KEY": "FLASK_SECRET_KEY", "JWT_SECRET_KEY": "JWT_SECRET_KEY"}
+
+
+def weak_secrets(config):
+    """Environment-variable names of the signing secrets that are missing, a
+    placeholder, or shorter than MIN_SECRET_LENGTH."""
+    weak = []
+    for key, env_name in _SECRET_ENV_NAMES.items():
+        value = str(config.get(key) or "").strip()
+        if not value or value.lower() in _PLACEHOLDER_SECRETS or len(value) < MIN_SECRET_LENGTH:
+            weak.append(env_name)
+    return weak
+
+
+def check_secrets(app):
+    """Stops a production start with a plain explanation when a signing
+    secret is not real. Development and testing are never blocked."""
+    if not app.config.get("REQUIRE_STRONG_SECRETS") or app.debug or app.testing:
+        return
+    weak = weak_secrets(app.config)
+    if weak:
+        raise RuntimeError(
+            "Refusing to start in production: " + " and ".join(weak)
+            + f" must be set in .env to a random value of at least {MIN_SECRET_LENGTH} characters"
+            " (not CHANGE_ME). Generate one with:"
+            " python -c \"import secrets; print(secrets.token_hex(32))\""
+        )

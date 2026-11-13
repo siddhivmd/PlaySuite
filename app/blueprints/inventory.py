@@ -229,7 +229,12 @@ def stock_entries():
         day = datetime.strptime(raw, "%Y-%m-%d").date() if raw else (datetime.utcnow() + IST_OFFSET).date()
     except ValueError:
         return jsonify({"error": "date must be YYYY-MM-DD"}), 400
-    start = datetime.combine(day, datetime.min.time()) - IST_OFFSET
+    # 0001-01-01 used to overflow the IST -> UTC subtraction into a 500.
+    from ..services.analytics import YEAR_RANGE_ERROR, ist_date_utc_bounds
+    try:
+        start, _ = ist_date_utc_bounds(day)
+    except ValueError:
+        return jsonify({"error": YEAR_RANGE_ERROR}), 400
     rows = (
         StockEntry.query
         .filter(StockEntry.firm_id == g.firm_id, StockEntry.created_at >= start,

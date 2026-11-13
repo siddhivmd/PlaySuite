@@ -28,7 +28,10 @@ MANAGERS = ("super_admin", "manager")
 RECEPTION = ("super_admin", "manager", "staff")
 GATE = ("super_admin", "manager", "staff", "gate_operator")
 PARTY_ADMIN = ("super_admin", "manager", "party_manager")
-PARTY_VIEW = ("super_admin", "manager", "staff", "party_manager", "accountant")
+# Not the Accountant (test plan §8): bookings carry phones, emails, notes,
+# the child's age and the family's self-service pay link. Party money still
+# reaches the Accountant through Overview, Transactions and Reports (FINANCE).
+PARTY_VIEW = ("super_admin", "manager", "staff", "party_manager")
 POS = ("super_admin", "manager", "staff", "cafe_staff", "retail_staff")
 CATALOG_ADMIN = ("super_admin", "manager")
 STOCK = ("super_admin", "manager", "cafe_staff", "retail_staff")
