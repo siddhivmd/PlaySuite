@@ -557,6 +557,25 @@ def check_out_guard(checkin):
         )
 
 
+def gate_exit_guard(checkin, role):
+    """A kid inside on a gate ticket or wristband leaves through the gate:
+    the exit scan checks them out (and asks about the return gift there).
+    A check-out by hand would mark them gone while still on the floor, so
+    only a manager may do it (a lost band, the scanner down)."""
+    if role in ("super_admin", "manager"):
+        return
+    from ..fm_models import GateTicket
+
+    inside = GateTicket.query.filter(GateTicket.checkin_id == checkin.id, GateTicket.inside.is_(True),
+                                     GateTicket.status != "void").first()
+    if inside is not None:
+        raise VisitError(
+            409, f"{checkin.child_name} came in on a gate ticket ({inside.ticket_number}). "
+                 "Scan their ticket or wristband out at the gate.",
+            code="EXIT_AT_GATE",
+        )
+
+
 def gift_in_stock_guard(firm_id, name):
     """Zones with the new features give only gifts that are in Inventory with
     stock left. Callers skip it for an offline send (the gift was already
