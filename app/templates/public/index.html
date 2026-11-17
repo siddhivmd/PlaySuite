@@ -7,7 +7,7 @@
     <div>
       <span class="fm-eyebrow">Indoor play arena · Parties · Café</span>
       <h1>Where little monkeys go <span style="color:var(--fm-brand)">wild</span>, safely.</h1>
-      <p class="fm-lead">Climb, slide, bounce and explore across our jungle play zones. Sign the safety waiver from your phone, grab a wristband at the counter and walk straight in.</p>
+      <p class="fm-lead">Climb, slide, bounce and explore across our jungle play zones. Sign the safety waiver on your phone, collect a wristband at the counter and walk straight in.</p>
       <div class="fm-hero-actions">
         <a class="fm-btn fm-btn-primary fm-btn-lg" href="{{ url_for('pages.party_book') }}">Book a birthday party</a>
         <a class="fm-btn fm-btn-outline fm-btn-lg" href="{{ url_for('pages.waiver') }}">Sign the safety waiver</a>
@@ -30,7 +30,7 @@
 <section class="fm-section" id="play">
   <div class="fm-container">
     <span class="fm-eyebrow">Play passes</span>
-    <h2>Pick a pass, play all the zones</h2>
+    <h2>Choose a pass and play in every zone</h2>
     <p class="fm-lead">Prices are per child and include GST. Grip socks are required on the play floor.</p>
     {% if passes %}
     <div class="fm-grid fm-grid-3" style="margin-top:20px">
@@ -39,15 +39,15 @@
         <div class="fm-feature-icon" style="background:{{ p.color }}22;color:{{ p.color }}">🎟️</div>
         <h3>{{ p.name }}</h3>
         <p class="fm-muted fm-small">{{ p.description }}</p>
-        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(p.price|float) }} <small>/ child{% if p.min_kids > 1 %} · min {{ p.min_kids }}{% endif %}</small></div>
+        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(p.price|float) }} <small>/ child{% if p.min_kids > 1 %} · minimum {{ p.min_kids }} children{% endif %}</small></div>
       </div>
       {% endfor %}
     </div>
     {% else %}
-    <p class="fm-muted">Passes are being set up — please check back soon.</p>
+    <p class="fm-muted">Play passes are being set up. Please check back soon.</p>
     {% endif %}
     <div class="fm-alert" style="margin-top:20px">
-      <strong>Skip the queue:</strong> sign the safety waiver on your phone before you arrive. At the counter we print a wristband with a QR code — one scan and you're in.
+      <strong>Skip the queue:</strong> sign the safety waiver on your phone before you arrive. At the counter, we print a wristband with a QR code, and a single scan at the gate lets you in.
     </div>
   </div>
 </section>
@@ -55,15 +55,15 @@
 <section class="fm-section" style="background:var(--fm-sunk)" id="parties">
   <div class="fm-container">
     <span class="fm-eyebrow">Birthday parties</span>
-    <h2>Book the party. We'll handle the chaos.</h2>
-    <p class="fm-lead">Choose a date, see live availability, pick your theme and pay a deposit online — any time, day or night.</p>
+    <h2>Book the party. We will take care of the rest.</h2>
+    <p class="fm-lead">Choose a date, check live availability, select your theme and pay a deposit online, at any time of day or night.</p>
     <div class="fm-grid fm-grid-3" style="margin-top:20px">
       {% for pkg in packages %}
       <div class="fm-card" {% if pkg.popular %}style="border:2px solid var(--fm-brand)"{% endif %}>
         {% if pkg.popular %}<span class="fm-badge fm-badge-brand" style="margin-bottom:8px">Most booked</span>{% endif %}
         <h3>{{ pkg.name }} party</h3>
         <p class="fm-muted fm-small">{{ pkg.tagline }}</p>
-        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(pkg.price|float) }} <small>weekdays · up to {{ pkg.included_kids }} kids</small></div>
+        <div class="fm-price-tag">₹{{ '{:,.0f}'.format(pkg.price|float) }} <small>weekdays · up to {{ pkg.included_kids }} {{ 'child' if pkg.included_kids == 1 else 'children' }}</small></div>
         <ul class="fm-list-check" style="margin:12px 0 16px">
           {% for line in pkg.inclusions.splitlines() if line.strip() %}{% if loop.index <= 4 %}<li>{{ line }}</li>{% endif %}{% endfor %}
         </ul>
@@ -80,7 +80,7 @@
       <div>
         <span class="fm-eyebrow">Café &amp; shop</span>
         <h2>Pizza for them. Coffee for you.</h2>
-        <p class="fm-lead">Order at the café while the kids play. Running a tab? Staff scan your child's wristband and you settle everything once, on the way out.</p>
+        <p class="fm-lead">Order at the café while the children play. Running a tab? Our staff scan your child's wristband, and you settle the whole bill once, on your way out.</p>
         <ul class="fm-list-check">
           <li>Fresh pizzas, burgers, shakes and snacks</li>
           <li>Toys, gifts and Funkey Monkey merchandise</li>

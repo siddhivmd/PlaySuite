@@ -59,33 +59,38 @@ def get_product(firm_id, product_id, lock=False):
         q = q.with_for_update()
     product = q.first()
     if product is None:
-        raise FmError("Product not found", 404)
+        raise FmError("This product could not be found. Please refresh the page and try again.", 404)
     return product
 
 
 def _clean_text(value, label, limit, required=False):
     value = (value or "").strip() if isinstance(value, str) or value is None else str(value).strip()
     if required and not value:
-        raise FmError(f"Enter the {label}")
+        raise FmError(f"Please enter the {label}.")
     if len(value) > limit:
-        raise FmError(f"{label.capitalize()} must be {limit} characters or fewer")
+        raise FmError(f"The {label} must be {limit} characters or fewer.")
     if any(ch in value for ch in "<>"):
-        raise FmError(f"{label.capitalize()} cannot contain < or >")
+        raise FmError(f"The {label} cannot contain < or >. Please remove these characters.")
     return value
+
+
+def _num_text(number):
+    """A limit as staff read it in a message: 1000000, not 1e+06."""
+    return f"{number:.2f}".rstrip("0").rstrip(".")
 
 
 def _number(value, label, minimum=0.0, maximum=10_000_000, integer=False):
     if isinstance(value, bool) or value is None or value == "":
-        raise FmError(f"Enter the {label}")
+        raise FmError(f"Please enter the {label}.")
     try:
         number = float(value)
     except (TypeError, ValueError):
-        raise FmError(f"{label.capitalize()} must be a number")
+        raise FmError(f"Please enter a valid number for the {label}.")
     if number != number or not minimum <= number <= maximum:
-        raise FmError(f"{label.capitalize()} must be between {minimum:g} and {maximum:g}")
+        raise FmError(f"The {label} must be between {_num_text(minimum)} and {_num_text(maximum)}.")
     if integer:
         if int(number) != number:
-            raise FmError(f"{label.capitalize()} must be a whole number")
+            raise FmError(f"The {label} must be a whole number.")
         return int(number)
     return round(number, 2)
 
@@ -98,12 +103,12 @@ def save_category(firm_id, data, category=None):
             ProductCategory.firm_id == firm_id, db.func.lower(ProductCategory.name) == name.lower(),
             ProductCategory.id != (category.id or 0)).first()
         if clash:
-            raise FmError("A category with this name already exists", 409)
+            raise FmError("A category with this name already exists. Please choose a different name.", 409)
         category.name = name
     if category.id is None or "kind" in data:
         kind = (data.get("kind") or "cafe").strip().lower()
         if kind not in ("cafe", "retail"):
-            raise FmError("Kind must be café or retail")
+            raise FmError("Please choose whether this category is for the café or retail.")
         category.kind = kind
     if "emoji" in data:
         category.emoji = _clean_text(data.get("emoji"), "icon", 8) or "🛒"
@@ -128,7 +133,7 @@ def save_product(firm_id, data, product=None):
     if new or "categoryId" in data:
         cat = ProductCategory.query.filter_by(firm_id=firm_id, id=data.get("categoryId")).first()
         if cat is None:
-            raise FmError("Choose a category")
+            raise FmError("Please choose a category.")
         product.category_id = cat.id
     # A scanned code is looked up as a barcode first, then as a SKU (see
     # lookup_product), so one product's barcode must never be another
@@ -138,20 +143,20 @@ def save_product(firm_id, data, product=None):
     if new or "sku" in data:
         sku = _clean_text(data.get("sku"), "SKU", 40, required=True).upper()
         if others.filter(Product.sku == sku).first():
-            raise FmError("Another product already uses this SKU", 409)
+            raise FmError("Another product already uses this SKU. Please enter a different SKU.", 409)
         clash = others.filter(db.func.upper(Product.barcode) == sku).first()
         if clash:
-            raise FmError(f"This SKU is the barcode of {clash.name} — scanning it would ring up the wrong "
-                          "product. Choose a different SKU.", 409)
+            raise FmError(f"This SKU is already the barcode of {clash.name}, so scanning it would ring up "
+                          "the wrong product. Please choose a different SKU.", 409)
         product.sku = sku
     if new or "barcode" in data:
         barcode = _clean_text(data.get("barcode"), "barcode", 40) or None
         if barcode and others.filter(Product.barcode == barcode).first():
-            raise FmError("Another product already uses this barcode", 409)
+            raise FmError("Another product already uses this barcode. Please check the barcode.", 409)
         clash = others.filter(Product.sku == barcode.upper()).first() if barcode else None
         if clash:
-            raise FmError(f"This barcode is the SKU of {clash.name} — scanning it would ring up the wrong "
-                          "product. Check the barcode.", 409)
+            raise FmError(f"This barcode is already the SKU of {clash.name}, so scanning it would ring up "
+                          "the wrong product. Please check the barcode.", 409)
         product.barcode = barcode
     if new or "price" in data:
         product.price = _number(data.get("price"), "price", 0, 1_000_000)
@@ -161,14 +166,14 @@ def save_product(firm_id, data, product=None):
     if new or "gstRate" in data:
         rate = _number(data.get("gstRate", 5), "GST rate", 0, 28)
         if rate not in (0, 5, 12, 18, 28):
-            raise FmError("GST rate must be 0, 5, 12, 18 or 28%")
+            raise FmError("Please choose a GST rate of 0, 5, 12, 18 or 28%.")
         product.gst_rate = rate
     if "emoji" in data:
         product.emoji = _clean_text(data.get("emoji"), "icon", 8) or "🛒"
     if "imageUrl" in data:
         url = _clean_text(data.get("imageUrl"), "image URL", 255)
         if url and not (url.startswith("/static/") or url.startswith("https://")):
-            raise FmError("Image URL must start with https:// or /static/")
+            raise FmError("The image URL must start with https:// or /static/.")
         product.image_url = url or None
     if "trackStock" in data:
         product.track_stock = bool(data.get("trackStock"))
@@ -221,18 +226,18 @@ def stock_entry(firm_id, data):
     data like the selling price."""
     product = get_product(firm_id, data.get("productId"), lock=True)
     if not product.track_stock:
-        raise FmError("Stock is not tracked for this product")
+        raise FmError("Stock is not tracked for this product, so a stock entry cannot be saved for it.")
     admin = getattr(g, "current_admin", None)
     own_kind = STOCK_KIND_BY_ROLE.get(admin.role) if admin else None
     if own_kind:
         cat = db.session.get(ProductCategory, product.category_id)
         if (cat.kind if cat else "cafe") != own_kind:
             label = "café" if own_kind == "cafe" else "retail"
-            raise FmError(f"{label.capitalize()} staff can only enter stock for {label} products — "
-                          "ask a manager for this one", 403)
+            raise FmError(f"{label.capitalize()} staff can only enter stock for {label} products. "
+                          "Please ask a manager to enter stock for this product.", 403)
     kind = (data.get("type") or "purchase").strip().lower()
     if kind not in STOCK_REASONS:
-        raise FmError("Type must be purchase or adjustment")
+        raise FmError("Please choose whether this entry is a purchase or an adjustment.")
     note = _clean_text(data.get("note"), "note", 200)
     if kind == "purchase":
         qty = _number(data.get("quantity"), "quantity", 1, 1_000_000, integer=True)
@@ -245,11 +250,11 @@ def stock_entry(firm_id, data):
     else:
         qty = _number(data.get("quantity"), "quantity", -1_000_000, 1_000_000, integer=True)
         if qty == 0:
-            raise FmError("Adjustment cannot be zero")
+            raise FmError("An adjustment cannot be zero. Please enter how many units to add or remove.")
         if not note:
-            raise FmError("Enter a reason for the adjustment (e.g. damaged, count correction)")
+            raise FmError("Please enter a reason for the adjustment, for example damaged or count correction.")
         if product.stock_qty + qty < 0:
-            raise FmError(f"Only {product.stock_qty} in stock — cannot remove {-qty}")
+            raise FmError(f"Only {product.stock_qty} in stock, so {-qty} cannot be removed. Please check the quantity.")
         row = _move(product, qty, "adjustment", note=note)
     fm.audit(f"stock.{kind}", "product", product.id, name=product.name, quantity=qty,
              stockAfter=product.stock_qty, note=note)
@@ -274,7 +279,7 @@ def refuse_if_off_sale(product):
     """Scanning a product that was taken off sale must say so -- the till
     cannot sell it, and it is not in the till's catalogue."""
     if product is not None and not product.active:
-        raise FmError(f"{product.name} is not on sale (it was taken off sale in Products & Stock)", 409)
+        raise FmError(f"{product.name} is not on sale. It was taken off sale in Products & Stock.", 409)
     return product
 
 
@@ -325,7 +330,8 @@ def _ticket_by_code(firm_id, code):
                                   db.func.upper(Wristband.band_code) == raw.upper()).first()
     if band:
         if band.status != "active":  # replaced (lost/torn), or its ticket cancelled -- as at the gate
-            raise FmError("Old wristband — it was replaced or its ticket cancelled. Scan the kid's current band.", 409)
+            raise FmError("This is an old wristband. It was replaced, or its ticket was cancelled. "
+                          "Please scan the child's current wristband.", 409)
         return GateTicket.query.filter_by(firm_id=firm_id, id=band.ticket_id).first()
     return None
 
@@ -335,7 +341,7 @@ def resolve_code(firm_id, code):
     wristband, a party booking, or a family's mobile number."""
     code = (code or "").strip()
     if not code:
-        raise FmError("Nothing scanned")
+        raise FmError("No code was scanned. Please scan or type a code.")
     product = refuse_if_off_sale(lookup_product(firm_id, code))
     if product:
         return {"type": "product", "product": product.to_dict()}
@@ -354,7 +360,7 @@ def resolve_code(firm_id, code):
         customer = Customer.query.filter((Customer.phone == digits) | (Customer.alt_phone == digits)).first()
         if customer:
             return {"type": "customer", "customerId": customer.id, "context": link_context(firm_id, customer.id)}
-    raise FmError("No product, ticket, booking or family matches this code", 404)
+    raise FmError("No product, ticket, booking or family matches this code. Please check the code and try again.", 404)
 
 
 def search_customers(query, limit=8):
@@ -375,7 +381,7 @@ def link_context(firm_id, customer_id):
     the open tab — everything the POS shows when a family is linked."""
     customer = db.session.get(Customer, customer_id) if customer_id else None
     if customer is None:
-        raise FmError("Family not found", 404)
+        raise FmError("This family could not be found. Please refresh the page and try again.", 404)
     sessions = (CheckinSession.query
                 .filter_by(firm_id=firm_id, customer_id=customer.id, status="checked_in")
                 .order_by(CheckinSession.check_in_time.desc()).all())
@@ -488,7 +494,8 @@ def payments_from_picker(raw, total):
         upi = _number(raw.get("upiAmount"), "UPI amount", 0.01, total)
         cash = round(total - upi, 2)
         if cash <= 0:
-            raise FmError("For Cash + UPI, both parts must be more than Rs. 0")
+            raise FmError("For Cash + UPI, both the cash and UPI parts must be more than Rs. 0. "
+                          "Please check the UPI amount.")
         parts = [{"method": "cash", "amount": cash}, {"method": "upi", "amount": upi}]
     else:
         parts = [{"method": method, "amount": total}]
@@ -520,16 +527,16 @@ def checkout_tab_answer(firm, orders, tab_request, required=False):
         if required and orders:
             raise TabNeedsAnswer(
                 f"There is an unpaid café tab of {fm.rupees(sum(money(o.total) for o in orders))}. "
-                "Collect it now, or leave it unpaid with a reason.", orders)
+                "Please collect it now, or leave it unpaid with a reason.", orders)
         return None
     if not isinstance(tab_request, dict):
-        raise FmError("tab must be an object")
+        raise FmError("The café tab details could not be read. Please refresh the page and try again.")
     sent = tab_request.get("orderIds") or []
     if not isinstance(sent, list) or not all(type(i) is int for i in sent):
-        raise FmError("tab.orderIds must be a list of order ids")
+        raise FmError("The café tab orders could not be read. Please refresh the page and try again.")
     if sorted(sent) != sorted(o.id for o in orders):
-        raise TabNeedsAnswer("The café tab changed while this was open (an order was added or paid). "
-                             "Check it and confirm again.", orders)
+        raise TabNeedsAnswer("The café tab changed while this screen was open, because an order was added "
+                             "or paid. Please check the tab and confirm again.", orders)
     if not orders:
         return None
     total = round(sum(money(o.total) for o in orders), 2)
@@ -542,7 +549,7 @@ def checkout_tab_answer(firm, orders, tab_request, required=False):
     if action == "leave":
         reason = _clean_text(tab_request.get("reason"), "reason for leaving the tab unpaid", 200, required=True)
         return {"action": "left", "count": len(orders), "total": total, "reason": reason}
-    raise FmError("Choose whether the café tab is paid now or left unpaid")
+    raise FmError("Please choose whether the café tab is paid now or left unpaid.")
 
 
 def party_tab(booking, lock=False):
@@ -581,7 +588,7 @@ def write_off_order(firm, order, reason):
     """A tab the family will never pay: closed as a loss. Nothing goes back to
     stock — unlike void, which is for an order rung up by mistake."""
     if order.status != "tab":
-        raise FmError("Only an unpaid tab order can be written off", 409)
+        raise FmError("Only an unpaid tab order can be written off.", 409)
     reason = _clean_text(reason, "reason", 200, required=True)
     order.status = "written_off"
     order.unpaid_note = reason
@@ -658,15 +665,16 @@ def remind_family(firm_id, customer_id, now=None):
     now = now or datetime.utcnow()
     customer = db.session.get(Customer, customer_id) if customer_id else None
     if customer is None:
-        raise FmError("Family not found", 404)
+        raise FmError("This family could not be found. Please refresh the page and try again.", 404)
     tab = open_tab_summary(customer_id=customer.id, firm_id=firm_id)
     if not tab["count"]:
-        raise FmError("This family has nothing on their tab")
+        raise FmError("This family has nothing on their tab, so no reminder is needed.")
     if playing_query(firm_id).filter(CheckinSession.customer_id == customer.id).count():
-        raise FmError("This family has a kid playing right now. Collect the tab at check-out instead.", 409)
+        raise FmError("This family has a child playing right now. Please collect the tab at check-out instead.", 409)
     last = last_reminders(firm_id, [customer.id]).get(customer.id)
     if last and now - last < REMINDER_GAP:
-        raise FmError("A reminder was already sent to this family in the last 12 hours", 409)
+        raise FmError("A reminder has already been sent to this family in the last 12 hours. "
+                      "Please wait before sending another one.", 409)
     since = (datetime.fromisoformat(tab["orders"][0]["createdAt"][:-1]) + fm.IST_OFFSET).strftime("%d %b")
     rows = notify("tab_reminder", firm_id=firm_id, phone=customer.phone, related_type="customer",
                   related_id=customer.id, name=customer.name or "there", amount=fm.rupees(tab["total"]),
@@ -691,10 +699,10 @@ def _discount_value(raw, base, label):
     value = _number(raw.get("value", 0) or 0, f"{label} discount", 0, 1_000_000)
     if kind == "percent":
         if value > 100:
-            raise FmError("A discount cannot be more than 100%")
+            raise FmError("A discount cannot be more than 100%.")
         return round(base * value / 100, 2)
     if value > base:
-        raise FmError(f"The {label} discount is more than the amount")
+        raise FmError(f"The {label} discount is more than the {label} amount. Please enter a smaller discount.")
     return round(value, 2)
 
 
@@ -704,17 +712,17 @@ def price_cart(firm_id, items, discount=None):
     lines (product objects attached), totals and the GST breakdown. Never
     trusts a price the browser sends."""
     if not isinstance(items, list) or not items:
-        raise FmError("The cart is empty")
+        raise FmError("This bill has no items. Please add at least one item.")
     if len(items) > 100:
-        raise FmError("Too many lines in one bill")
+        raise FmError("This bill has too many lines. Please split it into two bills.")
     lines, gross_total, line_disc_total = [], 0.0, 0.0
     for item in items:
         product = get_product(firm_id, (item or {}).get("productId"))
         if not product.active:
             # Same code as a price change: the till reloads its catalogue,
             # which takes the item off the bill with a message.
-            raise PricesChanged(f"{product.name} is not on sale any more — it has been taken off the bill. "
-                                "Check the bill and try again.", 400)
+            raise PricesChanged(f"{product.name} is not on sale any more and has been taken off the bill. "
+                                "Please check the bill and try again.", 400)
         qty = _number((item or {}).get("quantity"), "quantity", 1, 999, integer=True)
         gross = round(money(product.price) * qty, 2)
         disc = _discount_value((item or {}).get("discount"), gross, "line")
@@ -762,7 +770,7 @@ def _check_discount_cap(priced, firm_id):
         return
     limit = fm.get_settings(firm_id).staff_discount_limit_percent
     if priced["discountPercent"] > limit + 0.001:
-        raise FmError(f"Discounts above {limit}% need a manager", 403)
+        raise FmError(f"Discounts above {limit}% need a manager. Please ask a manager to apply this discount.", 403)
 
 
 def _read_payments(raw, total):
@@ -778,20 +786,22 @@ def _read_payments(raw, total):
             value = (part or {}).get("amount")
             paid += _number(value, "payment amount", 0, 10_000_000) if value not in (None, "") else 0.0
         if paid > 0.0049:
-            raise FmError(f"This bill comes to {fm.rupees(0)} — there is nothing to collect")
+            raise FmError(f"This bill comes to {fm.rupees(0)}, so there is nothing to collect. "
+                          "Please confirm it without a payment.")
         return []
     if not isinstance(raw, list) or not raw:
-        raise FmError("Choose how the bill was paid")
+        raise FmError("Please choose how the bill was paid.")
     parts, paid = [], 0.0
     for part in raw:
         method = ((part or {}).get("method") or "").strip().lower()
         if method not in POS_METHODS:
-            raise FmError("Payment method must be cash, UPI or card")
+            raise FmError("Please choose cash, UPI or card as the payment method.")
         amount = _number((part or {}).get("amount"), "payment amount", 0.01, 10_000_000)
         parts.append((method, amount))
         paid += amount
     if abs(round(paid, 2) - round(total, 2)) > 0.009:
-        raise FmError(f"Payments add up to {fm.rupees(paid)} but the bill is {fm.rupees(total)}")
+        raise FmError(f"The payments add up to {fm.rupees(paid)}, but the bill is {fm.rupees(total)}. "
+                      "Please check the amounts.")
     return parts
 
 
@@ -805,29 +815,29 @@ def _resolve_links(firm_id, data):
     if ticket_id:
         ticket = GateTicket.query.filter_by(firm_id=firm_id, id=ticket_id).first()
         if ticket is None:
-            raise FmError("Ticket not found", 404)
+            raise FmError("This ticket could not be found. Please refresh the page and try again.", 404)
         checkin_id = checkin_id or ticket.checkin_id
         customer_id = customer_id or ticket.customer_id
     if checkin_id:
         checkin = CheckinSession.query.filter_by(firm_id=firm_id, id=checkin_id).first()
         if checkin is None:
-            raise FmError("Play session not found", 404)
+            raise FmError("This play session could not be found. Please refresh the page and try again.", 404)
         if customer_id and checkin.customer_id != customer_id:
-            raise FmError("That play session belongs to another family")
+            raise FmError("That play session belongs to another family. Please check the family linked to this bill.")
         customer_id = checkin.customer_id
         if ticket is None:
             ticket = GateTicket.query.filter_by(firm_id=firm_id, checkin_id=checkin.id).first()
     if booking_id:
         booking = PartyBooking.query.filter_by(firm_id=firm_id, id=booking_id).first()
         if booking is None:
-            raise FmError("Party booking not found", 404)
+            raise FmError("This party booking could not be found. Please refresh the page and try again.", 404)
         if customer_id and booking.customer_id and booking.customer_id != customer_id:
-            raise FmError("That party booking belongs to another family")
+            raise FmError("That party booking belongs to another family. Please check the family linked to this bill.")
         customer_id = customer_id or booking.customer_id
     if customer_id:
         customer = db.session.get(Customer, customer_id)
         if customer is None:
-            raise FmError("Family not found", 404)
+            raise FmError("This family could not be found. Please refresh the page and try again.", 404)
     return customer, checkin, ticket, booking
 
 
@@ -852,9 +862,9 @@ def _check_prices_unchanged(priced, expected):
         return
     if expected != expected or abs(expected - priced["total"]) <= 0.009:
         return
-    raise PricesChanged(f"Prices have changed since this till loaded — this bill is now "
+    raise PricesChanged(f"Prices have changed since this till was loaded, so this bill is now "
                         f"{fm.rupees(priced['total'])}, not {fm.rupees(expected)}. "
-                        "The till has been updated: check the bill and take payment again.", 409)
+                        "The till has been updated. Please check the bill and take payment again.", 409)
 def _check_tab_rules(settings, firm_id, customer, amount):
     """The branch's tab rules (Passes & Waivers > Rules): a limit on what one
     family may owe, and optionally no new tab while an older day's is unpaid.
@@ -866,11 +876,11 @@ def _check_tab_rules(settings, firm_id, customer, amount):
         oldest = (datetime.fromisoformat(owed["orders"][0]["createdAt"][:-1]) + fm.IST_OFFSET).date()
         if oldest < fm.ist_today():
             raise FmError(f"This family still owes {fm.rupees(owed['total'])} from {oldest.strftime('%d %b')}. "
-                          "Settle that tab first, or take payment now.", 409)
+                          "Please settle that tab first, or take payment now.", 409)
     limit = settings.pos_tab_limit or 0
     if limit and owed["total"] + amount > limit + 0.009:
-        raise FmError(f"This would take the family's tab to {fm.rupees(owed['total'] + amount)}, over the "
-                      f"{fm.rupees(limit)} limit. Take payment now, or settle the tab first.", 409)
+        raise FmError(f"This would take the family's tab to {fm.rupees(owed['total'] + amount)}, which is over "
+                      f"the {fm.rupees(limit)} limit. Please take payment now, or settle the tab first.", 409)
 
 
 def create_order(firm, data):
@@ -882,24 +892,24 @@ def create_order(firm, data):
     _check_discount_cap(priced, firm.id)
     reason = _clean_text(data.get("discountReason"), "discount reason", 120)
     if priced["discount"] > 0 and not reason:
-        raise FmError("Enter a reason for the discount")
+        raise FmError("Please enter a reason for the discount.")
     notes = _clean_text(data.get("notes"), "note", 300)
     customer, checkin, ticket, booking = _resolve_links(firm.id, data)
 
     mode = (data.get("mode") or "pay").strip().lower()
     if mode not in ("pay", "tab"):
-        raise FmError("Mode must be pay or tab")
+        raise FmError("Please choose whether to take payment now or add the bill to a tab.")
     if mode == "tab":
         settings = fm.get_settings(firm.id)
         if not settings.pos_allow_tab:
-            raise FmError("Tabs are switched off for this branch")
+            raise FmError("Tabs are switched off for this branch. Please take payment now.")
         if customer is None:
-            raise FmError("Link a family or a playing kid before adding to a tab")
+            raise FmError("Please link a family or a child who is playing before adding to a tab.")
         # A tab is collected when the kid leaves: one who already left would
         # never be asked for it.
         if checkin is not None and checkin.status != "checked_in":
             raise FmError(f"{checkin.child_name}'s visit is already closed ({checkin.status.replace('_', ' ')}). "
-                          "Take payment now.", 409)
+                          "Please take payment now.", 409)
         _check_tab_rules(settings, firm.id, customer, priced["total"])
         payments = []
     else:
@@ -915,7 +925,7 @@ def create_order(firm, data):
         product = locked[pid]
         if product.stock_qty < qty:
             left = max(product.stock_qty, 0)
-            raise FmError(f"Only {left} × {product.name} left in stock", 409)
+            raise FmError(f"Only {left} × {product.name} left in stock. Please reduce the quantity.", 409)
 
     kinds = {line["kind"] for line in priced["lines"]}
     order = PosOrder(
@@ -966,17 +976,18 @@ def settle_tab(firm, data):
         orders = (PosOrder.query.filter(PosOrder.firm_id == firm.id, PosOrder.id.in_(order_ids))
                   .with_for_update().order_by(PosOrder.created_at).all())
         if len(orders) != len(set(order_ids)):
-            raise FmError("Some of these orders were not found", 404)
+            raise FmError("Some of these orders could not be found. Please refresh the page and try again.", 404)
     else:
         summary = open_tab_summary(customer_id=data.get("customerId"), checkin_id=data.get("checkinId"),
                                    firm_id=firm.id)
         orders = (PosOrder.query.filter(PosOrder.id.in_([o["id"] for o in summary["orders"]] or [0]))
                   .with_for_update().order_by(PosOrder.created_at).all())
     if not orders:
-        raise FmError("There is nothing on this tab")
+        raise FmError("There is nothing on this tab to settle.")
     for o in orders:
         if o.status != "tab":
-            raise FmError(f"{o.order_number} is not an open tab (it is {o.status})", 409)
+            raise FmError(f"{o.order_number} is not an open tab (it is {o.status.replace('_', ' ')}). "
+                          "Please refresh the page and try again.", 409)
     total = round(sum(money(o.total) for o in orders), 2)
     parts = _read_payments(data.get("payments"), total)
 
@@ -1006,13 +1017,13 @@ def get_order(firm_id, order_id, lock=False):
         q = q.with_for_update()
     order = q.first()
     if order is None:
-        raise FmError("Order not found", 404)
+        raise FmError("This order could not be found. Please refresh the page and try again.", 404)
     return order
 
 
 def void_order(firm, order, reason):
     if order.status != "tab":
-        raise FmError("Only an unpaid tab order can be voided — refund a paid order instead", 409)
+        raise FmError("Only an unpaid tab order can be voided. Please refund a paid order instead.", 409)
     reason = _clean_text(reason, "reason", 200, required=True)
     for line in order.lines:
         if line.product_id:
@@ -1062,45 +1073,45 @@ def refund_order(firm, order, data):
     line (PosRefundLine) so reports book them under café or retail by the
     items actually returned."""
     if order.status not in ("paid", "partially_refunded"):
-        raise FmError("Only a paid order can be refunded", 409)
+        raise FmError("Only a paid order can be refunded.", 409)
     reason = _clean_text(data.get("reason"), "reason", 200, required=True)
     method = (data.get("method") or "").strip().lower()
     if method not in POS_METHODS:
-        raise FmError("Refund method must be cash, UPI or card")
+        raise FmError("Please choose cash, UPI or card as the refund method.")
     restock = bool(data.get("restock", True))
     paid = money(order.total)
     refundable = round(paid - money(order.amount_refunded), 2)
     if refundable <= 0.0049:
         if paid <= 0:
-            raise FmError("Nothing was paid for this order, so there is nothing to refund", 409)
-        raise FmError("This order has already been fully refunded", 409)
+            raise FmError("Nothing was paid for this order, so there is nothing to refund.", 409)
+        raise FmError("This order has already been fully refunded.", 409)
     lines_by_id = {line.id: line for line in order.lines}
     picks = []  # (line, quantity, money for them)
     if data.get("lines"):
         if not isinstance(data["lines"], list):
-            raise FmError("Choose the items to refund")
+            raise FmError("Please choose the items to refund.")
         seen = set()
         for item in data["lines"]:
             line = lines_by_id.get((item or {}).get("lineId"))
             if line is None:
-                raise FmError("That item is not on this order")
+                raise FmError("That item is not on this order. Please refresh the page and try again.")
             if line.id in seen:
-                raise FmError(f"{line.name} is listed twice — enter the quantity once")
+                raise FmError(f"{line.name} is listed twice. Please enter its quantity only once.")
             seen.add(line.id)
             left = line.quantity - line.refunded_qty
             if left <= 0:
-                raise FmError(f"{line.name} has already been refunded", 409)
+                raise FmError(f"{line.name} has already been refunded.", 409)
             qty = _number((item or {}).get("quantity"), "quantity", 1, 999, integer=True)
             if qty > left:
                 raise FmError(f"Only {left} × {line.name} can still be refunded "
-                              f"({line.quantity} sold, {line.refunded_qty} already refunded)", 409)
+                              f"({line.quantity} sold, {line.refunded_qty} already refunded).", 409)
             picks.append((line, qty, _line_refund_value(line, qty)))
         amount = round(sum(part for _, _, part in picks), 2)
         if amount > refundable + 0.0049:
-            raise FmError(f"These items come to {fm.rupees(amount)} but only {fm.rupees(refundable)} of this "
-                          "bill is left to refund", 400)
+            raise FmError(f"These items come to {fm.rupees(amount)}, but only {fm.rupees(refundable)} of this "
+                          "bill is left to refund. Please choose fewer items.", 400)
         if amount <= 0:
-            raise FmError("The items chosen were free on this bill — there is no money to refund")
+            raise FmError("The items chosen were free on this bill, so there is no money to refund.")
     elif data.get("full"):
         amount = refundable
         still = [(line, line.quantity - line.refunded_qty) for line in order.lines
@@ -1113,7 +1124,7 @@ def refund_order(firm, order, data):
         amount = _number(data.get("amount"), "refund amount", 0.01, 10_000_000)
         if amount > refundable + 0.0049:
             raise FmError(f"Only {fm.rupees(refundable)} of this bill can be refunded "
-                          f"({fm.rupees(paid)} paid, {fm.rupees(order.amount_refunded)} already refunded)", 400)
+                          f"({fm.rupees(paid)} paid, {fm.rupees(order.amount_refunded)} already refunded).", 400)
     amount = round(min(amount, refundable), 2)  # only ever trims float noise below a paisa
     payment = fm.record_payment(firm, source_type="pos_order", source_id=order.id, customer_id=order.customer_id,
                                 method=method, amount=amount, kind="refund", reference=order.order_number,

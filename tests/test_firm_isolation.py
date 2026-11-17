@@ -149,7 +149,7 @@ def test_super_admin_write_without_a_selected_zone_is_refused(client, firms):
         headers=headers(token),  # no X-Firm-Id
     )
     assert response.status_code == 400
-    assert "Select a branch" in response.get_json()["error"]
+    assert "select a branch" in response.get_json()["error"]
 
 
 def test_reads_never_merge_zones_when_none_is_selected(client, firms):
@@ -179,7 +179,7 @@ def test_reads_never_merge_zones_when_none_is_selected(client, firms):
     ):
         response = client.get(path, headers=headers(token))
         assert response.status_code == 400, f"{path} answered without a zone"
-        assert "Select a branch" in response.get_json()["error"], path
+        assert "select a branch" in response.get_json()["error"], path
 
     # With a zone selected, the same reads work and show only that zone.
     scoped = client.get("/api/checkins", headers=headers(token, firm_a.id)).get_json()

@@ -48,12 +48,12 @@
             <option value="confirmed">Confirmed</option><option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option><option value="refunded">Refunded</option><option value="expired">Expired holds</option>
           </select></div>
-        <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, child or booking no."></div>
+        <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, child or booking number"></div>
         <button class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
       </div>
       <div class="adm-table-wrap">
         <table class="adm-table adm-table-simple">
-          <thead><tr><th>Date</th><th>Time</th><th>Room</th><th>Booking</th><th>Child</th><th>Parent</th><th>Package</th><th>Kids</th><th class="fm-num">Total</th><th class="fm-num">Balance</th><th>Status</th></tr></thead>
+          <thead><tr><th>Date</th><th>Time</th><th>Room</th><th>Booking</th><th>Child</th><th>Parent</th><th>Package</th><th>Children</th><th class="fm-num">Total</th><th class="fm-num">Balance</th><th>Status</th></tr></thead>
           <tbody id="listBody"></tbody>
         </table>
       </div>
@@ -99,6 +99,12 @@ let activeTab = 'board';
 
 const $ = (id) => document.getElementById(id);
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const paChildren = (n) => `${n} ${Number(n) === 1 ? 'child' : 'children'}`;
+const paAdults = (n) => `${n} ${Number(n) === 1 ? 'adult' : 'adults'}`;
+const paDays = (n) => `${n} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
+// What a board cell that cannot be booked shows (the status itself is a code).
+const PA_CELL_LABELS = { held: 'On hold', booked: 'Booked', blackout: 'Closed', past: 'Past', too_far: 'Too far ahead', too_soon: 'Too soon', closed: 'Not offered' };
+const paCellLabel = (status) => PA_CELL_LABELS[status] || status.replace('_', ' ');
 const timeLabel = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 // ── Tabs ──────────────────────────────────────────────────────────────
@@ -116,37 +122,37 @@ async function loadBoard() {
   let data;
   try { data = await fmGet(`/api/party/board?date=${boardDay}`); } catch (e) { showToast(e.message); return; }
   const s = data.summary;
-  $('boardTitle').textContent = fmDate(boardDay, { weekday: 'long' }) + (data.blackout ? ` · Closed: ${data.blackoutReason || 'blackout'}` : '');
+  $('boardTitle').textContent = fmDate(boardDay, { weekday: 'long' }) + (data.blackout ? ` · Closed for parties${data.blackoutReason ? ': ' + data.blackoutReason : ''}` : '');
   $('boardKpis').innerHTML = [
     ['bi-balloon-heart', 'Parties', s.bookings, `${s.pending} awaiting payment`, 'fm-kpi-accent'],
-    ['bi-people', 'Kids expected', s.kids, '', 'fm-kpi-violet'],
+    ['bi-people', 'Children expected', s.kids, '', 'fm-kpi-violet'],
     ['bi-currency-rupee', 'Booked value', fmMoney(s.value), 'incl. GST', 'fm-kpi-green'],
     ['bi-hourglass-split', 'Balance to collect', fmMoney(s.balanceDue), '', 'fm-kpi-banana'],
   ].map(([icon, label, value, note, cls]) => `<div class="fm-kpi ${cls}"><div class="fm-kpi-label"><i class="bi ${icon}"></i> ${label}</div><div class="fm-kpi-value">${value}</div>${note ? `<div class="fm-kpi-note">${note}</div>` : ''}</div>`).join('');
   if (!data.slots.length) {
-    $('board').innerHTML = '<tr><td><div class="fm-empty"><i class="bi bi-calendar-x"></i>No party slots on this day.</div></td></tr>';
+    $('board').innerHTML = '<tr><td><div class="fm-empty"><i class="bi bi-calendar-x"></i>There are no party slots on this day.</div></td></tr>';
     return;
   }
   const head = `<thead><tr><th class="pa-room">Room</th>${data.slots.map((sl) => `<th>${escapeHtml(sl.label)}<div class="fm-page-sub">${escapeHtml(sl.display)}</div></th>`).join('')}</tr></thead>`;
-  const rows = data.rooms.map((room) => `<tr><th class="pa-room"><div class="pa-room-name"><span class="pa-room-dot" style="background:${escapeHtml(room.color)}"></span>${escapeHtml(room.name)}</div><div class="fm-page-sub">${room.maxKids} kids · ${room.maxGuests} guests</div></th>${
+  const rows = data.rooms.map((room) => `<tr><th class="pa-room"><div class="pa-room-name"><span class="pa-room-dot" style="background:${escapeHtml(room.color)}"></span>${escapeHtml(room.name)}</div><div class="fm-page-sub">${paChildren(room.maxKids)} · ${room.maxGuests} guests</div></th>${
     data.slots.map((sl) => {
       const cell = sl.rooms.find((c) => c.roomId === room.id) || { status: 'closed' };
       if (cell.booking) {
         const b = cell.booking;
         return `<td class="pa-cell"><button class="pa-chip st-${b.status} ${b.attention ? 'has-attention' : ''}" data-open="${b.id}">
           <strong>${escapeHtml(b.birthdayChild)}${b.attention ? ' ⚠' : ''}</strong>
-          <span>${escapeHtml(b.packageName)} · ${b.kidsCount} kids${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</span>
+          <span>${escapeHtml(b.packageName)} · ${paChildren(b.kidsCount)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</span>
           <span>${b.status === 'pending' ? 'Awaiting payment' : b.balanceDue > 0 ? 'Due ' + fmMoney(b.balanceDue) : 'Paid in full'}</span></button></td>`;
       }
       if (cell.status === 'available' || (cell.status === 'too_soon')) {
         return `<td class="pa-cell"><button class="pa-free" data-new="${room.id}:${sl.id}">+ Book</button></td>`;
       }
-      return `<td class="pa-cell"><div class="pa-closed">${escapeHtml(cell.status.replace('_', ' '))}</div></td>`;
+      return `<td class="pa-cell"><div class="pa-closed">${escapeHtml(paCellLabel(cell.status))}</div></td>`;
     }).join('')}</tr>`).join('');
   $('board').innerHTML = head + `<tbody>${rows}</tbody>`;
   $('board').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openBooking(Number(b.dataset.open))));
   $('board').querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => {
-    if (!can(PARTY_DESK)) return showToast('Your role cannot create bookings.');
+    if (!can(PARTY_DESK)) return showToast('Your role does not have permission to create bookings.');
     const [roomId, slotId] = b.dataset.new.split(':').map(Number);
     newBookingModal({ date: boardDay, roomId, slotId });
   }));
@@ -175,7 +181,7 @@ async function loadList() {
       <td>${escapeHtml(b.birthdayChild)}</td><td>${escapeHtml(b.parentName)}<div class="fm-page-sub">${escapeHtml(b.phone)}</div></td>
       <td>${escapeHtml(b.packageName)}</td><td>${b.kidsCount}</td>
       <td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(Math.max(b.balanceDue, 0))}</td><td>${fmTag(b.status)}</td></tr>`).join('')
-    : `<tr><td colspan="11"><div class="fm-empty"><i class="bi bi-inbox"></i>${activeTab === 'attention' ? 'Nothing needs attention.' : 'No bookings match these filters.'}</div></td></tr>`;
+    : `<tr><td colspan="11"><div class="fm-empty"><i class="bi bi-inbox"></i>${activeTab === 'attention' ? 'No bookings need attention.' : 'No bookings match these filters.'}</div></td></tr>`;
   $('listBody').querySelectorAll('[data-open]').forEach((tr) => tr.addEventListener('click', () => openBooking(Number(tr.dataset.open))));
   const live = listRows.filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
   $('listFoot').textContent = `${listRows.length} booking${listRows.length === 1 ? '' : 's'} · value ${fmMoney(live.reduce((a, b) => a + b.total, 0))} · balance due ${fmMoney(live.reduce((a, b) => a + Math.max(b.balanceDue, 0), 0))}`;
@@ -183,7 +189,7 @@ async function loadList() {
 ['fFrom', 'fTo', 'fStatus'].forEach((id) => $(id).addEventListener('change', loadList));
 $('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 250); });
 $('btnCsv').addEventListener('click', () => downloadCsv('party-bookings.csv',
-  ['Booking No.', 'Status', 'Source', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Kids', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
+  ['Booking Number', 'Status', 'Source', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Children', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
   // Booked On in IST, as on screen — createdAt itself is UTC.
   listRows.map((b) => [b.bookingNumber, b.status, b.source, b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv(fmDateTime(b.createdAt))])));
 
@@ -208,18 +214,18 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && current)
 
 function renderDrawer() {
   const b = current;
-  $('dNumber').textContent = `${b.bookingNumber} · ${b.source === 'online' ? 'Booked online by the parent' : 'Booked at counter' + (b.createdByName ? ' by ' + b.createdByName : '')}`;
+  $('dNumber').textContent = `${b.bookingNumber} · ${b.source === 'online' ? 'Booked online by the parent' : 'Booked at the counter' + (b.createdByName ? ' by ' + b.createdByName : '')}`;
   $('dTitle').textContent = `${b.birthdayChild}'s party${b.childAge ? ' (turning ' + b.childAge + ')' : ''}`;
   // A counter hold runs 24 hours, so it usually ends tomorrow: give the date unless it is today.
   const holdEnds = b.holdExpiresAt && (fmDate(b.holdExpiresAt) === fmDate(fmTodayIso()) ? fmTime(b.holdExpiresAt) : fmDateTime(b.holdExpiresAt));
-  $('dStatus').innerHTML = fmTag(b.status) + (b.status === 'pending' && b.holdExpiresAt ? ` <span class="fm-page-sub">hold until ${holdEnds}</span>` : '');
+  $('dStatus').innerHTML = fmTag(b.status) + (b.status === 'pending' && b.holdExpiresAt ? ` <span class="fm-page-sub">on hold until ${holdEnds}</span>` : '');
   const pol = b.policy;
   $('dBody').innerHTML = `
     ${b.attention ? `<div class="pa-attention"><span><i class="bi bi-exclamation-triangle-fill"></i> ${escapeHtml(b.attention)}</span>${can(PARTY_ADMIN) ? '<button class="adm-btn adm-btn-secondary adm-btn-sm" data-act="resolve">Mark resolved</button>' : ''}</div>` : ''}
-    <div class="pa-section"><h4>When & where</h4><dl class="fm-dl">
+    <div class="pa-section"><h4>When and where</h4><dl class="fm-dl">
       <dt>Date</dt><dd>${escapeHtml(b.display.date)}</dd><dt>Time</dt><dd>${escapeHtml(b.display.time)}</dd><dt>Room</dt><dd>${escapeHtml(b.roomName)}</dd></dl></div>
     <div class="pa-section"><h4>Party</h4><dl class="fm-dl">
-      <dt>Package</dt><dd>${escapeHtml(b.packageName)}</dd><dt>Guests</dt><dd>${b.kidsCount} kids · ${b.adultsCount} adults</dd>
+      <dt>Package</dt><dd>${escapeHtml(b.packageName)}</dd><dt>Guests</dt><dd>${paChildren(b.kidsCount)} · ${paAdults(b.adultsCount)}</dd>
       <dt>Theme</dt><dd>${escapeHtml(b.themeName || 'No theme')}</dd>
       <dt>Add-ons</dt><dd>${b.addons.length ? b.addons.map((a) => `${escapeHtml(a.name)}${a.quantity > 1 ? ' × ' + a.quantity : ''} <span class="fm-page-sub">${fmMoney(a.amount)}</span>`).join('<br>') : '—'}</dd>
       ${b.notes ? `<dt>Notes</dt><dd>${escapeHtml(b.notes)}</dd>` : ''}</dl></div>
@@ -233,8 +239,8 @@ function renderDrawer() {
       ${b.payments.length ? `<table class="adm-table adm-table-simple"><tbody>${b.payments.map((p) => `<tr><td class="adm-nowrap">${fmDateTime(p.createdAt)}</td><td>${p.kind === 'refund' ? '<span class="fm-tag fm-tag-red">Refund</span>' : fmMethod(p.method)}${p.gateway ? ' <span class="fm-sim-badge">' + escapeHtml(p.gateway) + '</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.paymentNumber)}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div></td><td class="fm-num ${p.kind === 'refund' ? 'fm-neg' : ''}">${p.kind === 'refund' ? '−' : ''}${fmMoney(p.amount)}</td></tr>`).join('')}</tbody></table>` : '<div class="fm-page-sub">No payments yet.</div>'}</div>
     ${b.cafeTab && b.cafeTab.count ? `<div class="pa-section"><h4>Café tab (unpaid)</h4>
       <div class="fm-page-sub">${b.cafeTab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
-      <div style="margin-top:4px"><strong>${fmMoney(b.cafeTab.total)}</strong> <span class="fm-page-sub">· collected when the party is marked completed</span></div></div>` : ''}
-    ${['partially_paid', 'confirmed', 'pending'].includes(b.status) ? `<div class="pa-section"><h4>Cancellation policy</h4><div class="fm-page-sub">${pol.daysUntil} day(s) to the party · ${pol.freeCancel ? 'inside the free-cancellation window' : 'past the free-cancellation window'} · suggested refund ${fmMoney(pol.suggestedRefund)}</div></div>` : ''}
+      <div style="margin-top:4px"><strong>${fmMoney(b.cafeTab.total)}</strong> <span class="fm-page-sub">· to be collected when the party is marked as completed</span></div></div>` : ''}
+    ${['partially_paid', 'confirmed', 'pending'].includes(b.status) ? `<div class="pa-section"><h4>Cancellation policy</h4><div class="fm-page-sub">${paDays(pol.daysUntil)} until the party · ${pol.freeCancel ? 'inside the free-cancellation window' : 'past the free-cancellation window'} · suggested refund ${fmMoney(pol.suggestedRefund)}</div></div>` : ''}
     ${b.cancelReason ? `<div class="pa-section"><h4>Cancelled</h4><div>${escapeHtml(b.cancelReason)} <span class="fm-page-sub">${fmDateTime(b.cancelledAt)}</span></div></div>` : ''}`;
   const live = ['pending', 'partially_paid', 'confirmed'].includes(b.status);
   const actions = [];
@@ -261,7 +267,7 @@ async function drawerAction(act) {
   if (act === 'link') { window.open(`/party/booking/${b.publicToken}`, '_blank', 'noopener'); return; }
   if (act === 'complete') {
     if (b.cafeTab && b.cafeTab.count) return completeModal(b, b.cafeTab);
-    try { afterChange(await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST'), 'Marked completed'); }
+    try { afterChange(await fmSend(`/api/party/bookings/${b.id}/complete`, 'POST'), 'The party has been marked as completed.'); }
     catch (e) {
       // A café order was added since the drawer was opened.
       if (e.status === 409 && e.data && e.data.openTab) return completeModal(b, e.data.openTab);
@@ -269,8 +275,8 @@ async function drawerAction(act) {
     }
     return;
   }
-  if (act === 'resolve') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/resolve`, 'POST'), 'Resolved'); } catch (e) { showToast(e.message); } return; }
-  if (act === 'resend') { try { await fmSend(`/api/party/bookings/${b.id}/resend`, 'POST'); showToast('Confirmation sent'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'resolve') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/resolve`, 'POST'), 'The issue has been marked as resolved.'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'resend') { try { await fmSend(`/api/party/bookings/${b.id}/resend`, 'POST'); showToast('The confirmation has been sent.'); } catch (e) { showToast(e.message); } return; }
   if (act === 'pay') return paymentModal(b);
   if (act === 'cancel') return cancelModal(b);
   if (act === 'reschedule') return rescheduleModal(b);
@@ -301,14 +307,14 @@ const pickedMethod = (name) => (document.querySelector(`input[name="${name}"]:ch
 
 function paymentModal(b) {
   openModal('Record payment', `
-    <p>Balance due <strong>${fmMoney(b.balanceDue)}</strong> on ${escapeHtml(b.bookingNumber)}.</p>
+    <p>The balance due on ${escapeHtml(b.bookingNumber)} is <strong>${fmMoney(b.balanceDue)}</strong>.</p>
     <label class="adm-form-label" for="pAmt">Amount received (₹)</label>
     <input type="number" class="adm-form-control" id="pAmt" min="1" step="1" value="${b.balanceDue}">
     <label class="adm-form-label" style="margin-top:10px">Paid via</label>${methodPicker('pm', ['cash', 'upi', 'card'], 'cash')}
-    <label class="adm-form-label" for="pRef" style="margin-top:10px">Reference <span class="fm-page-sub">(optional — UPI / card slip no.)</span></label>
+    <label class="adm-form-label" for="pRef" style="margin-top:10px">Reference <span class="fm-page-sub">(optional — UPI or card slip number)</span></label>
     <input type="text" class="adm-form-control" id="pRef" maxlength="120">`, 'Record payment', async () => {
     const updated = await fmSend(`/api/party/bookings/${b.id}/payments`, 'POST', { amount: Number($('pAmt').value), method: pickedMethod('pm'), reference: $('pRef').value.trim() });
-    closeModal(); afterChange(updated, 'Payment recorded');
+    closeModal(); afterChange(updated, 'The payment has been recorded.');
   });
   bindMethodPicker('pm');
 }
@@ -317,7 +323,7 @@ function paymentModal(b) {
 // with a reason (they then stay on the family's open tabs).
 function completeModal(b, tab) {
   openModal('Mark party completed', `
-    <p>Café orders on this party's bill are still unpaid: <strong>${fmMoney(tab.total)}</strong></p>
+    <p>Café orders on this party's bill are still unpaid, totalling <strong>${fmMoney(tab.total)}</strong>.</p>
     <div class="fm-page-sub" style="margin-bottom:10px">${tab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
     <label class="adm-form-label">Café tab</label><div class="adm-choice-group">
       <label class="adm-choice-btn active" style="cursor:pointer"><input type="radio" name="ct" value="settle" checked hidden>Pay now</label>
@@ -329,7 +335,7 @@ function completeModal(b, tab) {
     const orderIds = tab.orders.map((o) => o.id);
     const leave = pickedMethod('ct') === 'leave';
     const reason = $('ctReason').value.trim();
-    if (leave && !reason) throw new Error('Enter why the café tab is left unpaid.');
+    if (leave && !reason) throw new Error('Please enter why the café tab is being left unpaid.');
     const body = { tab: leave ? { orderIds, action: 'leave', reason } : { orderIds, action: 'settle', paymentMethod: pickedMethod('ctm') } };
     let updated;
     try {
@@ -339,7 +345,7 @@ function completeModal(b, tab) {
       throw e;
     }
     closeModal();
-    afterChange(updated, leave ? 'Marked completed · café tab left unpaid' : `Marked completed · café tab ${fmMoney(tab.total)} paid`);
+    afterChange(updated, leave ? 'The party has been marked as completed. The café tab has been left unpaid.' : `The party has been marked as completed and the café tab of ${fmMoney(tab.total)} has been paid.`);
   });
   bindMethodPicker('ct'); bindMethodPicker('ctm');
   document.querySelectorAll('input[name="ct"]').forEach((i) => i.addEventListener('change', () => {
@@ -362,23 +368,23 @@ function cancelModal(b) {
       <div class="fm-page-sub" id="cTotal" style="margin-top:6px"></div>`
     : '<div class="fm-page-sub">Nothing has been paid, so there is nothing to refund.</div>';
   openModal('Cancel booking', `
-    <div class="fm-alerts" style="margin-bottom:12px"><li class="${pol.freeCancel ? 'is-ok' : ''}"><i class="bi bi-info-circle"></i><span>${pol.daysUntil} day(s) before the party — ${pol.freeCancel ? 'free cancellation: refund everything paid' : 'deposit is retained under the policy'}. Paid so far ${fmMoney(pol.netPaid)}; suggested refund <strong>${fmMoney(pol.suggestedRefund)}</strong>.</span></li></div>
+    <div class="fm-alerts" style="margin-bottom:12px"><li class="${pol.freeCancel ? 'is-ok' : ''}"><i class="bi bi-info-circle"></i><span>${paDays(pol.daysUntil)} before the party. ${pol.freeCancel ? 'This is within the free-cancellation window, so everything paid can be refunded.' : 'This is past the free-cancellation window, so the deposit is retained under the policy.'} Paid so far: ${fmMoney(pol.netPaid)}. Suggested refund: <strong>${fmMoney(pol.suggestedRefund)}</strong>.</span></li></div>
     <label class="adm-form-label" for="cReason">Reason</label>
     <select class="adm-form-select" id="cReason"><option>Customer request</option><option>Date change not possible</option><option>Illness</option><option>Venue issue</option><option>Duplicate booking</option><option>Other</option></select>
     <label class="adm-form-label" for="cNote" style="margin-top:10px">Note <span class="fm-page-sub">(optional)</span></label>
     <input type="text" class="adm-form-control" id="cNote" maxlength="150">
-    <label class="adm-form-label" style="margin-top:10px">Refund (₹) <span class="fm-page-sub">— by default, back the way it was paid</span></label>
+    <label class="adm-form-label" style="margin-top:10px">Refund (₹) <span class="fm-page-sub">— by default, refunded the way it was paid</span></label>
     ${refundRows}
-    <div class="fm-page-sub" style="margin-top:8px">The slot is released immediately. The customer is notified.</div>`, 'Cancel booking', async () => {
+    <div class="fm-page-sub" style="margin-top:8px">The slot will be released immediately and the customer will be notified.</div>`, 'Cancel booking', async () => {
     const reason = $('cReason').value + ($('cNote').value.trim() ? ' — ' + $('cNote').value.trim() : '');
     const refunds = pol.netPaid > 0 ? methods.map((m) => ({ method: m, amount: Number($('cAmt_' + m).value || 0) })).filter((r) => r.amount > 0) : [];
     const updated = await fmSend(`/api/party/bookings/${b.id}/cancel`, 'POST', { reason, refunds });
-    closeModal(); afterChange(updated, updated.status === 'refunded' ? 'Cancelled and refunded' : 'Booking cancelled');
+    closeModal(); afterChange(updated, updated.status === 'refunded' ? 'The booking has been cancelled and refunded.' : 'The booking has been cancelled.');
   }, 'adm-btn-danger');
   if (pol.netPaid > 0) {
     const showTotal = () => {
       const total = methods.reduce((sum, m) => sum + Number($('cAmt_' + m).value || 0), 0);
-      $('cTotal').textContent = `Total refund ${fmMoney(Math.round(total * 100) / 100)} of ${fmMoney(pol.netPaid)} paid`;
+      $('cTotal').textContent = `Total refund: ${fmMoney(Math.round(total * 100) / 100)} of ${fmMoney(pol.netPaid)} paid`;
     };
     methods.forEach((m) => $('cAmt_' + m).addEventListener('input', showTotal));
     showTotal();
@@ -392,11 +398,11 @@ async function slotPicker(container, day, selected, onPick) {
   try { data = await fmGet(`/api/party/board?date=${day}`); } catch (e) { container.innerHTML = `<div class="fm-error">${escapeHtml(e.message)}</div>`; return; }
   const cells = [];
   data.slots.forEach((sl) => sl.rooms.forEach((c) => cells.push({ sl, c })));
-  if (!cells.length) { container.innerHTML = '<div class="fm-page-sub">No party slots on this day.</div>'; return; }
+  if (!cells.length) { container.innerHTML = '<div class="fm-page-sub">There are no party slots on this day.</div>'; return; }
   container.innerHTML = `<div class="pa-pick-grid">${cells.map(({ sl, c }) => {
     const free = c.status === 'available' || c.status === 'too_soon';
     const on = selected && selected.roomId === c.roomId && selected.slotId === sl.id;
-    return `<button type="button" class="pa-pick ${on ? 'active' : ''}" data-room="${c.roomId}" data-slot="${sl.id}" ${free ? '' : 'disabled'}><strong>${escapeHtml(c.roomName)}</strong>${escapeHtml(sl.display)}<div class="fm-page-sub">${free ? 'Free' : escapeHtml(c.status.replace('_', ' '))}</div></button>`;
+    return `<button type="button" class="pa-pick ${on ? 'active' : ''}" data-room="${c.roomId}" data-slot="${sl.id}" ${free ? '' : 'disabled'}><strong>${escapeHtml(c.roomName)}</strong>${escapeHtml(sl.display)}<div class="fm-page-sub">${free ? 'Free' : escapeHtml(paCellLabel(c.status))}</div></button>`;
   }).join('')}</div>`;
   container.querySelectorAll('.pa-pick').forEach((btn) => btn.addEventListener('click', () => {
     container.querySelectorAll('.pa-pick').forEach((x) => x.classList.toggle('active', x === btn));
@@ -407,12 +413,12 @@ async function slotPicker(container, day, selected, onPick) {
 function rescheduleModal(b) {
   let pick = null;
   openModal('Reschedule party', `
-    <p class="fm-page-sub">Currently ${escapeHtml(b.display.date)}, ${escapeHtml(b.display.time)} in ${escapeHtml(b.roomName)}. The price is recalculated for the new date (weekend/weekday).</p>
+    <p class="fm-page-sub">Currently booked for ${escapeHtml(b.display.date)}, ${escapeHtml(b.display.time)} in ${escapeHtml(b.roomName)}. The price will be recalculated for the new date (weekday or weekend).</p>
     <label class="adm-form-label" for="rDate">New date</label><input type="date" class="adm-form-control" id="rDate" value="${b.partyDate}">
     <div id="rSlots" style="margin-top:12px"></div>`, 'Move booking', async () => {
-    if (!pick) throw new Error('Choose a free room and time');
+    if (!pick) throw new Error('Please choose a free room and time.');
     const updated = await fmSend(`/api/party/bookings/${b.id}/reschedule`, 'POST', { date: $('rDate').value, roomId: pick.roomId, slotId: pick.slotId });
-    closeModal(); afterChange(updated, 'Booking moved');
+    closeModal(); afterChange(updated, 'The booking has been moved.');
   });
   const load = () => { pick = null; slotPicker($('rSlots'), $('rDate').value, null, (p) => { pick = p; }); };
   $('rDate').addEventListener('change', load); load();
@@ -423,14 +429,14 @@ async function ensureCatalog() { if (!catalog) catalog = await fmGet('/api/party
 function partyFields(prefix, v) {
   return `
     <div class="fm-grid fm-grid-3" style="gap:10px">
-      <div><label class="adm-form-label" for="${prefix}Pkg">Package</label><select class="adm-form-select" id="${prefix}Pkg">${catalog.packages.map((p) => `<option value="${p.id}" ${p.id === v.packageId ? 'selected' : ''}>${escapeHtml(p.name)} — ${fmMoney(p.price)}${p.weekendPrice != null ? ' / ' + fmMoney(p.weekendPrice) + ' wkend' : ''}</option>`).join('')}</select></div>
-      <div><label class="adm-form-label" for="${prefix}Kids">Kids</label><input type="number" class="adm-form-control" id="${prefix}Kids" min="1" value="${v.kids}"></div>
+      <div><label class="adm-form-label" for="${prefix}Pkg">Package</label><select class="adm-form-select" id="${prefix}Pkg">${catalog.packages.map((p) => `<option value="${p.id}" ${p.id === v.packageId ? 'selected' : ''}>${escapeHtml(p.name)} — ${fmMoney(p.price)}${p.weekendPrice != null ? ' / ' + fmMoney(p.weekendPrice) + ' weekend' : ''}</option>`).join('')}</select></div>
+      <div><label class="adm-form-label" for="${prefix}Kids">Children</label><input type="number" class="adm-form-control" id="${prefix}Kids" min="1" value="${v.kids}"></div>
       <div><label class="adm-form-label" for="${prefix}Adults">Adults</label><input type="number" class="adm-form-control" id="${prefix}Adults" min="0" value="${v.adults}"></div>
     </div>
     <label class="adm-form-label" for="${prefix}Theme" style="margin-top:10px">Theme</label>
     <select class="adm-form-select" id="${prefix}Theme"><option value="">No theme</option>${catalog.themes.map((t) => `<option value="${t.id}" ${t.id === v.themeId ? 'selected' : ''}>${escapeHtml(t.emoji + ' ' + t.name)} — ${fmMoney(t.price)}</option>`).join('')}</select>
     <label class="adm-form-label" style="margin-top:10px">Extra services</label>
-    <div class="pa-check-list">${catalog.services.map((s) => `<label><input type="checkbox" class="${prefix}Svc" value="${s.id}" ${v.serviceIds.includes(s.id) ? 'checked' : ''}> ${escapeHtml(s.emoji + ' ' + s.name)} <span class="fm-page-sub">${fmMoney(s.price)}${s.unit === 'per_kid' ? '/kid' : ''}</span></label>`).join('')}</div>
+    <div class="pa-check-list">${catalog.services.map((s) => `<label><input type="checkbox" class="${prefix}Svc" value="${s.id}" ${v.serviceIds.includes(s.id) ? 'checked' : ''}> ${escapeHtml(s.emoji + ' ' + s.name)} <span class="fm-page-sub">${fmMoney(s.price)}${s.unit === 'per_kid' ? ' per child' : ''}</span></label>`).join('')}</div>
     <div class="pa-quote" id="${prefix}Quote" style="margin-top:12px">—</div>`;
 }
 function readParty(prefix) {
@@ -444,7 +450,7 @@ function bindQuote(prefix, extra) {
   let t = null;
   const run = async () => {
     const body = Object.assign(readParty(prefix), extra());
-    if (!body.date) { $(prefix + 'Quote').textContent = 'Choose a date to see the price.'; return; }
+    if (!body.date) { $(prefix + 'Quote').textContent = 'Please choose a date to see the price.'; return; }
     try {
       const q = await fmSend('/api/party/quote', 'POST', body);
       $(prefix + 'Quote').innerHTML = `${q.lines.map((l) => `${escapeHtml(l.label)} <span class="fm-num">${fmMoney(l.amount)}</span>`).join('<br>')}<hr style="margin:6px 0">Total <span class="fm-num">${fmMoney(q.total)}</span> · deposit ${fmMoney(q.depositDue)} · GST ${fmMoney(q.taxAmount)}`;
@@ -464,7 +470,7 @@ async function modifyModal(b) {
     'Save changes', async () => {
       const body = Object.assign(readParty('mo'), { notes: $('moNotes').value });
       const updated = await fmSend(`/api/party/bookings/${b.id}`, 'PATCH', body);
-      closeModal(); afterChange(updated, 'Booking updated');
+      closeModal(); afterChange(updated, 'The booking has been updated.');
     });
   bindQuote('mo', () => ({ date: b.partyDate, roomId: b.roomId }));
 }
@@ -489,10 +495,10 @@ async function newBookingModal(pre) {
       <div><label class="adm-form-label" for="nNotes">Notes</label><input class="adm-form-control" id="nNotes" maxlength="1000"></div>
     </div>
     <hr>
-    <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— leave 0 to reserve for 24 hours unpaid</span></label>
+    <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— enter 0 to reserve the slot for 24 hours without payment</span></label>
     <input type="number" class="adm-form-control" id="nPay" min="0" step="1" value="0">
     <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div>`, 'Create booking', async () => {
-    if (!pick) throw new Error('Choose a free room and time');
+    if (!pick) throw new Error('Please choose a free room and time.');
     const body = Object.assign(readParty('nb'), {
       date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId,
       parentName: $('nParent').value.trim(), phone: $('nPhone').value.trim(), email: $('nEmail').value.trim(),
@@ -506,7 +512,7 @@ async function newBookingModal(pre) {
     if (activeTab === 'board') loadBoard(); else loadList();
     current = created; renderDrawer();
     $('drawer').classList.add('is-open'); $('drawerBackdrop').style.display = 'block';
-    showToast(`Booked ${created.bookingNumber}`);
+    showToast(`Booking ${created.bookingNumber} has been created.`);
   });
   bindMethodPicker('nm');
   const rerunQuote = bindQuote('nb', () => ({ date: $('nDate').value, roomId: pick ? pick.roomId : null }));

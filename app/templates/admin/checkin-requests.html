@@ -10,9 +10,9 @@
 
   <div class="adm-content">
     <p class="adm-text-secondary">
-      Parents fill these in on the tablet at the entrance. Take the payment, then
-      <strong>Approve</strong>: the kids are checked in at that moment and their play
-      time starts. Until then nobody is checked in.
+      Parents fill these in on the tablet at the entrance. Please take the payment, then select
+      <strong>Approve</strong>: the children are checked in at that moment and their play
+      time starts. Until then, nobody is checked in.
     </p>
     <div class="adm-filter-row">
       <label class="adm-inline-label">Show
@@ -30,7 +30,7 @@
             <th>Submitted</th>
             <th>Parent</th>
             <th>Mobile</th>
-            <th>Kids &amp; Play Time</th>
+            <th>Children &amp; Play Time</th>
             <th>Amount</th>
             <th>Status</th>
             <th class="adm-col-action">Action</th>
@@ -134,7 +134,7 @@ async function loadRequests() {
 function renderRequests() {
   const body = document.getElementById('requestsBody');
   if (latestRequests.length === 0) {
-    body.innerHTML = '<tr><td colspan="7" class="adm-table-empty">No requests here.</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="adm-table-empty">There are no requests to show.</td></tr>';
     return;
   }
   body.innerHTML = latestRequests.map((r) => {
@@ -163,10 +163,10 @@ document.getElementById('requestsBody').addEventListener('click', async (e) => {
   if (reject) {
     const r = latestRequests.find((x) => x.id === Number(reject.dataset.reject));
     if (!r) return;
-    const reason = prompt(`Reject ${r.parentName}'s request? Reason (optional):`, '');
+    const reason = prompt(`Are you sure you want to reject ${r.parentName}'s request? Please enter a reason (optional):`, '');
     if (reason === null) return;
     const { ok, data } = await apiSend(`/api/checkin-requests/${r.id}/reject`, 'POST', { reason });
-    if (!ok) alert(data.error || 'Could not reject this request.');
+    if (!ok) alert(data.error || 'This request could not be rejected. Please try again.');
     loadRequests();
     refreshCheckinRequestBadge();
   }
@@ -216,11 +216,11 @@ document.getElementById('btnApproveConfirm').addEventListener('click', async () 
   }
   document.getElementById('approveOverlay').style.display = 'none';
   if (!result.ok) {
-    alert(result.data.error || 'Could not check these kids in.');
+    alert(result.data.error || 'These children could not be checked in. Please try again.');
     await syncSystemConfigForPricing();
   } else {
     const names = result.data.checkins.map((c) => `${c.childName} (${c.billNumber})`).join(', ');
-    showToast(`Checked in: ${names}`);
+    showToast(`The check-in is complete for ${names}.`);
   }
   pendingApprove = null;
   loadRequests();

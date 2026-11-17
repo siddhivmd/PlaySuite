@@ -56,7 +56,7 @@ def test_a_kid_not_through_the_gate_cannot_be_checked_out(client, staff, fkm):
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
     res = checkout(client, manager_headers(client, fkm), ticket["checkinId"])
     assert res.status_code == 409
-    assert "hasn't entered" in res.get_json()["error"] and "Void the ticket" in res.get_json()["error"]
+    assert "has not entered" in res.get_json()["error"] and "void the ticket" in res.get_json()["error"]
     assert visit(ticket).status == "checked_in"
 
 

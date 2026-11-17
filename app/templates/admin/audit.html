@@ -30,7 +30,7 @@ function render() {
     <td class="adm-nowrap">${fmDateTime(r.createdAt)}</td><td>${escapeHtml(r.actorName)}</td>
     <td><span class="fm-tag fm-tag-blue">${escapeHtml(r.action)}</span>${r.entityType ? `<div class="fm-page-sub">${escapeHtml(r.entityType)}${r.entityId ? ' #' + r.entityId : ''}</div>` : ''}</td>
     <td class="fm-page-sub" style="max-width:520px">${escapeHtml(detailText(r.details))}</td></tr>`).join('')
-    : '<tr><td colspan="4" class="adm-table-empty">Nothing recorded yet.</td></tr>';
+    : '<tr><td colspan="4" class="adm-table-empty">Nothing has been recorded yet.</td></tr>';
 }
 document.getElementById('auQ').addEventListener('input', render);
 document.addEventListener('admin-session-ready', async () => { try { all = await fmGet('/api/fm/audit'); render(); } catch (e) { showToast(e.message); } });

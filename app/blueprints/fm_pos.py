@@ -113,7 +113,7 @@ def create_category():
 def update_category(category_id):
     category = ProductCategory.query.filter_by(firm_id=g.firm_id, id=category_id).first()
     if category is None:
-        return jsonify({"error": "Category not found"}), 404
+        return jsonify({"error": "This category could not be found. Please refresh the page and try again."}), 404
     try:
         pos.save_category(g.firm_id, request.get_json(silent=True) or {}, category)
         fm.audit("category.update", "product_category", category.id, name=category.name)
@@ -161,7 +161,7 @@ def update_product(product_id):
 def lookup_product():
     product = pos.lookup_product(g.firm_id, request.args.get("code"))
     if product is None:
-        return jsonify({"error": "No product with this barcode or SKU"}), 404
+        return jsonify({"error": "No product has this barcode or SKU. Please check the code and try again."}), 404
     try:
         pos.refuse_if_off_sale(product)
     except FmError as exc:
@@ -281,7 +281,7 @@ def create_order():
 # reminder, not a receipt), and a void or written-off order has no receipt.
 RECEIPT_STATUSES = ("paid", "partially_refunded", "refunded")
 NO_RECEIPT_REASONS = {
-    "tab": "This order is on a tab and not paid yet. Send a tab reminder from Open tabs instead.",
+    "tab": "This order is on a tab and has not been paid yet. Please send a tab reminder from Open tabs instead.",
     "void": "This order was voided, so there is no receipt to send.",
     "written_off": "This order was written off unpaid, so there is no receipt to send.",
 }
@@ -344,7 +344,7 @@ def send_receipt(order_id):
     if order.status not in RECEIPT_STATUSES:
         return jsonify({"error": NO_RECEIPT_REASONS.get(order.status, "This order has no receipt to send.")}), 409
     if not order.phone:
-        return jsonify({"error": "Link a family to send the receipt"}), 400
+        return jsonify({"error": "Please link a family to send the receipt."}), 400
     _send_receipt(order)
     return jsonify({"ok": True})
 
@@ -406,7 +406,8 @@ def tabs():
     ticket_id = request.args.get("gateTicketId", type=int)
     if any(request.args.get(k) and v is None for k, v in
            (("customerId", customer_id), ("checkinId", checkin_id), ("gateTicketId", ticket_id))):
-        return jsonify({"error": "customerId, checkinId and gateTicketId must be numbers"}), 400
+        return jsonify({"error": "The family, play session or ticket reference is not valid. "
+                                 "Please refresh the page and try again."}), 400
     if customer_id or checkin_id or ticket_id:
         return jsonify(pos.open_tab_summary(customer_id=customer_id, checkin_id=checkin_id,
                                             gate_ticket_id=ticket_id, firm_id=g.firm_id))
@@ -434,7 +435,7 @@ def unpaid_tabs():
         try:
             day = datetime.strptime(raw, "%Y-%m-%d").date()
         except ValueError:
-            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+            return jsonify({"error": "Please enter the date in the format YYYY-MM-DD."}), 400
     return jsonify(pos.unpaid_report(g.firm_id, day))
 
 

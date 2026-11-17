@@ -117,7 +117,7 @@ def test_tab_needs_a_linked_family(client, staff, firm):
     res = client.post("/api/pos/orders", json={"items": [{"productId": juice.id, "quantity": 1}], "mode": "tab"},
                       headers=staff)
     assert res.status_code == 400
-    assert "Link a family" in res.get_json()["error"]
+    assert "link a family" in res.get_json()["error"]
 
 
 def test_overselling_is_refused(client, staff, firm):

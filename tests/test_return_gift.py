@@ -213,7 +213,7 @@ def test_a_name_is_required_when_the_gift_was_given(client, firms, admin):
     response = check_out(client, auth, session["id"], {"returnGift": True, "returnGiftName": ""})
 
     assert response.status_code == 400
-    assert "returnGiftName" in response.get_json()["error"]
+    assert "name of the return gift" in response.get_json()["error"]
     # Refused before anything was written: still playing, nothing billed.
     row = db.session.get(CheckinSession, session["id"])
     db.session.refresh(row)
@@ -299,7 +299,7 @@ def test_flipping_to_given_without_a_name_is_refused(client, firms, admin):
     )
 
     assert response.status_code == 400
-    assert "returnGiftName" in response.get_json()["error"]
+    assert "name of the return gift" in response.get_json()["error"]
     row = db.session.get(CheckinSession, session["id"])
     db.session.refresh(row)
     assert row.return_gift is False, "refused before anything was written"

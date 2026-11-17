@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Customers | Funkey Monkey{% endblock %}
-{% block description %}Registered parents and kids.{% endblock %}
+{% block description %}Registered parents and children.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -12,7 +12,7 @@
     <div class="adm-filter-row">
       <label class="adm-inline-label">Search
         <div class="adm-search-wrap">
-          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Child, parent, mobile number or bill number" autocomplete="off">
           <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
         </div>
       </label>
@@ -23,7 +23,7 @@
       <table class="adm-table adm-table-simple" id="customersTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Date of Birth</th>
             <th>Parent Name</th>
             <th>Mobile Number</th>
@@ -98,7 +98,7 @@ function renderFilteredCustomers() {
   tb.innerHTML = '';
 
   if (rows.length === 0) {
-    tb.innerHTML = '<tr><td colspan="6" class="adm-table-empty">No kids match this filter.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="6" class="adm-table-empty">No children match this filter.</td></tr>';
     return;
   }
 
@@ -165,7 +165,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     formatPhoneCsv(r.phone),
     r.visits,
   ]);
-  downloadCsv('customers.csv', ['Kid Name', 'Date of Birth', 'Parent Name', 'Mobile Number', 'Total Visits'], rows);
+  downloadCsv('customers.csv', ['Child Name', 'Date of Birth', 'Parent Name', 'Mobile Number', 'Total Visits'], rows);
 });
 
 document.addEventListener('DOMContentLoaded', () => {

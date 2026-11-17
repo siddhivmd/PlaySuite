@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}My History | Funkey Monkey{% endblock %}
-{% block description %}Kids you have checked in, and their receipts.{% endblock %}
+{% block description %}Children you have checked in, and their receipts.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -13,7 +13,7 @@
       <table class="adm-table adm-table-simple adm-table-comfortable" id="myHistoryTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Parent</th>
             <th>Check-In Time</th>
             <th>Status</th>
@@ -29,7 +29,7 @@
 {% block scripts_extra %}
 <script>
 function notifyReceiptNotReady() {
-  showToast('Receipt will be available at check-out.');
+  showToast('The receipt will be available at check-out.');
 }
 
 // Groups rows under a "Today" / "Yesterday" / "12 Jul 2026" header per IST
@@ -53,7 +53,7 @@ async function renderMyHistory() {
   tbody.innerHTML = '';
 
   if (checkins.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">You have not checked in any kids yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">You have not checked in any children yet.</td></tr>';
     return;
   }
 
@@ -76,9 +76,9 @@ async function renderMyHistory() {
     const statusLabel = checkinStatusPill(item.status);
     let receiptBtn;
     if (item.status === 'checked_in') {
-      receiptBtn = `<span class="adm-receipt-disabled" onmouseenter="notifyReceiptNotReady()" onclick="notifyReceiptNotReady()"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" disabled title="Available after check-out"><i class="bi bi-file-earmark-pdf"></i> Receipt</button></span>`;
+      receiptBtn = `<span class="adm-receipt-disabled" onmouseenter="notifyReceiptNotReady()" onclick="notifyReceiptNotReady()"><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" disabled title="The receipt will be available after check-out."><i class="bi bi-file-earmark-pdf"></i> Receipt</button></span>`;
     } else if (item.status === 'cancelled') {
-      receiptBtn = `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openRefundSlipPdf(${item.id})" title="Cancelled — no play-time receipt is issued"><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>`;
+      receiptBtn = `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openRefundSlipPdf(${item.id})" title="This visit was cancelled, so no play-time receipt is issued."><i class="bi bi-file-earmark-pdf"></i> Refund Slip</button>`;
     } else {
       receiptBtn = `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-bill="${escapeHtml(item.billNumber)}" onclick="openReceiptPdf(this.dataset.bill)"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>`;
     }

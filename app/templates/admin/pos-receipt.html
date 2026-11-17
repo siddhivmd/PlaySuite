@@ -92,7 +92,7 @@
     <tr><td>{% if p.kind == 'refund' %}Refund · {% endif %}{{ method_label.get(p.method, p.method) }}</td><td class="r">{% if p.kind == 'refund' %}-{% endif %}{{ '%.2f'|format(p.amount) }}</td></tr>
     {% endfor %}
   </table>
-  {% if order.status in ('refunded', 'partially_refunded') %}<div class="c"><span class="tag">{{ 'REFUNDED' if order.status == 'refunded' else 'PART REFUNDED' }}</span></div>{% endif %}
+  {% if order.status in ('refunded', 'partially_refunded') %}<div class="c"><span class="tag">{{ 'REFUNDED' if order.status == 'refunded' else 'PARTLY REFUNDED' }}</span></div>{% endif %}
   {% if order.status == 'void' %}<div class="c"><span class="tag">VOID</span></div>{% endif %}
   {% endif %}
   <hr>

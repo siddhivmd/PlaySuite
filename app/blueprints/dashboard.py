@@ -24,7 +24,7 @@ def _date_problem(date_str):
     try:
         day = datetime.strptime(date_str, "%Y-%m-%d")
     except ValueError:
-        return "date must be in YYYY-MM-DD format"
+        return "Please enter the date in the format YYYY-MM-DD."
     try:
         analytics.check_year(day.year)
     except ValueError as exc:
@@ -117,8 +117,8 @@ def monthly_report():
     year = request.args.get("year", type=int) or now_ist.year
     month = request.args.get("month", type=int) or now_ist.month
     if month < 1 or month > 12:
-        return jsonify({"error": "month must be between 1 and 12"}), 400
+        return jsonify({"error": "Please choose a month between 1 and 12."}), 400
     # year=-1 or 99999 used to reach datetime() and come back as a 500.
     if not analytics.EARLIEST_YEAR <= year <= analytics.LATEST_YEAR:
-        return jsonify({"error": f"year must be between {analytics.EARLIEST_YEAR} and {analytics.LATEST_YEAR}"}), 400
+        return jsonify({"error": f"Please choose a year between {analytics.EARLIEST_YEAR} and {analytics.LATEST_YEAR}."}), 400
     return jsonify(analytics.monthly_report(year, month, firm_id=g.firm_id))

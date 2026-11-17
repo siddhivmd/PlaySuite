@@ -41,7 +41,9 @@ ACCEPTED = ("valid", "reentry", "exit")
 NOT_REFUSALS = ACCEPTED + ("cancelled",)
 # In Auto mode, a scan this soon after entry is a duplicate, not an exit.
 DUPLICATE_WINDOW = timedelta(minutes=2)
-REPLACED_BAND_MESSAGE = "Replaced wristband — this old band no longer works. Scan the kid's new band."
+# Refused for expiry: what the gate operator does next.
+NEW_TICKET = "Please send the family to the counter for a new ticket."
+REPLACED_BAND_MESSAGE = "This wristband has been replaced and no longer works. Please scan the child's new band."
 
 
 def _lookup(firm_id, code):
@@ -137,9 +139,11 @@ def _seconds_left_at_exit(ticket):
 def _left_text(seconds):
     minutes = max(1, -(-seconds // 60))
     hours, minutes = divmod(minutes, 60)
+    hour_text = f"{hours} hour{'s' if hours != 1 else ''}"
+    minute_text = f"{minutes} minute{'s' if minutes != 1 else ''}"
     if not hours:
-        return f"{minutes} min"
-    return f"{hours} hr" + (f" {minutes} min" if minutes else "")
+        return minute_text
+    return hour_text + (f" {minute_text}" if minutes else "")
 
 
 def exit_tab_orders(ticket):
@@ -267,10 +271,10 @@ def exit_ticket_for_checkout(checkin_id, at, final=False):
     ticket.status = "closed" if final else "exited"
     # A staff member when this comes from a request; the scheduler has none.
     staff = getattr(g, "current_admin", None) if has_request_context() else None
-    where = "Checked out on the Live Floor" if staff else "Checked out automatically"
+    where = "The child was checked out on the Live Floor" if staff else "The child was checked out automatically"
     db.session.add(GateScan(
         firm_id=ticket.firm_id, ticket_id=ticket.id, raw_code=ticket.ticket_number, direction="out",
-        result="exit", message=where + (" — leaving for good, re-entry closed" if final else ""),
+        result="exit", message=where + (". The child has left for the day, so re-entry is closed." if final else "."),
         manual=True, operator_name=(staff.name or staff.email) if staff else "Automatic check-out",
         scanned_at=at,
     ))
@@ -410,11 +414,14 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     operator = operator or fm.actor_name()
     ticket, band = _lookup(firm_id, code)
     if ticket is None:
-        return _result(None, "invalid", "Ticket not recognised — check the code or sell a ticket",
+        return _result(None, "invalid",
+                       "This ticket was not recognised. Please check the code, or sell a ticket at the counter.",
                        "in" if direction == "auto" else direction, operator, code, manual, now)
     refresh(ticket, now)
     if ticket.status == "void":
-        return _result(ticket, "void", f"Ticket cancelled{': ' + ticket.void_reason if ticket.void_reason else ''}",
+        return _result(ticket, "void",
+                       f"This ticket has been cancelled{' (' + ticket.void_reason + ')' if ticket.void_reason else ''}. "
+                       "Please send the family to the counter.",
                        "in" if direction == "auto" else direction, operator, code, manual, now)
     if band is not None and band.status != "active":
         # A lost or torn band that was replaced: the kid wears a new code now,
@@ -427,12 +434,12 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         # case it's the same band scanned twice at the entry (duplicate).
         just_entered = ticket.last_entered_at and (now - ticket.last_entered_at) < DUPLICATE_WINDOW
         direction = "out" if ticket.inside and not just_entered else "in"
-    note = f" (manual: {reason})" if manual and reason else ""
+    note = f" (Manual override: {reason})" if manual and reason else ""
 
     if direction == "out":
         if not ticket.inside:
-            return _result(ticket, "not_inside", f"{ticket.child_name} is not inside", "out",
-                           operator, code, manual, now)
+            return _result(ticket, "not_inside", f"{ticket.child_name} is not inside, so the exit was not recorded.",
+                           "out", operator, code, manual, now)
         overstay = int((now - ticket.play_ends_at).total_seconds() // 60) \
             if ticket.play_ends_at and now > ticket.play_ends_at else 0
         tab = open_tab(ticket)
@@ -442,14 +449,17 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
             return _result(ticket, "unpaid_tab",
                            f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
-                           "Send the parent to the café counter, then scan again.",
+                           "Please send the parent to the café counter to pay, then scan again.",
                            "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
         ticket.status = "exited"
-        message = f"Goodbye {ticket.child_name}!" + (f" Overstayed {overstay} min." if overstay else "")
+        message = f"Goodbye, {ticket.child_name}."
+        if overstay:
+            message += f" The play time was exceeded by {overstay} minute{'s' if overstay != 1 else ''}."
         if tab["amount"] > 0:
-            message += f" Unpaid café tab {fm.inr(tab['amount'])} — collect before leaving."
+            message += (f" There is an unpaid café tab of {fm.inr(tab['amount'])}. "
+                        "Please collect it before the family leaves.")
         closed = _close_session(ticket, now)
         return _result(ticket, "exit", message + note, "out", operator, code, manual, now,
                        {"tab": tab, "overstayMinutes": overstay, "giftQuestion": gift_question(closed)})
@@ -458,21 +468,23 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     if ticket.inside:
         since = ticket.last_entered_at or ticket.entered_at
         return _result(ticket, "already_used",
-                       f"Already inside since {(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')} — duplicate scan",
+                       f"{ticket.child_name} has been inside since "
+                       f"{(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')}. This is a duplicate scan.",
                        "in", operator, code, manual, now)
     if ticket.status == "expired":
-        why = "play time is over" if ticket.entered_at else "the ticket was not used in time"
-        return _result(ticket, "expired", f"Expired — {why}", "in", operator, code, manual, now)
+        why = "the play time is over" if ticket.entered_at else "it was not used in time"
+        return _result(ticket, "expired", f"This ticket has expired because {why}. {NEW_TICKET}",
+                       "in", operator, code, manual, now)
     if ticket.status == "closed":
         return _result(ticket, "already_used",
-                       f"{ticket.child_name} was checked out for the day on the Live Floor — re-entry is closed",
+                       f"{ticket.child_name} was checked out for the day on the Live Floor, so re-entry is closed.",
                        "in", operator, code, manual, now)
     other = other_open_visit(ticket)
     if other is not None:
         # One visit per kid: already checked in some other way (reception).
         return _result(ticket, "already_used",
                        f"{ticket.child_name} is already checked in on another visit ({other.bill_number}). "
-                       "Check that visit out first.", "in", operator, code, manual, now)
+                       "Please check that visit out first.", "in", operator, code, manual, now)
 
     settings = fm.get_settings(firm_id)
     # The waiver must name *this* kid (waivers.covers). A kid who already went
@@ -504,16 +516,19 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
                 # is on the Live Floor (check-out now refuses this, but an
                 # older phone app may still have done it).
                 _reopen_unentered_session(ticket, now)
-        return _result(ticket, "valid", f"Welcome {ticket.child_name}! Enjoy {fm_minutes(ticket.minutes)}." + note,
+        return _result(ticket, "valid",
+                       f"Welcome, {ticket.child_name}. Enjoy {fm_minutes(ticket.minutes)} of play." + note,
                        "in", operator, code, manual, now)
 
     # Has been in and out before.
     if not settings.reentry_allowed:
-        return _result(ticket, "already_used", "Ticket already used — re-entry is not allowed",
+        return _result(ticket, "already_used",
+                       "This ticket has already been used, and re-entry is not allowed at this branch.",
                        "in", operator, code, manual, now)
     if ticket.reentry_count >= settings.max_reentries:
         return _result(ticket, "already_used",
-                       f"Re-entry limit reached ({settings.max_reentries})", "in", operator, code, manual, now)
+                       f"This ticket has reached its re-entry limit of {settings.max_reentries}.",
+                       "in", operator, code, manual, now)
     # The clock was paused at the exit: they come back with what they had left.
     # (The ticket keeps its "exited" status when refused -- it is not rewritten.)
     if ticket.exited_at is not None:
@@ -521,9 +536,10 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     else:
         left = max(0, int((ticket.play_ends_at - now).total_seconds())) if ticket.play_ends_at else 0
     if left <= 0:
-        return _result(ticket, "expired", "Expired — play time is over", "in", operator, code, manual, now)
+        return _result(ticket, "expired", f"This ticket has expired because the play time is over. {NEW_TICKET}",
+                       "in", operator, code, manual, now)
     if ticket.entered_at and (now + fm.IST_OFFSET).date() != (ticket.entered_at + fm.IST_OFFSET).date():
-        return _result(ticket, "expired", "Expired — re-entry is only on the day of the visit",
+        return _result(ticket, "expired", "This ticket has expired. Re-entry is only allowed on the day of the visit.",
                        "in", operator, code, manual, now)
     ticket.reentry_count += 1
     ticket.inside = True
@@ -532,8 +548,8 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     ticket.play_ends_at = now + timedelta(seconds=left)
     _reopen_session(ticket)
     return _result(ticket, "reentry",
-                   f"Welcome back {ticket.child_name} — re-entry {ticket.reentry_count} of {settings.max_reentries}"
-                   f" · {_left_text(left)} left" + note,
+                   f"Welcome back, {ticket.child_name}. This is re-entry {ticket.reentry_count} of "
+                   f"{settings.max_reentries}, with {_left_text(left)} of play time left." + note,
                    "in", operator, code, manual, now)
 
 
@@ -542,8 +558,8 @@ def fm_minutes(minutes):
         return "the full day"
     h, m = divmod(minutes, 60)
     if not h:
-        return f"{m} minutes"
-    return f"{h} hour{'s' if h > 1 else ''}" + (f" {m} min" if m else "")
+        return f"{m} minute{'s' if m != 1 else ''}"
+    return f"{h} hour{'s' if h > 1 else ''}" + (f" {m} minute{'s' if m != 1 else ''}" if m else "")
 
 
 def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
@@ -552,17 +568,17 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     # Locked: a double-click (or two managers) must not void and refund twice.
     db.session.refresh(ticket, with_for_update=True)
     if ticket.status == "void":
-        raise fm.FmError("This ticket is already void", 409)
+        raise fm.FmError("This ticket has already been voided. Please refresh the page.", 409)
     if ticket.inside:
-        raise fm.FmError("Scan the kid out before voiding the ticket", 409)
+        raise fm.FmError("Please scan the child out before voiding the ticket.", 409)
     reason = (reason or "").strip()[:200]
     if not reason:
-        raise fm.FmError("Give a reason for voiding the ticket")
+        raise fm.FmError("Please enter a reason for voiding the ticket.")
     # NaN slipped past both comparisons below (every comparison with NaN is
     # false) and voided the ticket with no refund row at all.
     if isinstance(refund_amount, bool) or not isinstance(refund_amount, (int, float)) \
             or not math.isfinite(refund_amount):
-        raise fm.FmError("Refund must be a number")
+        raise fm.FmError("Please enter the refund amount as a number.")
     refund_amount = fm.money(refund_amount)
     # A visit cancelled on the Live Floor was already refunded there (a
     # Cancellation row, counted by the ledger); only what is left may be
@@ -576,8 +592,8 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     if refund_amount < 0 or refund_amount > refundable:
         if refundable < fm.money(ticket.price):
             raise fm.FmError(f"This visit was already refunded {fm.inr(fm.money(ticket.price) - refundable)} "
-                             f"when it was cancelled; at most {fm.inr(refundable)} more can be refunded")
-        raise fm.FmError(f"Refund can be up to {fm.inr(ticket.price)}")
+                             f"when it was cancelled. At most {fm.inr(refundable)} more can be refunded.")
+        raise fm.FmError(f"Please enter a refund amount of up to {fm.inr(ticket.price)}.")
     ticket.status = "void"
     ticket.void_reason = reason
     for band in Wristband.query.filter_by(ticket_id=ticket.id, status="active"):
@@ -629,7 +645,8 @@ def void_for_cancelled_visit(checkin_id, reason, at=None):
         band.status = "void"
     db.session.add(GateScan(
         firm_id=ticket.firm_id, ticket_id=ticket.id, raw_code=ticket.ticket_number, direction="out",
-        result="cancelled", message=f"Visit cancelled on the Live Floor — ticket void: {reason}"[:200],
+        result="cancelled",
+        message=f"The visit was cancelled on the Live Floor and the ticket was voided ({reason})."[:200],
         manual=True, operator_name=_staff_name() or "Live Floor", scanned_at=at,
     ))
     fm.audit("ticket.void", "gate_ticket", ticket.id, firm_id=ticket.firm_id, reason=reason, refund=0,
@@ -661,7 +678,8 @@ def close_previous_days(now=None):
             if won:
                 db.session.add(GateScan(
                     firm_id=ticket.firm_id, ticket_id=ticket_id, raw_code=ticket.ticket_number, direction="out",
-                    result="exit", message="Not scanned out — closed at the end of the day at the end of play time",
+                    result="exit",
+                    message="The child was not scanned out, so the visit was closed at the end of the play time.",
                     manual=True, operator_name="End-of-day close", scanned_at=exit_at,
                 ))
             return bool(won)

@@ -98,7 +98,7 @@
         const admin = await res.json().catch(() => ({}));
 
         if (!res.ok) {
-          loginErrorAlert.textContent = admin.error || 'Login failed. Please check your credentials.';
+          loginErrorAlert.textContent = admin.error || 'Sign-in failed. Please check your email and password and try again.';
           loginErrorAlert.classList.remove('d-none');
           loginSubmitBtn.disabled = false;
           return;
@@ -108,7 +108,7 @@
         // by itself; it has nothing to do in the staff portal.
         if (admin.role === 'kiosk') {
           fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${admin.token}` } });
-          loginErrorAlert.textContent = 'This is a tablet account. Open /kiosk on the tablet and sign in there.';
+          loginErrorAlert.textContent = 'This is a kiosk tablet account. Please open /kiosk on the tablet and sign in there.';
           loginErrorAlert.classList.remove('d-none');
           loginSubmitBtn.disabled = false;
           return;
@@ -142,14 +142,14 @@
         if (localStorage.getItem('fkm_admin_token') !== admin.token) {
           loginErrorAlert.textContent =
             'This browser is not allowing the portal to stay signed in. ' +
-            'Please turn off private/incognito browsing (or allow site data for this site) and try again.';
+            'Please turn off private (incognito) browsing, or allow site data for this site, and try again.';
           loginErrorAlert.classList.remove('d-none');
           loginSubmitBtn.disabled = false;
           return;
         }
         window.location.href = ADMIN_ROLE_HOME[admin.role] || '/admin/overview';
       } catch (err) {
-        loginErrorAlert.textContent = 'Could not reach the server.';
+        loginErrorAlert.textContent = 'Could not reach the server. Please check your connection and try again.';
         loginErrorAlert.classList.remove('d-none');
         loginSubmitBtn.disabled = false;
       }

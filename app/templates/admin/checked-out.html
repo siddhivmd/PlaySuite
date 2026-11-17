@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Today's Checked Out | Funkey Monkey{% endblock %}
-{% block description %}Kids checked out of the play zone today.{% endblock %}
+{% block description %}Children checked out of the play zone today.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -12,7 +12,7 @@
     <div class="adm-filter-row" id="filterRow">
       <label class="adm-inline-label">Search
         <div class="adm-search-wrap">
-          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Child, parent, mobile number or bill number" autocomplete="off">
           <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
         </div>
       </label>
@@ -37,7 +37,7 @@
       <table class="adm-table adm-table-simple adm-table-comfortable" id="checkedOutTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Parent</th>
             <th>Check In</th>
             <th>Check Out</th>
@@ -65,7 +65,7 @@
 <div class="adm-overlay-modal" id="changeGiftOverlay" style="display:none;">
   <div class="adm-confirm-card adm-gift-card" role="dialog" aria-modal="true" aria-labelledby="cgTitle">
     <div class="adm-confirm-title" id="cgTitle">Change Return Gift</div>
-    <div class="adm-confirm-row"><span>Kid Name</span><strong id="cgKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Child Name</span><strong id="cgKidName">—</strong></div>
     <div class="adm-confirm-row"><span>At Check-out</span><strong id="cgCurrentStatus">—</strong></div>
 
     <div class="adm-gift-field">
@@ -128,7 +128,7 @@ function renderFilteredCheckedOut() {
   tbody.innerHTML = '';
 
   if (todays.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${showExtra ? 11 : 9}" class="adm-table-empty">No kids have checked out today yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${showExtra ? 11 : 9}" class="adm-table-empty">No children have checked out today yet.</td></tr>`;
     return;
   }
 
@@ -188,11 +188,11 @@ document.addEventListener('click', async (event) => {
   if (!ok) {
     button.disabled = false;
     button.innerHTML = original;
-    alert(data.error || 'Could not send the receipt on WhatsApp.');
+    alert(data.error || 'The receipt could not be sent on WhatsApp. Please try again.');
     return;
   }
   button.innerHTML = '<i class="bi bi-whatsapp"></i> Sent ✓';
-  showToast('Receipt sent on WhatsApp.');
+  showToast('The receipt has been sent on WhatsApp.');
   renderCheckedOutTable();
 });
 
@@ -232,7 +232,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     item.paymentMethod ? paymentText(item) : '',
     item.createdByName || '',
   ]);
-  downloadCsv('todays-checked-out.csv', ['Kid Name', 'Parent', 'Mobile', 'Check In', 'Check Out', 'Duration', 'Amount Paid', 'Return Gift', 'Payment Method', 'Checked In By'], rows);
+  downloadCsv('todays-checked-out.csv', ['Child Name', 'Parent', 'Mobile', 'Check In', 'Check Out', 'Duration', 'Amount Paid', 'Return Gift', 'Payment Method', 'Checked In By'], rows);
 });
 
 // ── Change / Add Return Gift (correcting the checkout popup's answer) ────
@@ -281,7 +281,7 @@ async function saveReturnGift(payload) {
   try {
     const { ok, data } = await apiSend(`/api/checkins/${pendingChangeGift.id}/return-gift`, 'PATCH', payload);
     if (!ok) {
-      alert(data.error || 'Could not update the return gift.');
+      alert(data.error || 'The return gift could not be updated. Please try again.');
       return;
     }
     closeChangeGift();
@@ -315,7 +315,7 @@ document.getElementById('btnChangeGiftSave').addEventListener('click', async () 
   if (!pendingChangeGift) return;
   const name = document.getElementById('cgNameInput').value.trim();
   if (!name) {
-    setChangeGiftNameError('Enter which gift was given.');
+    setChangeGiftNameError('Please enter which gift was given.');
     document.getElementById('cgNameInput').focus();
     return;
   }
@@ -332,7 +332,7 @@ document.getElementById('btnChangeGiftSave').addEventListener('click', async () 
 document.getElementById('btnGiftNotGiven').addEventListener('click', async () => {
   if (!pendingChangeGift) return;
   const was = returnGiftLabel(true, pendingChangeGift.returnGiftName);
-  if (!confirm(`Mark ${pendingChangeGift.childName} as no return gift given? This replaces "${was}".`)) return;
+  if (!confirm(`Are you sure you want to record that no return gift was given to ${pendingChangeGift.childName}? This replaces "${was}".`)) return;
   await saveReturnGift({ returnGift: false, returnGiftName: '' });
 });
 

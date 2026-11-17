@@ -50,7 +50,7 @@ SYNC_NOTE_MAX_LENGTH = 500
 # "available after check-out", which pointed staff at a Check-Out list the
 # cancelled kid is no longer in — a dead end. A cancelled session gets a
 # refund slip instead (see checkins.refund_slip_pdf).
-CANCELLED_RECEIPT_ERROR = "This session was cancelled — a refund slip is issued instead of a receipt"
+CANCELLED_RECEIPT_ERROR = "This session was cancelled, so a refund slip is issued instead of a receipt."
 
 
 class VisitError(Exception):
@@ -114,7 +114,7 @@ def money(value):
 
 def hours(minutes):
     value = minutes / 60
-    return f"{value:g} h"
+    return f"{value:g} hour" if value == 1 else f"{value:g} hours"
 
 
 def differs(a, b):
@@ -272,19 +272,19 @@ def open_session_error(child, firm):
                                      GateTicket.entered_at.is_(None)).first()
     if unused is not None:
         return VisitError(
-            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}) — scan it at the gate, "
-                 f"or void it before checking in another way",
+            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}). Please scan it at the gate, "
+                 f"or void it before checking in another way.",
             code="KID_HAS_UNUSED_TICKET", checkinId=open_session.id,
         )
     if open_session.firm_id != firm.id:
         other = db.session.get(Firm, open_session.firm_id)
         where = other.name if other else "another branch"
         return VisitError(
-            409, f"{child.name} is still checked in at {where}",
+            409, f"{child.name} is still checked in at {where}. Please check them out there first.",
             code="KID_ALREADY_INSIDE", checkinId=open_session.id,
         )
     return VisitError(
-        409, f"{child.name} is already inside the play zone",
+        409, f"{child.name} is already inside the play zone.",
         code="KID_ALREADY_INSIDE", checkinId=open_session.id,
     )
 
@@ -495,7 +495,7 @@ def check_in(
     except packages.PackageBalanceChanged:
         db.session.rollback()
         raise VisitError(
-            409, "This kid's package balance just changed. Please check the balance and try again.",
+            409, "This child's package balance has just changed. Please check the balance and try again.",
             code="PACKAGE_BALANCE_CHANGED",
         )
     except QuotedAmountChanged as exc:
@@ -503,7 +503,7 @@ def check_in(
         raise VisitError(
             409,
             (
-                f"The amount changed to Rs. {exc.charged:.0f} — a package balance or price was "
+                f"The amount has changed to Rs. {exc.charged:.0f} because a package balance or price was "
                 "updated. Please check the amount and try again."
             ),
             code="AMOUNT_CHANGED",
@@ -539,9 +539,9 @@ def check_in(
 
 def check_out_guard(checkin):
     if checkin.status == "checked_out":
-        raise VisitError(409, "Already checked out", code="ALREADY_CHECKED_OUT")
+        raise VisitError(409, "This session has already been checked out.", code="ALREADY_CHECKED_OUT")
     if checkin.status == "cancelled":
-        raise VisitError(409, "This session was cancelled", code="VISIT_CANCELLED")
+        raise VisitError(409, "This session was cancelled, so it cannot be checked out.", code="VISIT_CANCELLED")
     # A ticket sale opens the visit before the kid is through the gate.
     # Checking that out would bill a visit that never happened, and the gate
     # would still let the kid in later: the ticket is voided instead.
@@ -551,8 +551,8 @@ def check_out_guard(checkin):
                                       GateTicket.status != "void").first()
     if waiting is not None:
         raise VisitError(
-            409, f"{checkin.child_name} hasn't entered through the gate yet (ticket {waiting.ticket_number}). "
-                 "Void the ticket instead: Play Sessions › Manage › Void ticket.",
+            409, f"{checkin.child_name} has not entered through the gate yet (ticket {waiting.ticket_number}). "
+                 "Please void the ticket instead: Play Sessions › Manage › Void ticket.",
             code="NOT_ENTERED_YET",
         )
 
@@ -571,7 +571,7 @@ def gate_exit_guard(checkin, role):
     if inside is not None:
         raise VisitError(
             409, f"{checkin.child_name} came in on a gate ticket ({inside.ticket_number}). "
-                 "Scan their ticket or wristband out at the gate.",
+                 "Please scan their ticket or wristband out at the gate.",
             code="EXIT_AT_GATE",
         )
 
@@ -585,11 +585,11 @@ def gift_in_stock_guard(firm_id, name):
     option = inventory.find_gift_option(firm_id, name)
     if option is None or not option.active:
         raise VisitError(
-            400, f"{name} is not in Inventory. Add it in Inventory first.", code="GIFT_NOT_IN_INVENTORY",
+            400, f"{name} is not in Inventory. Please add it in Inventory first.", code="GIFT_NOT_IN_INVENTORY",
         )
     if option.stock_quantity <= 0:
         raise VisitError(
-            400, f"{option.name} is out of stock. Restock it in Inventory first.", code="GIFT_OUT_OF_STOCK",
+            400, f"{option.name} is out of stock. Please restock it in Inventory first.", code="GIFT_OUT_OF_STOCK",
         )
 
 
@@ -602,7 +602,7 @@ def package_gift_guard(checkin):
         return
     if packages.gifts_left(checkin.package_purchase_id) == 0:
         raise VisitError(
-            409, "This kid's package has already had all its return gifts (one per hour).",
+            409, "This child's package has already used all its return gifts (one per hour).",
             code="PACKAGE_GIFT_LIMIT",
         )
 
@@ -625,20 +625,20 @@ def parse_extra_gift(raw):
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise VisitError(400, "extraGift must be an object")
+        raise VisitError(400, "The extra gift details are not in the right format.")
     name = raw.get("name")
     name = name.strip() if isinstance(name, str) else ""
     if not name:
-        raise VisitError(400, "Enter the extra gift's name")
+        raise VisitError(400, "Please enter the extra gift's name.")
     if len(name) > 120:
-        raise VisitError(400, "Extra gift name must be 120 characters or fewer")
+        raise VisitError(400, "The extra gift name must be 120 characters or fewer.")
     if has_markup_chars(name):
         raise VisitError(400, markup_chars_error("Extra gift name"))
     price = raw.get("price")
     if isinstance(price, bool) or not isinstance(price, (int, float)) or price != price:
-        raise VisitError(400, "Enter the extra gift's price (0 is allowed)")
+        raise VisitError(400, "Please enter the extra gift's price (0 is allowed).")
     if price < 0 or price > 100000:
-        raise VisitError(400, "Extra gift price must be between Rs. 0 and Rs. 100000")
+        raise VisitError(400, "The extra gift price must be between Rs. 0 and Rs. 100000.")
     method = (raw.get("paymentMethod") or "cash")
     method = method.strip().lower() if isinstance(method, str) else ""
     if method not in PAYMENT_METHODS:
@@ -659,12 +659,12 @@ def socks_in_stock_guard(firm_id, quantity):
     left = get_or_create_system_config(firm_id).socks_stock or 0
     if left <= 0:
         raise VisitError(
-            400, "Socks are out of stock. Restock them in Inventory first.", code="SOCKS_OUT_OF_STOCK",
+            400, "Socks are out of stock. Please restock them in Inventory first.", code="SOCKS_OUT_OF_STOCK",
         )
     if quantity > left:
-        pairs = "pair" if left == 1 else "pairs"
+        pairs = "pair of socks is" if left == 1 else "pairs of socks are"
         raise VisitError(
-            400, f"Only {left} {pairs} of socks left in Inventory.", code="SOCKS_OUT_OF_STOCK", socksStock=left,
+            400, f"Only {left} {pairs} left in Inventory.", code="SOCKS_OUT_OF_STOCK", socksStock=left,
         )
 
 
@@ -764,7 +764,7 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
             .update(values, synchronize_session=False)
         )
         if not won:
-            raise VisitError(409, "Already checked out", code="ALREADY_CHECKED_OUT")
+            raise VisitError(409, "This session has already been checked out.", code="ALREADY_CHECKED_OUT")
         # A visit reopened by a gate re-entry (services.gate._reopen_session)
         # was billed at its first check-out. It keeps that one invoice, brought
         # up to date (socks or a gift may have been added since), and is not
@@ -879,7 +879,7 @@ def amend_auto_checkout(checkin, *, return_gift, return_gift_name, socks_taken, 
     answer, and an extra gift added to the bill. The visit is no longer
     marked as checked out automatically. Returns the session."""
     if not checkin.auto_checked_out or checkin.status != "checked_out":
-        raise VisitError(409, "Already checked out", code="ALREADY_CHECKED_OUT")
+        raise VisitError(409, "This session has already been checked out.", code="ALREADY_CHECKED_OUT")
     gift_price = round(float(extra_gift.price), 2) if extra_gift else 0.0
 
     def assign():
@@ -887,7 +887,7 @@ def amend_auto_checkout(checkin, *, return_gift, return_gift_name, socks_taken, 
             sync.notes.clear()
         if hooks:
             hooks.start()
-        notes = ["Checked out automatically before this phone's check-out arrived; reception's answers kept"]
+        notes = ["Checked out automatically before this phone's check-out arrived, and reception's answers were kept"]
         was_given, was_name = checkin.return_gift, checkin.return_gift_name
         values = {"auto_checked_out": False, "socks_taken": socks_taken}
         if return_gift is not None:
@@ -914,7 +914,7 @@ def amend_auto_checkout(checkin, *, return_gift, return_gift_name, socks_taken, 
             .update(values, synchronize_session=False)
         )
         if not claimed:
-            raise VisitError(409, "Already checked out", code="ALREADY_CHECKED_OUT")
+            raise VisitError(409, "This session has already been checked out.", code="ALREADY_CHECKED_OUT")
         db.session.flush()
         db.session.refresh(checkin)
         invoice = Invoice.query.filter_by(checkin_id=checkin.id).first()
@@ -964,9 +964,12 @@ def extend_guard(checkin, at):
     fee). Not available for a 60-minute plan or a session already extended —
     those need a new bill for more time instead."""
     if checkin.status != "checked_in":
-        raise VisitError(409, "Only an active session can be extended", code=_status_code(checkin, "VISIT_NOT_ACTIVE"))
+        raise VisitError(409, "Only an active session can be extended.", code=_status_code(checkin, "VISIT_NOT_ACTIVE"))
     if checkin.planned_duration != 30 or checkin.extended:
-        raise VisitError(400, "This session is not eligible for an extension", code="NOT_ELIGIBLE")
+        raise VisitError(
+            400, "This session is not eligible for an extension. Only a 30-minute plan can be extended, and only once.",
+            code="NOT_ELIGIBLE",
+        )
     # Mirrors the app's own cutoff (canExtendSession in CheckinShared.kt): once
     # a session is more than 30 minutes into overtime, a new bill for more
     # time is the intended path, not an extension of a session that's been
@@ -978,7 +981,10 @@ def extend_guard(checkin, at):
     if new_features_enabled(checkin.firm_id):
         return
     if at >= checkin.check_in_time + timedelta(minutes=checkin.planned_duration + 30):
-        raise VisitError(400, "This session is too far overtime to extend", code="TOO_FAR_OVERTIME")
+        raise VisitError(
+            400, "This session is too far into overtime to be extended. Please start a new bill for more play time.",
+            code="TOO_FAR_OVERTIME",
+        )
 
 
 _EXTEND_ELIGIBLE = (
@@ -1035,7 +1041,7 @@ def extend(checkin, *, payment_method, use_package, at=None, collected_amount=No
     if collected_amount is not None and differs(collected_amount, server_amount):
         raise VisitError(
             409,
-            f"The extension amount changed to Rs. {server_amount:.0f}. Please check the amount and try again.",
+            f"The extension amount has changed to Rs. {server_amount:.0f}. Please check the amount and try again.",
             code="AMOUNT_CHANGED",
             chargedAmount=float(server_amount),
         )
@@ -1080,7 +1086,10 @@ def extend(checkin, *, payment_method, use_package, at=None, collected_amount=No
             .update(values, synchronize_session=False)
         )
         if not claimed:
-            raise VisitError(400, "This session is not eligible for an extension", code="NOT_ELIGIBLE")
+            raise VisitError(
+                400, "This session is not eligible for an extension. Only a 30-minute plan can be extended, and only once.",
+                code="NOT_ELIGIBLE",
+            )
         # The spend in the same transaction as the claim: either both land or
         # neither does.
         if package is not None:
@@ -1098,7 +1107,7 @@ def extend(checkin, *, payment_method, use_package, at=None, collected_amount=No
     except packages.PackageBalanceChanged:
         db.session.rollback()
         raise VisitError(
-            409, "This kid's package balance just changed. Please try the extension again.",
+            409, "This child's package balance has just changed. Please try the extension again.",
             code="PACKAGE_BALANCE_CHANGED",
         )
     db.session.refresh(checkin)
@@ -1160,7 +1169,10 @@ def _extend_offline(checkin, payment_method, from_package, at, amount, upi_amoun
             .update(values, synchronize_session=False)
         )
         if not claimed:
-            raise VisitError(400, "This session is not eligible for an extension", code="NOT_ELIGIBLE")
+            raise VisitError(
+                400, "This session is not eligible for an extension. Only a 30-minute plan can be extended, and only once.",
+                code="NOT_ELIGIBLE",
+            )
         sync.notes.extend(notes)
         if hooks:
             db.session.flush()
@@ -1181,7 +1193,7 @@ def _extend_offline(checkin, payment_method, from_package, at, amount, upi_amoun
 def add_socks_guard(checkin):
     if checkin.status != "checked_in":
         raise VisitError(
-            409, "Only an active session can have socks added",
+            409, "Socks can only be added to an active session.",
             code=_status_code(checkin, "VISIT_NOT_ACTIVE"),
         )
 
@@ -1204,7 +1216,7 @@ def add_socks(checkin, firm, quantity, *, collected_amount=None, sizes=None, syn
         if collected_amount is not None and differs(collected_amount, server_amount):
             raise VisitError(
                 409,
-                f"The socks amount changed to Rs. {server_amount:.0f}. Please check the amount and try again.",
+                f"The socks amount has changed to Rs. {server_amount:.0f}. Please check the amount and try again.",
                 code="AMOUNT_CHANGED",
                 chargedAmount=float(server_amount),
             )
@@ -1240,7 +1252,7 @@ def add_socks(checkin, firm, quantity, *, collected_amount=None, sizes=None, syn
             .update(values, synchronize_session=False)
         )
         if not claimed:
-            raise VisitError(409, "Only an active session can have socks added", code="VISIT_NOT_ACTIVE")
+            raise VisitError(409, "Socks can only be added to an active session.", code="VISIT_NOT_ACTIVE")
         config = get_or_create_system_config(firm.id)
         config.socks_stock = max(0, config.socks_stock - quantity)
         if sync:
@@ -1267,7 +1279,7 @@ def change_gift_guard(checkin):
     anything."""
     if checkin.status != "checked_out":
         raise VisitError(
-            409, "Return gift can only be changed after check-out",
+            409, "The return gift can only be changed after check-out.",
             code=_status_code(checkin, "NOT_CHECKED_OUT"),
         )
 
@@ -1306,7 +1318,7 @@ def change_gift(checkin, *, return_gift=_UNSET, return_gift_name=_UNSET, sync=No
         if not checkin.return_gift:
             checkin.return_gift_name = None
         elif not checkin.return_gift_name:
-            raise VisitError(400, "returnGiftName is required when a gift is given")
+            raise VisitError(400, "Please enter the name of the return gift that was given.")
 
         # Restock whatever was given before (if this changed what's on
         # record), then consume whatever is given now — in that order, so
@@ -1350,11 +1362,11 @@ def send_receipt_on_whatsapp(checkin):
     if checkin.status == "cancelled":
         return False, CANCELLED_RECEIPT_ERROR
     if checkin.status != "checked_out":
-        return False, "A receipt exists only after check-out"
+        return False, "The receipt will be available after check-out."
 
     phone = (checkin.phone or "").strip()
     if not phone:
-        return False, "No mobile number on file for this booking"
+        return False, "There is no mobile number on file for this booking."
     if not whatsapp_budget.can_send():
         return False, whatsapp_budget.LIMIT_REACHED_ERROR
 
@@ -1375,7 +1387,7 @@ def send_receipt_on_whatsapp(checkin):
     if not message_id:
         # notifications logs the cause; the two it can be are "not configured"
         # and "Meta refused it", and reception can act on neither.
-        return False, "Could not send on WhatsApp. Please try again, or share the receipt another way."
+        return False, "The receipt could not be sent on WhatsApp. Please try again, or share the receipt another way."
 
     checkin.receipt_whatsapp_message_id = message_id
     # True means "the send was accepted"; the delivery webhook refines it to

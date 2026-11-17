@@ -91,7 +91,7 @@ def _qr_size(default):
     if raw in (None, ""):
         return default
     if not raw.isdigit() or not QR_MIN_SIZE <= int(raw) <= QR_MAX_SIZE:
-        raise fm.FmError(f"s (the QR size) must be a whole number from {QR_MIN_SIZE} to {QR_MAX_SIZE}")
+        raise fm.FmError(f"The QR size (s) must be a whole number from {QR_MIN_SIZE} to {QR_MAX_SIZE}.")
     return int(raw)
 
 
@@ -99,7 +99,7 @@ def _qr_size(default):
 def ticket_qr(token):
     ticket = GateTicket.query.filter_by(token=token.lower()).first()
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found."}), 404
     try:
         size = _qr_size(220)
     except fm.FmError as exc:
@@ -111,7 +111,7 @@ def ticket_qr(token):
 def ticket_barcode(token):
     ticket = GateTicket.query.filter_by(token=token.lower()).first()
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found."}), 404
     return _svg(ticketing.barcode_svg(ticket.ticket_number))
 
 
@@ -122,7 +122,7 @@ def any_qr():
     mint QR codes pointing anywhere else."""
     path = request.args.get("path") or "/"
     if not path.startswith("/") or path.startswith("//") or len(path) > 200:
-        return jsonify({"error": "Invalid path"}), 400
+        return jsonify({"error": "This QR code link is not valid."}), 400
     try:
         size = _qr_size(200)
     except fm.FmError as exc:
@@ -153,7 +153,7 @@ def public_waiver():
         return _fail(exc)
     version = waivers.active_version(firm.id) if firm else None
     if version is None:
-        return jsonify({"error": "No waiver is published yet"}), 404
+        return jsonify({"error": "No waiver has been published yet. Please ask at reception."}), 404
     settings = fm.get_settings(firm.id)
     body = {**version.to_dict(), "validityDays": settings.waiver_validity_days, "branch": firm.name}
     if req is not None:
@@ -176,7 +176,7 @@ def public_sign_waiver():
     try:
         firm, req = _public_firm(data.get("requestToken"))
         if firm is None:
-            return jsonify({"error": "Not available"}), 404
+            return jsonify({"error": "Waiver signing is not available at the moment. Please ask at reception."}), 404
         row = waivers.sign(firm, data, ip_address=ip, user_agent=request.headers.get("User-Agent"), request=req)
         ratelimit.record("waiver_phone", phone)
         ratelimit.record("waiver_ip", ip)
@@ -227,7 +227,7 @@ def create_ticket_type():
 def update_ticket_type(type_id):
     row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
     if row is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
     before = row.to_dict()
     try:
         ticketing.apply_ticket_type(row, request.get_json(silent=True) or {}, creating=False)
@@ -250,7 +250,7 @@ def family_lookup():
     """The family for a mobile number: kids, waiver status, and today's tickets."""
     phone = (request.args.get("phone") or "").strip()
     if len(phone) != 10 or not phone.isdigit():
-        return jsonify({"error": "Enter a 10-digit mobile number"}), 400
+        return jsonify({"error": "Please enter a 10-digit mobile number."}), 400
     customer = Customer.query.filter_by(phone=phone).first()
     status = waivers.status(g.firm_id, phone=phone, customer_id=customer.id if customer else None)
     db.session.commit()
@@ -280,12 +280,13 @@ def quote():
     data = request.get_json(silent=True) or {}
     ticket_type = TicketType.query.filter_by(firm_id=g.firm_id, id=data.get("ticketTypeId"), active=True).first()
     if ticket_type is None:
-        return jsonify({"error": "Choose a pass"}), 400
+        return jsonify({"error": "Please choose a pass."}), 400
     kids = data.get("kidsCount") or 1
     if isinstance(kids, str) and kids.strip().isdigit():
         kids = int(kids)
     if isinstance(kids, bool) or not isinstance(kids, int) or not 1 <= kids <= ticketing.MAX_KIDS_PER_ORDER:
-        return jsonify({"error": f"kidsCount must be a whole number from 1 to {ticketing.MAX_KIDS_PER_ORDER}"}), 400
+        return jsonify({"error": "The number of children must be a whole number from 1 to "
+                                 f"{ticketing.MAX_KIDS_PER_ORDER}."}), 400
     try:
         return jsonify(ticketing.quote(g.firm_id, ticket_type, kids, data, g.current_admin))
     except fm.FmError as exc:
@@ -312,7 +313,7 @@ def create_order():
 def get_order(order_id):
     order = TicketOrder.query.filter_by(id=order_id, firm_id=g.firm_id).first()
     if order is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This order could not be found. Please refresh the page and try again."}), 404
     return jsonify(ticketing.order_payload(order))
 
 
@@ -343,7 +344,8 @@ def print_data():
     if request.args.get("order"):
         order = request.args["order"].strip()
         if not order.isdigit():
-            return jsonify({"error": "order must be a number"}), 400
+            return jsonify({"error": "The order reference is not valid. Please reopen this page from the "
+                                     "Ticket Counter."}), 400
         ids = [t.id for t in GateTicket.query.filter_by(firm_id=g.firm_id, order_id=int(order))]
     rows = GateTicket.query.filter(GateTicket.firm_id == g.firm_id, GateTicket.id.in_(ids or [0])) \
         .order_by(GateTicket.id).all()
@@ -362,7 +364,7 @@ def print_data():
 def get_ticket(ticket_id):
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
     if gate.refresh(ticket):
         db.session.commit()
     data = ticketing.ticket_payload(ticket)
@@ -382,9 +384,9 @@ def print_wristband(ticket_id):
     reason (needed for a reprint unless manager), replace (new band code)."""
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
     if ticket.status == "void":
-        return jsonify({"error": "This ticket is void"}), 409
+        return jsonify({"error": "This ticket has been voided, so its wristband cannot be printed."}), 409
     data = request.get_json(silent=True) or {}
     try:
         band = ticketing.record_print(ticket, g.current_admin, data.get("template") or "standard",
@@ -475,14 +477,14 @@ def override(ticket_id):
     """Manual check-in/out by a manager, with a reason (audited)."""
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
     data = request.get_json(silent=True) or {}
     action = data.get("action")
     reason = (data.get("reason") or "").strip()[:200]
     if action not in ("in", "out"):
-        return jsonify({"error": "action must be in or out"}), 400
+        return jsonify({"error": "Please choose a manual check-in or a manual check-out."}), 400
     if not reason:
-        return jsonify({"error": "Give a reason for the manual override"}), 400
+        return jsonify({"error": "Please enter a reason for the manual override."}), 400
     # A manual check-out closes the play session like any other, so it has to
     # say what happens to the café tab: paid now, or left unpaid with a reason
     # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
@@ -519,11 +521,11 @@ def override(ticket_id):
 def void(ticket_id):
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
     data = request.get_json(silent=True) or {}
     method = data.get("refundMethod") or "cash"
     if method not in ("cash", "upi", "card"):
-        return jsonify({"error": "Refund method must be cash, UPI or card"}), 400
+        return jsonify({"error": "Please choose a refund method: cash, UPI or card."}), 400
     # Voiding closes the ticket's play session, so the café tab on it is asked
     # about like at a check-out: paid now or left unpaid with a reason. The
     # void, the tab payment and the note are one transaction.
@@ -532,7 +534,7 @@ def void(ticket_id):
     try:
         refund = data.get("refundAmount") or 0
         if isinstance(refund, bool) or not isinstance(refund, (int, float)):
-            raise fm.FmError("Refund must be a number")
+            raise fm.FmError("Please enter the refund amount as a number.")
         gate.void_ticket(ticket, data.get("reason"), refund, method)
         tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), tab_orders, data.get("tab"),
                                            required=True)
@@ -633,7 +635,7 @@ def waiver_signature(sig_id):
     only, and every view is audited."""
     row = WaiverSignature.query.filter_by(id=sig_id, firm_id=g.firm_id).first()
     if row is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This waiver record could not be found. Please refresh the page and try again."}), 404
     fm.audit("waiver.view", "waiver_signature", row.id, phone=row.phone)
     db.session.commit()
     return jsonify(row.to_dict(include_sensitive=True))

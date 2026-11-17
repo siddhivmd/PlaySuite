@@ -102,7 +102,7 @@ def test_a_kid_not_named_on_the_waiver_is_refused_with_a_link(client, staff, fkm
 
     refused = scan(client, staff, by_name["Aarav"]["qrPayload"])
     assert refused["result"] == "no_waiver"
-    assert "Aarav isn't named" in refused["message"]
+    assert "Aarav is not named" in refused["message"]
     assert refused["waiverUrl"].startswith("/waiver?r=")
     assert scan(client, staff, by_name["Diya"]["qrPayload"])["result"] == "valid"
 

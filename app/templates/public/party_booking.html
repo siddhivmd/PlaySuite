@@ -18,28 +18,30 @@
   let timer = null, booking = null;
 
   const HERO = {
-    confirmed: ['🎉', '', 'You\'re all set!', 'Your party is confirmed and fully paid. We can\'t wait to celebrate!'],
-    partially_paid: ['🎉', '', 'Your party is booked!', 'Your deposit is in and the slot is yours. The balance is payable at the venue, or online any time before.'],
-    completed: ['🎂', '', 'Thanks for celebrating with us!', 'We hope it was a party to remember.'],
-    pending: ['⏳', 'is-wait', 'Almost there — complete your payment', 'Your slot is held for you while you pay.'],
-    expired: ['⌛', 'is-bad', 'This hold has expired', 'The slot was released because payment wasn\'t completed in time.'],
-    cancelled: ['✖', 'is-bad', 'This booking was cancelled', ''],
-    refunded: ['↩', 'is-bad', 'This booking was cancelled and refunded', ''],
+    confirmed: ['🎉', '', 'Your party is confirmed', 'Your booking is paid in full. We look forward to celebrating with you.'],
+    partially_paid: ['🎉', '', 'Your party is booked', 'We have received your deposit and the slot is yours. The balance is payable at the venue, or online at any time before the party.'],
+    completed: ['🎂', '', 'Thank you for celebrating with us', 'We hope it was a party to remember.'],
+    pending: ['⏳', 'is-wait', 'Almost done: please complete your payment', 'Your slot is held for you while you pay.'],
+    expired: ['⌛', 'is-bad', 'This hold has expired', 'The slot was released because the payment was not completed in time.'],
+    cancelled: ['✖', 'is-bad', 'This booking has been cancelled', 'Please contact us if you have any questions.'],
+    refunded: ['↩', 'is-bad', 'This booking has been cancelled and refunded', 'Please contact us if you have any questions about your refund.'],
     // Money arrived after the hold had lapsed and another family took the
     // slot: say exactly that — never "your slot is held" (QA-02).
-    slot_lost: ['⚠️', 'is-bad', 'Payment received — but this slot is no longer available',
-      'Your payment reached us after your slot hold had expired, and the slot has since been booked by another family. Your money is safe: our team will contact you to move your party to another slot or refund you in full.'],
+    slot_lost: ['⚠️', 'is-bad', 'We have received your payment, but this slot is no longer available',
+      'Your payment reached us after your slot hold had expired, and the slot has since been booked by another family. Your money is safe. Our team will contact you to move your party to another slot or to refund you in full.'],
   };
+  const children = (n) => `${n} ${Number(n) === 1 ? 'child' : 'children'}`;
+  const adults = (n) => `${n} ${Number(n) === 1 ? 'adult' : 'adults'}`;
 
   async function load() {
     try {
       const res = await fetch(API, { cache: 'no-store' });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Booking not found');
+      if (!res.ok) throw new Error(data.error || 'This booking could not be found. Please check the link, or contact us for help.');
       booking = data;
       render();
     } catch (e) {
-      root.innerHTML = `<div class="fm-empty"><h2>We couldn't find that booking</h2><p>${esc(e.message)}</p><a class="fm-btn fm-btn-primary" href="/party/book">Book a party</a></div>`;
+      root.innerHTML = `<div class="fm-empty"><h2>We could not load this booking</h2><p>${esc(e.message)}</p><a class="fm-btn fm-btn-primary" href="/party/book">Book a party</a></div>`;
     }
   }
 
@@ -57,7 +59,7 @@
           ${b.depositDue && b.depositDue < b.total ? `<button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Pay deposit ${money(b.depositDue)}</button>` : ''}
           <button class="fm-btn fm-btn-primary fm-btn-lg" data-pay="full">Pay ${money(b.total)} in full</button></div>`;
     } else if (state === 'expired') {
-      payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Try to re-book this slot</button><a class="fm-btn fm-btn-outline fm-btn-lg" href="/party/book">Start a new booking</a></div>`;
+      payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-banana fm-btn-lg" data-pay="deposit">Try to rebook this slot</button><a class="fm-btn fm-btn-outline fm-btn-lg" href="/party/book">Start a new booking</a></div>`;
     } else if (b.status === 'partially_paid' && b.balanceDue > 0) {
       payBlock = `<div class="fp-actions" style="margin-top:0"><button class="fm-btn fm-btn-outline" data-pay="balance">Pay balance ${money(b.balanceDue)} online</button></div>`;
     }
@@ -77,7 +79,7 @@
           <p>📅 <strong>${esc(b.display.date)}</strong></p>
           <p>⏰ ${esc(b.display.time)}</p>
           <p>🏠 ${esc(b.roomName)}</p>
-          <p>🎁 ${esc(b.packageName)} package · ${b.kidsCount} kids, ${b.adultsCount} adults</p>
+          <p>🎁 ${esc(b.packageName)} package · ${children(b.kidsCount)}, ${adults(b.adultsCount)}</p>
           <p>🎨 ${b.themeName ? esc(b.themeName) + ' theme' : 'Classic décor'}</p>
           ${b.addons.length ? `<p>✨ ${b.addons.map((a) => esc(a.name)).join(', ')}</p>` : ''}
           <p class="fm-small fm-muted" style="margin-top:8px">Booked by ${esc(b.parentName)} · ${esc(b.phone)}</p>
@@ -86,7 +88,7 @@
           <h4>Payment</h4>
           <ul class="fm-summary">
             <li><span>Package</span><span class="fm-num">${money(b.packageAmount)}</span></li>
-            <li><span>Theme & extras</span><span class="fm-num">${money(b.addonsAmount)}</span></li>
+            <li><span>Theme and extras</span><span class="fm-num">${money(b.addonsAmount)}</span></li>
             <li class="fm-summary-total"><span>Total</span><span>${money(b.total)}</span></li>
             <li><span>Paid</span><span class="fm-num" style="color:var(--fm-brand);font-weight:800">${money(paid)}</span></li>
             ${b.amountRefunded ? `<li><span>Refunded</span><span class="fm-num">${money(b.amountRefunded)}</span></li>` : ''}
@@ -127,7 +129,7 @@
     try {
       const res = await fetch(`${API}/pay`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ option }) });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not start the payment');
+      if (!res.ok) throw new Error(data.error || 'We could not start the payment. Please try again.');
       window.location.href = data.checkout.checkoutUrl;
     } catch (e) {
       btn.disabled = false; btn.innerHTML = label;

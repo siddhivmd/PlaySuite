@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Today's Check-ins | Funkey Monkey{% endblock %}
-{% block description %}All kids checked into the play zone today.{% endblock %}
+{% block description %}All children checked in to the play zone today.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -12,7 +12,7 @@
     <div class="adm-filter-row">
       <label class="adm-inline-label">Search
         <div class="adm-search-wrap">
-          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Child, parent, mobile number or bill number" autocomplete="off">
           <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
         </div>
       </label>
@@ -37,7 +37,7 @@
       <table class="adm-table adm-table-simple" id="todayCheckinsTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Parent</th>
             <th>Mobile</th>
             <th>Check&#8209;In Time</th>
@@ -97,7 +97,7 @@ function renderFilteredTodayCheckins() {
   tbody.innerHTML = '';
 
   if (todays.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="10" class="adm-table-empty">No kids match this filter.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="adm-table-empty">No children match this filter.</td></tr>';
     return;
   }
 
@@ -153,7 +153,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     returnGiftLabel(item.returnGift, item.returnGiftName, ''),
     item.createdByName || '',
   ]);
-  downloadCsv('today-checkins.csv', ['Kid Name', 'Parent', 'Mobile', 'Check-In Time', 'Play Time', 'Payment Method', 'Status', 'Return Gift', 'Checked In By'], rows);
+  downloadCsv('today-checkins.csv', ['Child Name', 'Parent', 'Mobile', 'Check-In Time', 'Play Time', 'Payment Method', 'Status', 'Return Gift', 'Checked In By'], rows);
 });
 
 document.addEventListener('DOMContentLoaded', () => {

@@ -66,14 +66,14 @@ def test_a_replaced_band_is_refused_at_the_gate_and_the_pos(client, staff, manag
 
     refused = scan(client, staff, old_band, "in")
     assert refused["result"] == "void" and not refused["accepted"]
-    assert "Replaced wristband" in refused["message"]
+    assert "wristband has been replaced" in refused["message"]
     assert not db.session.get(GateTicket, ticket["id"]).inside
     assert scan(client, staff, new_band, "in")["result"] == "valid"
 
     make_user("cafe@fm.in", "cafe_staff", fkm.id)
     cafe = headers(login(client, "cafe@fm.in"))
     pos_old = client.get(f"/api/pos/resolve?code={old_band}", headers=cafe)
-    assert pos_old.status_code == 409 and "Old wristband" in pos_old.get_json()["error"]
+    assert pos_old.status_code == 409 and "old wristband" in pos_old.get_json()["error"]
     pos_new = client.get(f"/api/pos/resolve?code={new_band}", headers=cafe)
     assert pos_new.status_code == 200 and pos_new.get_json()["ticketId"] == ticket["id"]
 
@@ -127,7 +127,7 @@ def test_a_blank_signature_pad_is_refused(client):
     for signature in (blank, "data:image/png;base64," + "A" * 800, "data:image/png;base64,!!!"):
         response = post_waiver(client, signature=signature)
         assert response.status_code == 400
-        assert response.get_json() == {"error": "Please sign in the signature box", "field": "signature"}
+        assert response.get_json() == {"error": "Please add your signature in the signature box.", "field": "signature"}
     assert WaiverSignature.query.count() == 0
     assert post_waiver(client).status_code == 201  # a new family, with a real signature
 
@@ -394,7 +394,7 @@ def test_a_void_with_a_nan_refund_is_refused(client, staff, manager, fkm):  # no
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
     response = raw_json(client, "POST", f"/api/tickets/{ticket['id']}/void",
                         '{"reason": "Left", "refundAmount": NaN, "refundMethod": "cash"}', manager)
-    assert response.status_code == 400 and response.get_json()["error"] == "Refund must be a number"
+    assert response.status_code == 400 and response.get_json()["error"] == "Please enter the refund amount as a number."
     assert db.session.get(GateTicket, ticket["id"]).status == "not_entered"
 
 

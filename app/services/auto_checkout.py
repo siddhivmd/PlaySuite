@@ -86,7 +86,7 @@ def run(now=None):
                 visits.check_out(
                     checkin, firm,
                     return_gift=bool(gift), return_gift_name=gift, socks_taken=None,
-                    at=deadline, tab_note="Auto check-out: nobody collected the café tab",
+                    at=deadline, tab_note="Auto check-out: the café tab was not collected",
                 )
             except visits.VisitError as exc:
                 # Checked out or cancelled by hand since the read: nothing to do.

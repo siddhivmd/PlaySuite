@@ -45,7 +45,7 @@ def test_no_socks_left_refuses_the_check_in(client, firms):
     set_stock(firms[0], 0)
     response = check_in(client, auth, socks=1)
     assert response.status_code == 400
-    assert response.get_json()["error"] == "Socks are out of stock. Restock them in Inventory first."
+    assert response.get_json()["error"] == "Socks are out of stock. Please restock them in Inventory first."
     assert CheckinSession.query.count() == 0
 
 
@@ -54,7 +54,7 @@ def test_more_pairs_than_left_refuses_the_check_in(client, firms):
     set_stock(firms[0], 1)
     response = check_in(client, auth, socks=2)
     assert response.status_code == 400
-    assert response.get_json()["error"] == "Only 1 pair of socks left in Inventory."
+    assert response.get_json()["error"] == "Only 1 pair of socks is left in Inventory."
     assert response.get_json()["socksStock"] == 1
 
 

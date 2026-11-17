@@ -72,11 +72,11 @@ def create_version(firm_id, title, body, by_name):
     title = (title or "").strip()
     body = (body or "").strip()
     if not title or len(title) > 160:
-        raise FmError("Enter a title (up to 160 characters)")
+        raise FmError("Please enter a title of up to 160 characters.")
     if len(body) < 40:
-        raise FmError("The waiver text looks too short")
+        raise FmError("The waiver text is too short. Please enter at least 40 characters.")
     if len(body) > 20000:
-        raise FmError("The waiver text is too long (20,000 characters max)")
+        raise FmError("The waiver text is too long. Please keep it to 20,000 characters or fewer.")
     latest = WaiverVersion.query.filter_by(firm_id=firm_id).order_by(WaiverVersion.version.desc()).first()
     WaiverVersion.query.filter_by(firm_id=firm_id, active=True).update({"active": False})
     row = WaiverVersion(firm_id=firm_id, version=(latest.version + 1) if latest else 1, title=title,
@@ -89,7 +89,7 @@ def create_version(firm_id, title, body, by_name):
 def activate_version(firm_id, version_id):
     row = WaiverVersion.query.filter_by(firm_id=firm_id, id=version_id).first()
     if row is None:
-        raise FmError("Waiver version not found", 404)
+        raise FmError("This waiver version could not be found. Please refresh the page and try again.", 404)
     WaiverVersion.query.filter_by(firm_id=firm_id, active=True).update({"active": False})
     row.active = True
     return row
@@ -151,14 +151,14 @@ def older_version_signature(firm_id, phone=None, customer_id=None, now=None):
 def refusal_message(firm_id, phone, customer_id, child_name, now=None):
     """Why the gate turns a kid away for the waiver, in words staff can act on."""
     if valid_signature(firm_id, phone=phone, customer_id=customer_id, now=now) is not None:
-        return (f"{child_name} isn't named on the family's waiver. Ask the parent to add {child_name} "
-                "(scan the QR code to sign).")
+        return (f"{child_name} is not named on the family's waiver. Please ask the parent to scan the QR code "
+                f"and add {child_name}.")
     older = older_version_signature(firm_id, phone=phone, customer_id=customer_id, now=now)
     if older is not None:
         version = active_version(firm_id)
-        return (f"The waiver was updated (now version {version.version}; the family signed version "
-                f"{older.version_number}). Ask the parent to sign the new version.")
-    return "No signed waiver — ask the parent to sign before entry"
+        return (f"The waiver was updated to version {version.version}, and the family signed version "
+                f"{older.version_number}. Please ask the parent to sign the new version.")
+    return "There is no signed waiver for this family. Please ask the parent to scan the QR code and sign."
 
 
 def status(firm_id, phone=None, customer_id=None):
@@ -229,13 +229,13 @@ def _link_channel(token, phone):
     """The channel a valid signing link for ``phone`` was made for."""
     help_ = "Please ask reception for a new QR code."
     if not isinstance(token, str):
-        raise FmError(f"This signing link isn't valid. {help_}", 403, field="link")
+        raise FmError(f"This signing link is not valid. {help_}", 403, field="link")
     try:
         linked_phone, kind = _link_serializer().loads(token, max_age=SIGNING_LINK_MINUTES * 60)
     except SignatureExpired:
         raise FmError(f"This signing link has expired. {help_}", 403, field="link")
     except (BadSignature, TypeError, ValueError):
-        raise FmError(f"This signing link isn't valid. {help_}", 403, field="link")
+        raise FmError(f"This signing link is not valid. {help_}", 403, field="link")
     if linked_phone != phone:
         raise FmError(f"This signing link is for a different mobile number. {help_}", 403, field="phone")
     return "counter" if kind == "c" else "self"
@@ -370,7 +370,7 @@ def create_request(firm, data, by_name=None, now=None):
     now = now or datetime.utcnow()
     phone = str(data.get("phone") or "").strip()
     if not is_valid_phone(phone):
-        raise FmError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9")
+        raise FmError("Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.")
     customer = Customer.query.filter_by(phone=phone).first()
     family = {k.id: k for k in Child.query.filter_by(parent_id=customer.id).all()} if customer else {}
     kids, seen = [], set()
@@ -380,12 +380,12 @@ def create_request(firm, data, by_name=None, now=None):
         if child_id is not None:
             child = family.get(child_id)
             if child is None:
-                raise FmError("That kid isn't on this family's record")
+                raise FmError("That child is not on this family's record. Please refresh the page and try again.")
             entry = {"childId": child.id, "name": child.name}
         else:
             name = " ".join(str(raw.get("name") or "").split())
             if not is_full_name(name):
-                raise FmError("Please enter each kid's name")
+                raise FmError("Please enter each child's name.")
             match = next((k for k in family.values() if _norm(k.name) == _norm(name)), None)
             entry = {"childId": match.id, "name": match.name} if match else {"childId": None, "name": name}
         key = entry["childId"] or _norm(entry["name"])
@@ -504,12 +504,12 @@ def _resolve_children(customer, entries):
         if raw.get("childId") is not None:
             child = by_id.get(raw.get("childId"))
             if child is None:
-                raise FmError("That child isn't on your family's record — please add them by name")
+                raise FmError("That child is not on your family's record. Please add them by name.")
             plan.append(child)
             continue
         name = " ".join(str(raw.get("name") or "").split())
         if not is_full_name(name):
-            raise FmError(f"“{name[:40]}” doesn't look like a name")
+            raise FmError(f"“{name[:40]}” does not look like a name. Please check the child's name.")
         exact = next((k for k in family if _norm(k.name) == _norm(name)), None)
         if exact is not None:
             plan.append(exact)
@@ -543,13 +543,14 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
     it covers."""
     version = active_version(firm.id)
     if version is None:
-        raise FmError("There is no waiver to sign right now", 409)
+        raise FmError("There is no waiver to sign at the moment. Please ask at reception.", 409)
     try:
         version_id = int(data.get("versionId") or version.id)
     except (TypeError, ValueError):
         version_id = None
     if version_id != version.id:
-        raise FmError("The waiver text has changed — please review the latest version and sign again", 409)
+        raise FmError("The waiver text has changed. Please reload the page, review the latest version and sign again.",
+                      409)
 
     def text(key):
         value = data.get(key)
@@ -559,18 +560,18 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
     phone = request.phone if request is not None else text("phone").strip()
     email = text("email").strip()
     if not is_full_name(parent_name):
-        raise FmError("Please enter the parent or guardian's full name", field="parentName")
+        raise FmError("Please enter the parent or guardian's full name.", field="parentName")
     if len(parent_name) > NAME_MAX_LENGTH:
-        raise FmError(f"Your name is too long (up to {NAME_MAX_LENGTH} characters)", field="parentName")
+        raise FmError(f"Your name is too long. Please use up to {NAME_MAX_LENGTH} characters.", field="parentName")
     if not is_valid_phone(phone):
-        raise FmError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9", field="phone")
+        raise FmError("Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.", field="phone")
     if email and not is_valid_email(email):
-        raise FmError("Please enter a valid email address", field="email")
+        raise FmError("Please enter a valid email address.", field="email")
     # Names (strings) or {childId} / {name, confirmNew}. A plain string used
     # to be split into its letters, so it is refused.
     raw_children = data.get("children")
     if not isinstance(raw_children, list):
-        raise FmError("Add each child's name", field="children")
+        raise FmError("Please add each child's name.", field="children")
     entries, seen = [], set()
     for c in raw_children:
         if isinstance(c, dict) and c.get("childId") is not None:
@@ -581,51 +582,56 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
         elif isinstance(c, str):
             name = tidy_name(c)
         else:
-            raise FmError("Add each child's name", field="children")
+            raise FmError("Please add each child's name.", field="children")
         if not name:
             continue
         if len(name) > NAME_MAX_LENGTH:
-            raise FmError(f"A child's name is too long (up to {NAME_MAX_LENGTH} characters)", field="children")
+            raise FmError(f"A child's name is too long. Please use up to {NAME_MAX_LENGTH} characters.",
+                          field="children")
         if not is_full_name(name):
-            raise FmError(f"“{name[:40]}” doesn't look like a name", field="children")
+            raise FmError(f"“{name[:40]}” does not look like a name. Please check the child's name.",
+                          field="children")
         if normalize_name(name) in seen:
             continue
         seen.add(normalize_name(name))
         entries.append({**c, "name": name} if isinstance(c, dict) else name)
     if not entries:
-        raise FmError("Add at least one child", field="children")
+        raise FmError("Please add at least one child.", field="children")
     if len(entries) > MAX_CHILDREN:
-        raise FmError(f"Up to {MAX_CHILDREN} children per waiver", field="children")
+        raise FmError(f"One waiver can cover up to {MAX_CHILDREN} children. Please sign a second waiver for the "
+                      "others.", field="children")
     emergency_name = tidy_name(text("emergencyName"))
     emergency_phone = text("emergencyPhone").strip()
     if not emergency_name:
-        raise FmError("Add an emergency contact name", field="emergencyName")
+        raise FmError("Please enter the name of an emergency contact.", field="emergencyName")
     if not is_full_name(emergency_name):
-        raise FmError("The emergency contact's name doesn't look like a name", field="emergencyName")
+        raise FmError("The emergency contact's name does not look like a name. Please enter their full name.",
+                      field="emergencyName")
     if len(emergency_name) > NAME_MAX_LENGTH:
-        raise FmError(f"The emergency contact's name is too long (up to {NAME_MAX_LENGTH} characters)",
+        raise FmError(f"The emergency contact's name is too long. Please use up to {NAME_MAX_LENGTH} characters.",
                       field="emergencyName")
     if not is_valid_phone(emergency_phone):
-        raise FmError("Enter the emergency contact's 10-digit mobile number", field="emergencyPhone")
+        raise FmError("Please enter the emergency contact's 10-digit mobile number.", field="emergencyPhone")
     if emergency_phone == phone:
-        raise FmError("The emergency contact should be someone other than you (a different number)",
-                      field="emergencyPhone")
+        raise FmError("The emergency contact should be someone other than you. Please enter a different mobile "
+                      "number.", field="emergencyPhone")
     medical = text("medicalNotes").strip()
     if len(medical) > 500:
-        raise FmError("Medical notes must be 500 characters or fewer", field="medicalNotes")
-    for label, key, value in (("Name", "parentName", parent_name), ("Emergency contact", "emergencyName", emergency_name),
-                              ("Medical notes", "medicalNotes", medical)):
+        raise FmError("Please keep the medical notes to 500 characters or fewer.", field="medicalNotes")
+    for label, key, value in (("Your name", "parentName", parent_name),
+                              ("The emergency contact's name", "emergencyName", emergency_name),
+                              ("The medical notes", "medicalNotes", medical)):
         if has_markup_chars(value):
-            raise FmError(f"{label} contains characters that aren't allowed (< > or similar)", field=key)
+            raise FmError(f"{label} cannot include characters such as < or >. Please remove them.", field=key)
     if data.get("acceptedTerms") is not True or data.get("acceptedSafety") is not True:
-        raise FmError("Please tick both consent boxes to accept the waiver", field="acceptedTerms")
+        raise FmError("Please tick both consent boxes to accept the waiver.", field="acceptedTerms")
     signature = data.get("signature") or ""
     if not isinstance(signature, str) or not signature.startswith(SIGNATURE_PREFIX):
-        raise FmError("Please sign in the signature box", field="signature")
+        raise FmError("Please add your signature in the signature box.", field="signature")
     if len(signature) > MAX_SIGNATURE_BYTES:
-        raise FmError("The signature image is too large — please clear it and sign again", field="signature")
+        raise FmError("The signature image is too large. Please clear it and sign again.", field="signature")
     if not signature_has_ink(signature):
-        raise FmError("Please sign in the signature box", field="signature")
+        raise FmError("Please add your signature in the signature box.", field="signature")
 
     # A family already on file can only be signed for through a link from
     # reception: a signed link ("k") or a waiver request ("r", which also
@@ -638,8 +644,8 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
     else:
         channel = "self"
     if not token and request is None and Customer.query.filter_by(phone=phone).first() is not None:
-        raise FmError("This mobile number is already registered with us. To keep the family's details safe, "
-                      "please sign at the Funkey Monkey counter — reception will show you a QR code to scan.",
+        raise FmError("This mobile number is already registered with us. To keep your family's details safe, "
+                      "please sign at the Funkey Monkey counter, where reception will show you a QR code to scan.",
                       403, field="phone")
 
     customer = find_or_create_customer(phone, parent_name, email)

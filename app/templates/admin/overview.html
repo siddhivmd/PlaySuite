@@ -163,11 +163,11 @@ function render(d) {
     const who = escapeHtml(b.birthdayChild || b.parentName);
     return `<tr>
       <td class="adm-nowrap">${escapeHtml(fmDate(b.partyDate, { weekday: 'short', year: undefined }))}<div class="fm-page-sub">${escapeHtml(b.startTime)}–${escapeHtml(b.endTime)}</div></td>
-      <td><div class="adm-fw-600">${b.customerId ? `<a href="/admin/families/${b.customerId}">${who}</a>` : who}</div><div class="fm-page-sub">${escapeHtml(b.packageName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''} · ${b.kidsCount} kids · ${escapeHtml(b.roomName)}</div></td>
+      <td><div class="adm-fw-600">${b.customerId ? `<a href="/admin/families/${b.customerId}">${who}</a>` : who}</div><div class="fm-page-sub">${escapeHtml(b.packageName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''} · ${b.kidsCount} ${b.kidsCount === 1 ? 'child' : 'children'} · ${escapeHtml(b.roomName)}</div></td>
       <td>${fmTag(b.status)}</td>
       <td class="fm-num">${b.balanceDue > 0 ? fmMoney(b.balanceDue) : '<span class="fm-pos">Paid</span>'}</td></tr>`;
   }).join('')
-    : '<tr><td colspan="4" class="adm-table-empty">No parties in the next two weeks.</td></tr>';
+    : '<tr><td colspan="4" class="adm-table-empty">There are no parties in the next two weeks.</td></tr>';
 
   document.getElementById('ovRecent').innerHTML = d.recent.length ? d.recent.map((t) => `<tr>
       <td class="adm-nowrap">${escapeHtml(fmTime(t.at))}</td>
@@ -176,7 +176,7 @@ function render(d) {
       <td>${t.customerId ? `<a href="/admin/families/${t.customerId}">${escapeHtml(formatParentName(t.customerName, t.phone, t.phone || '—'))}</a>` : '<span class="fm-page-sub">Walk-in</span>'}</td>
       <td>${escapeHtml(fmMethod(t.method))}</td>
       <td class="fm-num ${t.amount < 0 ? 'fm-neg' : ''}">${fmMoney(t.amount)}</td></tr>`).join('')
-    : '<tr><td colspan="6" class="adm-table-empty">No transactions on this day yet.</td></tr>';
+    : '<tr><td colspan="6" class="adm-table-empty">There are no transactions for this day yet.</td></tr>';
 }
 
 async function load() {

@@ -14,6 +14,18 @@ FIELD_MAP = {
     "extensionPrice": "extension_price",
     "socksPrice": "socks_price",
 }
+# What each setting is called on the Settings page, for error messages.
+FIELD_LABELS = {
+    "plan30Price": "The 30-minute plan price",
+    "plan60Price": "The 60-minute plan price",
+    "extensionPrice": "The extension fee",
+    "socksPrice": "The socks price",
+    "birthdayTemplate": "The template name",
+    "birthdayContact": "The contact number",
+    "birthdayWebsite": "The address",
+    "autoCheckoutGraceMinutes": "The grace period (in minutes)",
+    "birthdayDaysAhead": "The number of days before the birthday",
+}
 
 
 def _as_bool(value):
@@ -78,9 +90,9 @@ def post_system_config():
             # One line: WhatsApp refuses a template variable with a line break.
             value = " ".join(str(data[key] or "").split())
             if len(value) > limit:
-                return jsonify({"error": f"{key} must be {limit} characters or fewer"}), 400
+                return jsonify({"error": f"{FIELD_LABELS[key]} must be {limit} characters or fewer."}), 400
             if key == "birthdayTemplate" and value and not all(c.isalnum() or c == "_" for c in value):
-                return jsonify({"error": "The template name is lowercase letters, digits and _ only"}), 400
+                return jsonify({"error": "The template name can only contain lowercase letters, digits and underscores (_)."}), 400
             setattr(config, attr, value.lower() if key == "birthdayTemplate" else value)
     for key, attr, low, high in (
         ("autoCheckoutGraceMinutes", "auto_checkout_grace_minutes", 0, 600),
@@ -90,9 +102,9 @@ def post_system_config():
             try:
                 value = int(data[key])
             except (TypeError, ValueError):
-                return jsonify({"error": f"{key} must be a whole number"}), 400
+                return jsonify({"error": f"{FIELD_LABELS[key]} must be a whole number."}), 400
             if not low <= value <= high:
-                return jsonify({"error": f"{key} must be between {low} and {high}"}), 400
+                return jsonify({"error": f"{FIELD_LABELS[key]} must be between {low} and {high}."}), 400
             setattr(config, attr, value)
 
     for key, attr in FIELD_MAP.items():
@@ -110,7 +122,7 @@ def post_system_config():
         # into a payout — on the bill, in the day's revenue and in the refund
         # ceiling. Zero is allowed: "socks are free today" is a real decision.
         if value < 0:
-            return jsonify({"error": f"{key} cannot be negative"}), 400
+            return jsonify({"error": f"{FIELD_LABELS[key]} cannot be negative."}), 400
         setattr(config, attr, value)
 
     db.session.commit()
@@ -136,13 +148,13 @@ def set_whatsapp_cap():
     data = request.get_json(silent=True) or {}
     raw = data.get("monthlyCap")
     if isinstance(raw, bool):
-        return jsonify({"error": "monthlyCap must be a whole number of rupees"}), 400
+        return jsonify({"error": "Please enter the monthly limit as a whole number of rupees."}), 400
     try:
         cap = int(raw)
     except (TypeError, ValueError):
-        return jsonify({"error": "monthlyCap must be a whole number of rupees"}), 400
+        return jsonify({"error": "Please enter the monthly limit as a whole number of rupees."}), 400
     if cap < 0 or cap > 1_000_000:
-        return jsonify({"error": "monthlyCap must be between 0 and 1000000"}), 400
+        return jsonify({"error": "The monthly limit must be between ₹0 and ₹10,00,000."}), 400
     whatsapp_budget.set_monthly_cap(cap)
     db.session.commit()
     return jsonify(whatsapp_budget.usage())
@@ -220,12 +232,12 @@ def send_birthday_test():
     from ..services.validation import is_valid_phone
     phone = str((request.get_json(silent=True) or {}).get("phone") or "").strip()
     if not is_valid_phone(phone):
-        return jsonify({"error": "Enter a valid 10-digit mobile number"}), 400
+        return jsonify({"error": "Please enter a valid 10-digit mobile number."}), 400
     message_id = birthdays.send_wish(phone, "Aarav", get_or_create_system_config(g.firm_id))
     if not message_id:
         return jsonify({
-            "error": "WhatsApp did not accept it. Check the WhatsApp access token on the server is "
-                     "still valid, the template name is approved in Meta, and WhatsApp is under its "
-                     "monthly limit.",
+            "error": "WhatsApp did not accept the test message. Please check that the WhatsApp access token on "
+                     "the server is still valid, that the template name is approved in Meta, and that "
+                     "this month's WhatsApp limit has not been reached.",
         }), 502
     return jsonify({"ok": True, "messageId": message_id})

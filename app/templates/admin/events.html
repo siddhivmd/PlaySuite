@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Events | Funkey Monkey{% endblock %}
-{% block description %}Birthday parties, school picnics and other bookings, with kids' birthdays by month.{% endblock %}
+{% block description %}Birthday parties, school picnics and other bookings, with children's birthdays by month.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -25,7 +25,7 @@
 
       <div class="adm-card">
         <div class="adm-bday-head">
-          <div class="adm-card-title" style="margin:0;"><i class="bi bi-cake2"></i> Kids' Birthdays</div>
+          <div class="adm-card-title" style="margin:0;"><i class="bi bi-cake2"></i> Children's Birthdays</div>
           <div class="adm-bday-head-actions">
             <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnViewAll"><i class="bi bi-list-ul"></i> View All Birthdays</button>
             <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnBirthdayCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
@@ -37,7 +37,7 @@
         <div class="adm-table-wrap adm-mt">
           <table class="adm-table adm-table-simple" id="birthdayTable">
             <thead>
-              <tr><th>Kid</th><th>Birthday</th><th>Turns</th><th>When</th><th>Parent</th><th>Mobile</th></tr>
+              <tr><th>Child</th><th>Birthday</th><th>Turns</th><th>When</th><th>Parent</th><th>Mobile</th></tr>
             </thead>
             <tbody id="birthdayBody"></tbody>
           </table>
@@ -59,7 +59,7 @@
       <div class="adm-card-title adm-mt">Birthday Wishes Sent on WhatsApp</div>
       <div class="adm-table-wrap">
         <table class="adm-table adm-table-simple" id="noticesTable">
-          <thead><tr><th>Sent</th><th>Kid</th><th>Birthday</th><th>Mobile</th></tr></thead>
+          <thead><tr><th>Sent</th><th>Child</th><th>Birthday</th><th>Mobile</th></tr></thead>
           <tbody id="noticesBody"></tbody>
         </table>
       </div>
@@ -98,9 +98,21 @@
 <script>
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TABS = {
-  birthday_party: { label: 'Birthday Party', icon: 'bi-cake2', add: 'Book Birthday Party', titleLabel: 'Party for (kid\'s name)' },
-  school_picnic: { label: 'School Picnic', icon: 'bi-bus-front', add: 'Book School Picnic', titleLabel: 'School / class' },
-  other: { label: 'Others', icon: 'bi-three-dots', add: 'Add Booking', titleLabel: 'What is it for' },
+  birthday_party: {
+    label: 'Birthday Party', icon: 'bi-cake2', add: 'Book Birthday Party', edit: 'Edit Birthday Party',
+    titleLabel: 'Party for (child\'s name)', titleError: 'Please enter the name of the child the party is for.',
+    empty: 'No birthday party bookings have been made yet.',
+  },
+  school_picnic: {
+    label: 'School Picnic', icon: 'bi-bus-front', add: 'Book School Picnic', edit: 'Edit School Picnic',
+    titleLabel: 'School / class', titleError: 'Please enter the school or class.',
+    empty: 'No school picnic bookings have been made yet.',
+  },
+  other: {
+    label: 'Others', icon: 'bi-three-dots', add: 'Add Booking', edit: 'Edit Booking',
+    titleLabel: 'What is it for', titleError: 'Please enter what the booking is for.',
+    empty: 'No other bookings have been made yet.',
+  },
 };
 let activeTab = 'birthday_party';
 let allBirthdays = [];
@@ -193,11 +205,11 @@ function renderBirthdays() {
         <td>${r.daysToGo != null ? whenText(r.daysToGo) : '—'}</td>
         <td>${escapeHtml(formatParentName(r.parentName, r.phone))}</td>
         <td>${phoneCellHtml(r)}</td></tr>`).join('')
-    : '<tr><td colspan="6" class="adm-table-empty">No birthdays this month. Only kids with a date of birth on file appear here.</td></tr>';
+    : `<tr><td colspan="6" class="adm-table-empty">${selectedMonth === 'all' ? 'There are no birthdays on file yet.' : `There are no birthdays in ${MONTHS[selectedMonth - 1]}.`} Only children with a date of birth on file appear here.</td></tr>`;
 }
 
 document.getElementById('btnBirthdayCsv').addEventListener('click', () => {
-  downloadCsv('birthdays.csv', ['Kid', 'Date of Birth', 'Turns', 'Days to go', 'Parent', 'Mobile', 'Alternate Mobile'],
+  downloadCsv('birthdays.csv', ['Child', 'Date of Birth', 'Turns', 'Days to go', 'Parent', 'Mobile', 'Alternate Mobile'],
     shownBirthdays().map((r) => [r.childName, r.dob, r.turns, r.daysToGo, r.parentName, formatPhoneCsv(r.phone), formatPhoneCsv(r.altPhone || '')]));
 });
 
@@ -206,7 +218,7 @@ async function loadNotices() {
   const rows = (await apiGet('/api/events/birthday-notices')) || [];
   document.getElementById('noticesBody').innerHTML = rows.length
     ? rows.map((n) => `<tr><td class="adm-nowrap">${parseUTCDate(n.createdAt).toLocaleDateString()}</td><td>${escapeHtml(n.childName)}</td><td>${escapeHtml(formatDay(n.birthday))}</td><td>${escapeHtml(n.phone)}</td></tr>`).join('')
-    : '<tr><td colspan="4" class="adm-table-empty">No birthday wishes sent yet. Turn them on in Settings.</td></tr>';
+    : '<tr><td colspan="4" class="adm-table-empty">No birthday wishes have been sent yet. They can be turned on in Settings.</td></tr>';
 }
 
 // ── Bookings ─────────────────────────────────────────────────────────────
@@ -227,7 +239,7 @@ async function loadBookings() {
           <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-edit="${i}"><i class="bi bi-pencil-square"></i> Edit</button>
           ${canDelete ? `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" data-delete="${i}"><i class="bi bi-trash3"></i> Delete</button>` : ''}
         </td></tr>`).join('')
-    : `<tr><td colspan="7" class="adm-table-empty">No ${TABS[activeTab].label.toLowerCase()} bookings yet.</td></tr>`;
+    : `<tr><td colspan="7" class="adm-table-empty">${TABS[activeTab].empty}</td></tr>`;
 }
 
 function openBookingReceipt(booking, opened) {
@@ -240,10 +252,10 @@ document.getElementById('bookingsBody').addEventListener('click', async (e) => {
   const whatsapp = e.target.closest('[data-whatsapp]');
   if (whatsapp) {
     const b = bookings[Number(whatsapp.dataset.whatsapp)];
-    if (b.receiptSent && !confirm('The receipt was already sent. Send it again?')) return;
+    if (b.receiptSent && !confirm('The receipt has already been sent. Are you sure you want to send it again?')) return;
     whatsapp.disabled = true;
     const { ok, data } = await apiSend(`/api/events/${b.id}/send-receipt`, 'POST', {});
-    showToast(ok ? `Receipt sent on WhatsApp to ${b.contactPhone}.` : (data.error || 'Could not send on WhatsApp.'));
+    showToast(ok ? `The receipt has been sent on WhatsApp to ${b.contactPhone}.` : (data.error || 'The receipt could not be sent on WhatsApp. Please try again.'));
     loadBookings();
     return;
   }
@@ -254,7 +266,7 @@ document.getElementById('bookingsBody').addEventListener('click', async (e) => {
   if (edit) openBooking(bookings[Number(edit.dataset.edit)]);
   if (del) {
     const b = bookings[Number(del.dataset.delete)];
-    if (!b || !confirm(`Delete "${b.title}"?`)) return;
+    if (!b || !confirm(`Are you sure you want to delete "${b.title}"? This cannot be undone.`)) return;
     await apiSend(`/api/events/${b.id}`, 'DELETE', {});
     loadBookings();
   }
@@ -263,7 +275,7 @@ document.getElementById('bookingsBody').addEventListener('click', async (e) => {
 function openBooking(booking) {
   editingBooking = booking || null;
   const tab = TABS[activeTab];
-  document.getElementById('bookingTitle').textContent = booking ? `Edit ${tab.label}` : tab.add;
+  document.getElementById('bookingTitle').textContent = booking ? tab.edit : tab.add;
   document.getElementById('bTitleLabel').textContent = tab.titleLabel;
   document.getElementById('bTitle').value = booking ? booking.title : '';
   document.getElementById('bDate').value = booking ? booking.date : '';
@@ -306,9 +318,9 @@ document.getElementById('btnBookingSave').addEventListener('click', async () => 
     notes: document.getElementById('bNotes').value.trim(),
     ...bookingPicker.payload(),
   };
-  if (!body.title) return error(`Enter ${TABS[activeTab].titleLabel.toLowerCase()}.`);
-  if (!body.date) return error('Choose the date.');
-  if (rawAmount === '' || !Number.isFinite(body.amount) || body.amount < 0) return error('Enter the amount collected.');
+  if (!body.title) return error(TABS[activeTab].titleError);
+  if (!body.date) return error('Please choose the date.');
+  if (rawAmount === '' || !Number.isFinite(body.amount) || body.amount < 0) return error('Please enter the amount collected.');
   if (body.contactPhone && mobileNumberValidationError(body.contactPhone)) return error(mobileNumberValidationError(body.contactPhone));
   const splitError = bookingPicker.error();
   if (splitError) return error(splitError);
@@ -329,13 +341,13 @@ document.getElementById('btnBookingSave').addEventListener('click', async () => 
   }
   if (!result.ok) {
     if (receiptWindow) receiptWindow.close();
-    return error(result.data.error || 'Could not save.');
+    return error(result.data.error || 'The booking could not be saved. Please try again.');
   }
   document.getElementById('bookingOverlay').style.display = 'none';
   await loadBookings();
   // A new booking hands over its receipt straight away.
   if (receiptWindow) openBookingReceipt(result.data, receiptWindow);
-  if (result.data.receiptQueued) showToast(`Receipt is on its way on WhatsApp to ${result.data.contactPhone}.`);
+  if (result.data.receiptQueued) showToast(`The receipt is being sent on WhatsApp to ${result.data.contactPhone}.`);
 });
 
 document.addEventListener('admin-session-ready', () => {

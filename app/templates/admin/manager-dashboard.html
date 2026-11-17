@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Daily Summary | Funkey Monkey{% endblock %}
-{% block description %}Today's revenue, kids and collection summary.{% endblock %}
+{% block description %}Today's revenue, children and collection summary.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -48,10 +48,10 @@
 
     <div class="adm-card-title adm-mt" id="summarySectionTitle">Today's Summary</div>
     <div class="adm-summary-grid">
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Kids</div><div class="adm-summary-tile-value" id="statTotalKids">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Children</div><div class="adm-summary-tile-value" id="statTotalKids">0</div></div>
       <!-- Replaced by Socks & Gifts with the new features; a zone without
            them keeps the tile it always had (see applyFeatureUI). -->
-      <div class="adm-summary-tile adm-feature-gate" data-feature="legacy"><div class="adm-summary-tile-label">Active Kids</div><div class="adm-summary-tile-value" id="statActiveKids">0</div></div>
+      <div class="adm-summary-tile adm-feature-gate" data-feature="legacy"><div class="adm-summary-tile-label">Active Children</div><div class="adm-summary-tile-value" id="statActiveKids">0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Completed Visits</div><div class="adm-summary-tile-value" id="statCompletedVisits">0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Average Bill Value</div><div class="adm-summary-tile-value" id="statAvgBill">₹0</div></div>
       <div class="adm-summary-tile adm-feature-gate" data-feature="new">
@@ -95,9 +95,9 @@
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Cash Collection</div><div class="adm-summary-tile-value" id="statCash">₹0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">UPI Collection</div><div class="adm-summary-tile-value" id="statUpi">₹0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Total Collection</div><div class="adm-summary-tile-value" id="statTotalCollection">₹0</div></div>
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid via Cash</div><div class="adm-summary-tile-value" id="statKidsCash">0</div></div>
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid via UPI</div><div class="adm-summary-tile-value" id="statKidsUpi">0</div></div>
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Kids Paid Cash + UPI</div><div class="adm-summary-tile-value" id="statKidsSplit">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Children Paid via Cash</div><div class="adm-summary-tile-value" id="statKidsCash">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Children Paid via UPI</div><div class="adm-summary-tile-value" id="statKidsUpi">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">Children Paid Cash + UPI</div><div class="adm-summary-tile-value" id="statKidsSplit">0</div></div>
     </div>
 
     <div class="adm-card-title adm-mt" id="cancellationsSectionTitle">Cancellations Today</div>
@@ -190,7 +190,7 @@ async function loadUnpaidTabsNote(day, isToday) {
   note.innerHTML = `<i class="bi bi-cup-hot"></i> <strong>${report.count} café tab order${report.count === 1 ? '' : 's'}</strong> `
     + `from ${isToday ? 'today' : 'this day'} ${report.count === 1 ? 'is' : 'are'} still unpaid: `
     + `<strong>${escapeHtml(formatRupees(report.total))}</strong> from ${families} famil${families === 1 ? 'y' : 'ies'}. `
-    + `${isToday ? 'Collect before closing, or record why in ' : 'See '}<a href="/admin/pos">Café &amp; Shop › Open tabs</a>.`;
+    + `${isToday ? 'Please collect them before closing, or record the reason in ' : 'For details, please see '}<a href="/admin/pos">Café &amp; Shop › Open tabs</a>.`;
   note.hidden = false;
 }
 
@@ -247,7 +247,7 @@ async function loadManagerSummary() {
     `Cash ₹${(s.packageSalesCash || 0).toLocaleString()} · UPI ₹${(s.packageSalesUpi || 0).toLocaleString()}`;
   const visits = s.packageVisits || 0;
   document.getElementById('statPackageVisitsLine').textContent =
-    `${visits} ${visits === 1 ? 'visit' : 'visits'} · ${packageHoursNumber((s.packageHoursUsed || 0) * 60)} h used`;
+    `${visits} ${visits === 1 ? 'visit' : 'visits'} · ${formatPackageHours((s.packageHoursUsed || 0) * 60)} used`;
 
   // Missing on a server from before offline mode: reads as zero.
   const flagged = s.flaggedVisits || 0;
@@ -332,7 +332,7 @@ async function loadCancellationDetails() {
   latestManagerCancellations = rows;
   const box = document.getElementById('cancellationsList');
   if (rows.length === 0) {
-    box.innerHTML = `<div class="adm-text-secondary">${dateNavEnabled() ? 'No cancellations that day.' : 'No cancellations today.'}</div>`;
+    box.innerHTML = `<div class="adm-text-secondary">${dateNavEnabled() ? 'There were no cancellations on this day.' : 'There have been no cancellations today.'}</div>`;
     return;
   }
   box.innerHTML = rows.map((r) => {
@@ -407,7 +407,7 @@ function toggleManagerCancelItem(id) {
 document.getElementById('btnExportCsv').addEventListener('click', () => {
   const s = latestManagerSummary;
   if (!s) {
-    showToast("Today's summary hasn't loaded yet — please wait a moment.");
+    showToast('The summary has not loaded yet. Please wait a moment and try again.');
     return;
   }
 
@@ -427,8 +427,8 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
   rows.push(['Total Revenue', s.totalRevenue]);
   rows.push(['First Bill', formatTimeCsv(s.firstBillTime)]);
   rows.push(['Last Bill', formatTimeCsv(s.lastBillTime)]);
-  rows.push(['Total Kids', s.totalKids]);
-  rows.push(['Active Kids', s.activeKids]);
+  rows.push(['Total Children', s.totalKids]);
+  rows.push(['Active Children', s.activeKids]);
   rows.push(['Completed Visits', s.completedVisits]);
   rows.push(['Average Bill Value', s.averageBillValue]);
   rows.push([]);
@@ -437,9 +437,9 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
   rows.push(['Cash Collection', s.cashCollection]);
   rows.push(['UPI Collection', s.upiCollection]);
   rows.push(['Total Collection', s.totalCollection]);
-  rows.push(['Kids Paid via Cash', s.kidsPaidCash]);
-  rows.push(['Kids Paid via UPI', s.kidsPaidUpi]);
-  rows.push(['Kids Paid Cash + UPI', s.kidsPaidSplit || 0]);
+  rows.push(['Children Paid via Cash', s.kidsPaidCash]);
+  rows.push(['Children Paid via UPI', s.kidsPaidUpi]);
+  rows.push(['Children Paid Cash + UPI', s.kidsPaidSplit || 0]);
   rows.push([]);
 
   const withNewFeatures = admFeatureEnabled();
@@ -474,7 +474,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
   rows.push([]);
 
   if (latestManagerCancellations.length) {
-    rows.push(['Time', 'Bill Number', 'Refund Number', 'Kid Name', 'Parent', 'Mobile Number',
+    rows.push(['Time', 'Bill Number', 'Refund Number', 'Child Name', 'Parent', 'Mobile Number',
                'Cancelled By', 'Reason', 'Refund Amount', 'Parent Notified']);
     latestManagerCancellations.forEach((r) => {
       rows.push([
@@ -491,7 +491,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
       ]);
     });
   } else {
-    rows.push([withNewFeatures ? 'No cancellations that day.' : 'No cancellations today.', '']);
+    rows.push([withNewFeatures ? 'There were no cancellations on this day.' : 'There have been no cancellations today.', '']);
   }
 
   downloadCsv(`daily-summary-${isoDate}.csv`, ['Metric', 'Value'], rows);

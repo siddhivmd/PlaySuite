@@ -263,7 +263,7 @@ def build_receipt_pdf(checkins, customer, generated_by_name=None, firm=None):
     y -= 18
 
     c.setFont("Helvetica-Bold", 10)
-    c.drawString(margin, y, "Kid")
+    c.drawString(margin, y, "Child")
     c.drawString(margin + 150, y, "Play Time")
     c.drawRightString(width - margin, y, "Amount")
     y -= 14
@@ -371,7 +371,7 @@ def build_receipt_pdf(checkins, customer, generated_by_name=None, firm=None):
 
     c.setFont("Helvetica-Oblique", 8)
     c.setFillColor(colors.HexColor("#4b5563"))
-    c.drawString(margin, y, f"Thank you for visiting {firm.name if firm else 'Funkey Monkey'}. See you again soon!")
+    c.drawString(margin, y, f"Thank you for visiting {firm.name if firm else 'Funkey Monkey'}. We hope to see you again soon.")
 
     c.showPage()
     c.save()
@@ -413,7 +413,7 @@ def build_refund_slip_pdf(checkin, cancellation, customer, firm=None):
     # have no value, so those fall back to the original bill number.
     row("Refund No.", (cancellation.refund_number if cancellation else None) or checkin.bill_number or "—")
     row("Original Bill No.", checkin.bill_number or "—")
-    row("Kid", checkin.child_name)
+    row("Child", checkin.child_name)
     row("Play Time", _format_duration(checkin.planned_duration))
     row("Parent Name", parent_display_name(customer))
     row("Mobile Number", customer.phone if customer else checkin.phone)
@@ -473,7 +473,7 @@ def build_refund_slip_pdf(checkin, cancellation, customer, firm=None):
     c.setFillColor(colors.HexColor("#4b5563"))
     c.drawString(margin, y, "This session was cancelled, so no play-time receipt is issued.")
     y -= 12
-    c.drawString(margin, y, "Sorry for the trouble — we hope to see you again soon.")
+    c.drawString(margin, y, "We apologise for the inconvenience and hope to see you again soon.")
 
     c.showPage()
     c.save()
@@ -502,7 +502,7 @@ def build_package_receipt_pdf(purchase, customer, firm=None):
     row("Parent Name", parent_display_name(customer))
     row("Mobile Number", customer.phone if customer else purchase.customer_phone)
     if getattr(purchase, "child_name", None):
-        row("Kid", purchase.child_name)
+        row("Child", purchase.child_name)
     row("Package", purchase.plan_name)
     row("Hours Included", purchase.hours)
     if getattr(purchase, "child_id", None):
@@ -530,10 +530,10 @@ def build_package_receipt_pdf(purchase, customer, firm=None):
     c.setFillColor(colors.HexColor("#4b5563"))
     c.drawString(
         margin, y,
-        "Hours are used at check-in for the kid named above, at this branch, until the date shown.",
+        "Hours are used at check-in for the child named above, at this branch, until the date shown.",
     )
     y -= 12
-    c.drawString(margin, y, f"Thank you for choosing {firm.name if firm else 'Funkey Monkey'}!")
+    c.drawString(margin, y, f"Thank you for choosing {firm.name if firm else 'Funkey Monkey'}.")
 
     c.showPage()
     c.save()
@@ -542,9 +542,9 @@ def build_package_receipt_pdf(purchase, customer, firm=None):
 
 
 def _format_hours(minutes):
-    """90 -> "1.5 h", 60 -> "1 h" -- packages only ever move in half hours."""
+    """90 -> "1.5 hours", 60 -> "1 hour" -- packages only ever move in half hours."""
     hours = minutes / 60
-    return f"{hours:g} h"
+    return f"{hours:g} {'hour' if hours == 1 else 'hours'}"
 
 
 def _package_minutes_left(purchase_id):
@@ -564,7 +564,7 @@ def _package_minutes_left(purchase_id):
 
 def _format_duration(mins):
     known = {30: "30 Minutes", 60: "60 Minutes"}
-    return known.get(mins, f"{mins} mins")
+    return known.get(mins, f"{mins} Minutes")
 
 
 def _format_play_time(mins):
@@ -627,7 +627,7 @@ def build_event_receipt_pdf(event, firm=None):
     y -= 30
     c.setFont("Helvetica-Oblique", 8)
     c.setFillColor(colors.HexColor("#4b5563"))
-    c.drawString(margin, y, f"Thank you for celebrating with {firm.name if firm else 'Funkey Monkey'}!")
+    c.drawString(margin, y, f"Thank you for celebrating with {firm.name if firm else 'Funkey Monkey'}.")
 
     c.showPage()
     c.save()

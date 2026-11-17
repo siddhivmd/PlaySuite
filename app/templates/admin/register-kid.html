@@ -1,11 +1,11 @@
 {% extends "admin/base.html" %}
-{% block title %}Register Kid | Funkey Monkey{% endblock %}
-{% block description %}Search a parent by mobile number, pick or add kids, and check in.{% endblock %}
+{% block title %}Register Child | Funkey Monkey{% endblock %}
+{% block description %}Search for a parent by mobile number, select or add children, and check them in.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Register Kid</div>
+    <div class="adm-topbar-title">Register Child</div>
   </header>
 
   <div class="adm-content">
@@ -15,9 +15,9 @@
          (blueprints.held_entries). Shown only on the first step, and only
          when there is one. -->
     <div class="adm-card" id="heldCard" hidden>
-      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-yellow"><i class="bi bi-pause-circle-fill"></i></span> <span>Held Entries</span> <span class="adm-nav-badge adm-held-count" id="heldCount">0</span> <span class="adm-text-secondary" style="font-weight:400;">kept 30 minutes · shared by everyone at this zone</span></div>
+      <div class="adm-card-title"><span class="adm-step-icon adm-step-icon-yellow"><i class="bi bi-pause-circle-fill"></i></span> <span>Held Entries</span> <span class="adm-nav-badge adm-held-count" id="heldCount">0</span> <span class="adm-text-secondary" style="font-weight:400;">kept for 30 minutes · shared by everyone at this zone</span></div>
       <!-- Only once the list is long enough to need it. -->
-      <input type="text" class="adm-form-control adm-mt" id="heldSearch" placeholder="Find by mobile number, parent or kid" autocomplete="off" hidden>
+      <input type="text" class="adm-form-control adm-mt" id="heldSearch" placeholder="Find by mobile number, parent or child" autocomplete="off" hidden>
       <div class="adm-held-list adm-mt" id="heldList"></div>
     </div>
 
@@ -47,15 +47,15 @@
         </div>
       </div>
 
-      <div class="adm-card-title adm-mt">Select Kids <span class="adm-text-secondary" style="font-weight:400;">(tap one or more)</span></div>
+      <div class="adm-card-title adm-mt">Select Children <span class="adm-text-secondary" style="font-weight:400;">(tap one or more)</span></div>
       <div class="adm-kid-grid" id="kidCardsRow"></div>
 
-      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnShowAddKid"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnShowAddKid"><i class="bi bi-plus-circle"></i> Add Another Child</button>
 
       <form id="newKidForm" class="adm-form-stack adm-mt" style="display:none;">
         <div>
-          <label class="adm-form-label">Kid's Name</label>
-          <input type="text" class="adm-form-control" id="nkName" required placeholder="Kid's Name">
+          <label class="adm-form-label">Child's Name</label>
+          <input type="text" class="adm-form-control" id="nkName" required placeholder="Child's Name">
         </div>
         <div>
           <label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional)</span></label>
@@ -69,8 +69,8 @@
         <button type="button" class="adm-btn adm-btn-primary" id="btnSaveKid">Save &amp; Select</button>
       </form>
 
-      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnContinueExisting" style="width:100%;" disabled>Continue with Selected Kids</button>
-      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain" style="width:100%;"><i class="bi bi-arrow-left"></i> Search a Different Number</button>
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnContinueExisting" style="width:100%;" disabled>Continue with Selected Children</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain" style="width:100%;"><i class="bi bi-arrow-left"></i> Search for a Different Number</button>
     </div>
 
     <!-- Step 2b: New parent. Every field one below another, in the order the
@@ -96,11 +96,11 @@
         </div>
       </div>
       <div id="npKidEntries"></div>
-      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKidEntry"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+      <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKidEntry"><i class="bi bi-plus-circle"></i> Add Another Child</button>
 
       <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnSaveNewParentKid" style="width:100%;">Save &amp; Continue</button>
       <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt btn-hold" style="width:100%;"><i class="bi bi-pause-circle"></i> Hold for 30 Minutes</button>
-      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain2" style="width:100%;"><i class="bi bi-arrow-left"></i> Search a Different Number</button>
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnSearchAgain2" style="width:100%;"><i class="bi bi-arrow-left"></i> Search for a Different Number</button>
     </div>
 
     <!-- Step 3: Play time + payment -->
@@ -177,7 +177,7 @@
 
       <div class="adm-info-line adm-mt" style="gap:8px;color:var(--adm-text-secondary);">
         <i class="bi bi-info-circle"></i>
-        <span>A 30-minute plan can be extended once (+30 min for ₹50) from the Currently Playing screen. The final receipt will be available at check-out.</span>
+        <span>A 30-minute plan can be extended once (30 more minutes for ₹50) from the Currently Playing screen. The final receipt will be available at check-out.</span>
       </div>
 
       <button type="button" class="adm-btn-checkin" id="btnCheckIn">CHECK IN</button>
@@ -415,7 +415,7 @@ async function submitSearchQuery(query) {
   }
   renderSuggestions(matches, query);
   if (matches.length === 0) {
-    showToast('No parent found — type the full 10-digit mobile number to add a new parent.');
+    showToast('No parent was found. Please type the full 10-digit mobile number to add a new parent.');
   }
 }
 
@@ -549,7 +549,7 @@ async function renderKidCards(parentId) {
   row.innerHTML = '';
 
   if (children.length === 0) {
-    row.innerHTML = '<div class="adm-text-secondary">No kids yet for this parent — add one below.</div>';
+    row.innerHTML = '<div class="adm-text-secondary">No children have been added for this parent yet. Please add one below.</div>';
     return;
   }
 
@@ -610,8 +610,8 @@ function updateContinueButton() {
   const btn = document.getElementById('btnContinueExisting');
   btn.disabled = selectedChildren.length === 0;
   btn.textContent = selectedChildren.length > 0
-    ? `Continue with ${selectedChildren.length} Kid${selectedChildren.length === 1 ? '' : 's'}`
-    : 'Continue with Selected Kids';
+    ? `Continue with ${selectedChildren.length} ${selectedChildren.length === 1 ? 'Child' : 'Children'}`
+    : 'Continue with Selected Children';
 }
 
 document.getElementById('btnContinueExisting').addEventListener('click', () => {
@@ -640,7 +640,7 @@ document.getElementById('btnSaveKid').addEventListener('click', async () => {
   const dob = document.getElementById('nkDob').value;
   const gender = choiceGroupValue(document.getElementById('nkGender'));
   if (!isFullName(name)) {
-    alert("Please enter the kid's name.");
+    alert("Please enter the child's name.");
     return;
   }
   if (!validateDobField(document.getElementById('nkDob'), document.getElementById('nkDobError'))) {
@@ -652,7 +652,7 @@ document.getElementById('btnSaveKid').addEventListener('click', async () => {
     parentId: activeCustomer.id, name, dob: dob.trim() ? typedDateToIso(dob) : '', gender: gender || '',
   });
   if (!ok) {
-    alert(data.error || 'Could not add this kid.');
+    alert(data.error || 'This child could not be added. Please try again.');
     return;
   }
 
@@ -677,8 +677,8 @@ function addKidEntry(isFirst, kid) {
   div.innerHTML = `
     <div class="adm-form-stack">
       <div>
-        <label class="adm-form-label">Kid's Name</label>
-        <input type="text" class="adm-form-control np-kid-name" required placeholder="Kid's Name">
+        <label class="adm-form-label">Child's Name</label>
+        <input type="text" class="adm-form-control np-kid-name" required placeholder="Child's Name">
       </div>
       <div>
         <label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional)</span></label>
@@ -690,7 +690,7 @@ function addKidEntry(isFirst, kid) {
         <div class="adm-choice-group np-kid-gender"></div>
       </div>
     </div>
-    ${isFirst ? '' : '<button type="button" class="adm-btn adm-btn-solid-danger adm-mt btn-remove-kid-entry"><i class="bi bi-trash3-fill"></i> Remove This Kid Entry</button>'}
+    ${isFirst ? '' : '<button type="button" class="adm-btn adm-btn-solid-danger adm-mt btn-remove-kid-entry"><i class="bi bi-trash3-fill"></i> Remove This Child</button>'}
   `;
   container.appendChild(div);
   const dobInput = div.querySelector('.np-kid-dob');
@@ -734,11 +734,11 @@ document.getElementById('btnSaveAlt').addEventListener('click', async () => {
   if ((activeCustomer.altPhone || '') === alt) return;
   const { ok, data } = await apiSend(`/api/customers/${activeCustomer.id}`, 'PATCH', { altPhone: alt });
   if (!ok) {
-    setFieldError('exAltPhone', data.error || 'Could not save the alternate number.');
+    setFieldError('exAltPhone', data.error || 'The alternate number could not be saved. Please try again.');
     return;
   }
   activeCustomer = data;
-  showToast(alt ? 'Alternate number saved.' : 'Alternate number removed.');
+  showToast(alt ? 'The alternate number has been saved.' : 'The alternate number has been removed.');
 });
 
 document.getElementById('btnAddKidEntry').addEventListener('click', () => addKidEntry(false));
@@ -768,7 +768,7 @@ document.getElementById('btnSaveNewParentKid').addEventListener('click', async (
     const dobInput = entry.querySelector('.np-kid-dob');
     const gender = choiceGroupValue(entry.querySelector('.np-kid-gender'));
     if (!isFullName(name)) {
-      alert("Please enter each kid's name.");
+      alert("Please enter each child's name.");
       return;
     }
     if (!validateDobField(dobInput, entry.querySelector('.np-kid-dob-error'))) {
@@ -778,7 +778,7 @@ document.getElementById('btnSaveNewParentKid').addEventListener('click', async (
     kidsData.push({ name, dob: dobInput.value.trim() ? typedDateToIso(dobInput.value) : '', gender: gender || '' });
   }
   if (kidsData.length === 0) {
-    alert('Please add at least one kid.');
+    alert('Please add at least one child.');
     return;
   }
 
@@ -794,7 +794,7 @@ document.getElementById('btnSaveNewParentKid').addEventListener('click', async (
         return;
       }
     }
-    alert(customerResult.data.error || 'Could not save this parent.');
+    alert(customerResult.data.error || 'This parent could not be saved. Please try again.');
     return;
   }
   activeCustomer = customerResult.data;
@@ -805,7 +805,7 @@ document.getElementById('btnSaveNewParentKid').addEventListener('click', async (
       parentId: activeCustomer.id, name: kid.name, dob: kid.dob, gender: kid.gender,
     });
     if (!childResult.ok) {
-      alert(childResult.data.error || `Could not save ${kid.name}.`);
+      alert(childResult.data.error || `${kid.name} could not be saved. Please try again.`);
       return;
     }
     selectedChildren.push(childResult.data);
@@ -949,7 +949,7 @@ function renderPayPackageLines() {
         const fee = packagePlayFee(duration, balance.minutesLeft);
         text += covered > 0
           ? ` · this visit ${formatPackageHours(covered)} from package, ₹${fee}`
-          : ` · less than 0.5 h left, ₹${fee}`;
+          : ` · less than 0.5 hours left, ₹${fee}`;
       }
       line.textContent = text;
     }
@@ -1094,7 +1094,7 @@ document.getElementById('btnCheckIn').addEventListener('click', async () => {
   }
   const { ok, status, data } = result;
   if (!ok) {
-    alert(data.error || 'Could not check in these kids.');
+    alert(data.error || 'These children could not be checked in. Please try again.');
     // The package was spent elsewhere, or a price changed, in the meantime:
     // show the real balance and the real amount before anyone tries again.
     // A 400 can be the socks running out meanwhile: re-read the stock too.
@@ -1212,7 +1212,7 @@ function currentHoldForm() {
 document.querySelectorAll('.btn-hold').forEach((btn) => btn.addEventListener('click', async () => {
   const form = currentHoldForm();
   if (!form.phone && form.kids.length === 0) {
-    alert('Enter the mobile number or a kid\'s name before holding.');
+    alert('Please enter the mobile number or a child\'s name before holding.');
     return;
   }
   if (btn.disabled) return;
@@ -1225,10 +1225,10 @@ document.querySelectorAll('.btn-hold').forEach((btn) => btn.addEventListener('cl
     btn.disabled = false;
   }
   if (!result.ok) {
-    alert(result.data.error || 'Could not hold this registration.');
+    alert(result.data.error || 'This registration could not be held. Please try again.');
     return;
   }
-  showToast('Held for 30 minutes — pick it up from Held Entries.');
+  showToast('The registration has been held for 30 minutes. You can continue it from Held Entries.');
   resetFlow();
 }));
 
@@ -1264,16 +1264,16 @@ function renderHeldEntries() {
     .map((e, i) => ({ e, i }))
     .filter(({ e }) => !query || [e.phone, e.parentName, e.kidNames].join(' ').toLowerCase().includes(query));
   if (!shown.length) {
-    list.innerHTML = '<div class="adm-text-secondary">No held entry matches.</div>';
+    list.innerHTML = '<div class="adm-text-secondary">No held entries match your search.</div>';
     return;
   }
   const visible = (heldShowAll || query) ? shown : shown.slice(0, HELD_VISIBLE);
   list.innerHTML = visible.map(({ e, i }) => `
     <div class="adm-held-item">
       <div class="adm-held-main">
-        <div title="Held by ${escapeHtml(e.createdByName || '—')}"><strong>${escapeHtml(e.phone || '—')}</strong> · ${escapeHtml(e.kidNames || 'Kid not named')}${e.parentName ? ` · ${escapeHtml(e.parentName)}` : ''}</div>
+        <div title="Held by ${escapeHtml(e.createdByName || '—')}"><strong>${escapeHtml(e.phone || '—')}</strong> · ${escapeHtml(e.kidNames || 'Child not named')}${e.parentName ? ` · ${escapeHtml(e.parentName)}` : ''}</div>
       </div>
-      <span class="adm-held-left">${minutesLeft(e.expiresAt)}m left</span>
+      <span class="adm-held-left">${minutesLeft(e.expiresAt)} min left</span>
       <div class="adm-held-actions">
         <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-held-pick="${i}"><i class="bi bi-play-circle"></i> Check In</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-held-drop="${i}" aria-label="Discard"><i class="bi bi-x-lg"></i></button>
@@ -1301,7 +1301,7 @@ document.getElementById('heldList').addEventListener('click', async (e) => {
   const drop = e.target.closest('[data-held-drop]');
   if (drop) {
     const entry = heldEntries[Number(drop.dataset.heldDrop)];
-    if (!entry || !confirm('Discard this held registration?')) return;
+    if (!entry || !confirm('Are you sure you want to discard this held registration? This cannot be undone.')) return;
     await apiSend(`/api/held-entries/${entry.id}`, 'DELETE', {});
     loadHeldEntries();
     return;

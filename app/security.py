@@ -40,7 +40,7 @@ FIRM_HEADER = "X-Firm-Id"
 # Shown when an endpoint needs a concrete firm but none is selected. Only ever
 # reachable by a super admin who hasn't picked a zone yet (or a legacy
 # manager/staff row with no firm), so it reads as an instruction, not an error.
-NO_FIRM_SELECTED = "Select a branch first"
+NO_FIRM_SELECTED = "Please select a branch first."
 
 
 RENEWED_TOKEN_HEADER = "X-Renewed-Token"
@@ -204,13 +204,13 @@ def _validated_firm_id(raw):
     try:
         firm_id = int(str(raw).strip())
     except (TypeError, ValueError):
-        raise FirmScopeError("Invalid branch")
+        raise FirmScopeError("This branch is not valid. Please choose a branch from the list.")
 
     firm = db.session.get(Firm, firm_id)
     if not firm:
-        raise FirmScopeError("Branch not found", status=404)
+        raise FirmScopeError("This branch could not be found. Please choose a branch from the list.", status=404)
     if not firm.active:
-        raise FirmScopeError("This branch is no longer active", status=403)
+        raise FirmScopeError("This branch is no longer active. Please choose another branch.", status=403)
     return firm.id
 
 
@@ -251,7 +251,7 @@ def set_session_firm(firm_id):
     what "switch zone" does before showing the picker again."""
     token_row = getattr(g, "auth_token", None)
     if token_row is None:
-        raise FirmScopeError("Authentication required", status=401)
+        raise FirmScopeError("Please sign in to continue.", status=401)
     token_row.active_firm_id = _validated_firm_id(firm_id) if firm_id is not None else None
     db.session.commit()
     return token_row.active_firm_id
@@ -277,9 +277,9 @@ def role_required(*roles, firm_optional=False):
         def wrapper(*args, **kwargs):
             admin = get_current_admin()
             if not admin:
-                return jsonify({"error": "Authentication required"}), 401
+                return jsonify({"error": "Please sign in to continue."}), 401
             if roles and admin.role not in roles:
-                return jsonify({"error": "Forbidden"}), 403
+                return jsonify({"error": "You do not have permission to perform this action."}), 403
             g.current_admin = admin
             try:
                 g.firm_id = resolve_firm_id(admin)

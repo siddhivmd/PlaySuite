@@ -12,10 +12,10 @@
     <div class="adm-card">
       <div class="adm-card-title">Pricing</div>
       <p class="adm-text-secondary">
-        Only two flat plans exist — no weekday/weekend split, no overtime billing.
+        There are only two flat plans, with no weekday/weekend split and no overtime billing.
         Socks are an optional extra added per booking at check-in.
-        These prices apply to <strong id="pricingFirmName">this branch</strong> only;
-        each zone is priced separately.
+        These prices apply to <strong id="pricingFirmName">this branch</strong> only.
+        Each branch is priced separately.
       </p>
       <form id="settingsRulesForm" class="adm-form-grid">
         <div>
@@ -47,14 +47,14 @@
     <div class="adm-card">
       <div class="adm-card-title">WhatsApp Receipts</div>
       <p class="adm-text-secondary">
-        Send the receipt to the parent on WhatsApp automatically when a kid is checked
+        Sends the receipt to the parent on WhatsApp automatically when a child is checked
         out of <strong id="whatsappFirmName">this branch</strong>. Each message is
         charged by WhatsApp, so this is off until you turn it on, and it applies to this
-        zone only.
+        branch only.
       </p>
       <p class="adm-text-secondary">
-        Reception can always send a receipt by hand from Today&rsquo;s Checked Out,
-        whether this is on or off.
+        Reception can always send a receipt manually from Checked Out Today,
+        whether this setting is on or off.
       </p>
       <div class="adm-status-cell">
         <label class="adm-toggle">
@@ -72,8 +72,8 @@
         A monthly limit on what WhatsApp messages may cost, for <strong>all branches together</strong>
         (they share one WhatsApp account). Receipts, package receipts and cancellation notices all count.
         Once the limit is reached, <strong>no WhatsApp message is sent</strong> &mdash; automatic or by hand &mdash;
-        until next month or until the limit is raised here. The spend is an estimate; Meta's invoice is
-        the real figure.
+        until next month or until the limit is raised here. The spend shown is an estimate. Meta's invoice
+        gives the actual amount.
       </p>
       <div id="waUsageSummary" class="adm-fw-600">Loading&hellip;</div>
       <div class="adm-refund-note adm-mt" id="waUsageWarning" hidden></div>
@@ -85,10 +85,10 @@
     <div class="adm-card">
       <div class="adm-card-title">Automatic Check-out</div>
       <p class="adm-text-secondary">
-        A kid nobody checked out is checked out automatically once their play time
+        A child who has not been checked out is checked out automatically once their play time
         (30 or 60 minutes, plus any extension) and the grace period below have both
         passed. The bill is the plan price only. The return gift in Inventory is given
-        if it is in stock (and the kid's package still allows one); otherwise the kid is
+        if it is in stock (and the child's package still allows one); otherwise the child is
         checked out without a gift. The check-out shows an <strong>Auto</strong> badge.
       </p>
       <div class="adm-status-cell">
@@ -106,15 +106,15 @@
     <div class="adm-card">
       <div class="adm-card-title">Birthday Messages on WhatsApp</div>
       <p class="adm-text-secondary">
-        Sends each kid's parent a birthday wish on WhatsApp a set number of days before
-        the birthday, once per birthday, from 10 AM. Only kids with a date of birth on
-        file get one. Each message is charged by WhatsApp and counts toward the monthly
+        Sends each child's parent a birthday wish on WhatsApp a set number of days before
+        the birthday, once per birthday, from 10 AM. Only children with a date of birth on
+        file receive one. Each message is charged by WhatsApp and counts toward the monthly
         limit above.
       </p>
       <p class="adm-text-secondary">
         The message is a <strong>template approved in Meta's WhatsApp Manager</strong>
         (category Marketing, language English). Its body must have three variables:
-        <code>{{ '{{1}}' }}</code> the kid's name, <code>{{ '{{2}}' }}</code> the contact number
+        <code>{{ '{{1}}' }}</code> the child's name, <code>{{ '{{2}}' }}</code> the contact number
         and <code>{{ '{{3}}' }}</code> the address. Example:
       </p>
       <pre class="adm-text-secondary" style="white-space:pre-wrap;font-size:0.85rem;">Happy Birthday in Advance to {{ '{{1}}' }}! 🎉🎂
@@ -214,17 +214,17 @@ document.getElementById('btnSaveAutoCheckout').addEventListener('click', async (
   const on = document.getElementById('settingsAutoCheckout').checked;
   const grace = parseInt(document.getElementById('settingsAutoGrace').value, 10);
   if (!Number.isFinite(grace) || grace < 0 || grace > 600) {
-    alert('Enter a grace period between 0 and 600 minutes.');
+    alert('Please enter a grace period between 0 and 600 minutes.');
     return;
   }
   const { ok, data } = await apiSend('/api/system-config', 'POST', { autoCheckout: on, autoCheckoutGraceMinutes: grace });
   if (!ok) {
-    alert(data.error || 'Could not save automatic check-out.');
+    alert(data.error || 'The automatic check-out setting could not be saved. Please try again.');
     return;
   }
   paintToggle('settingsAutoCheckout', 'autoCheckoutLabel', data.autoCheckout);
-  alert('Automatic check-out ' + (data.autoCheckout
-    ? `turned on (${data.autoCheckoutGraceMinutes} minutes' grace). Kids already past their time are being checked out now.`
+  alert('Automatic check-out has been ' + (data.autoCheckout
+    ? `turned on with a grace period of ${data.autoCheckoutGraceMinutes} minutes. Children who are already past their time are being checked out now.`
     : 'turned off.'));
 });
 
@@ -238,23 +238,23 @@ document.getElementById('btnSaveBirthday').addEventListener('click', async () =>
     birthdayDaysAhead: parseInt(document.getElementById('settingsBirthdayDays').value, 10),
   };
   if (on && (!body.birthdayContact || !body.birthdayWebsite)) {
-    alert('Enter the contact number and the address — they go into every message.');
+    alert('Please enter the contact number and the address. Both are included in every message.');
     return;
   }
   if (on && !confirm(
-    'Send birthday wishes to parents on WhatsApp automatically?\n\n'
-    + 'WhatsApp charges for each message. This applies to ' + (getActiveFirmName() || 'this branch') + ' only.'
+    'Are you sure you want to send birthday wishes to parents on WhatsApp automatically?\n\n'
+    + 'WhatsApp charges for each message. This setting applies to ' + (getActiveFirmName() || 'this branch') + ' only.'
   )) {
     paintToggle('settingsBirthday', 'birthdayLabel', false);
     return;
   }
   const { ok, data } = await apiSend('/api/system-config', 'POST', body);
   if (!ok) {
-    alert(data.error || 'Could not save birthday messages.');
+    alert(data.error || 'The birthday message settings could not be saved. Please try again.');
     return;
   }
   paintToggle('settingsBirthday', 'birthdayLabel', data.birthdayMessages);
-  alert('Birthday messages saved' + (data.birthdayMessages ? ' and turned on.' : ' (off).'));
+  alert('The birthday message settings have been saved' + (data.birthdayMessages ? ' and turned on.' : '. Birthday messages are off.'));
 });
 
 document.getElementById('btnBirthdayTest').addEventListener('click', async () => {
@@ -268,7 +268,7 @@ document.getElementById('btnBirthdayTest').addEventListener('click', async () =>
   btn.disabled = true;
   try {
     const { ok, data } = await apiSend('/api/system-config/birthday-test', 'POST', { phone });
-    alert(ok ? 'Test message sent. Save first if you changed the template, number or address.' : (data.error || 'Could not send the test.'));
+    alert(ok ? 'The test message has been sent. It uses the saved settings, so please save any changes to the template, number or address first.' : (data.error || 'The test message could not be sent. Please try again.'));
   } finally {
     btn.disabled = false;
   }
@@ -284,8 +284,8 @@ document.getElementById('btnSaveWhatsapp').addEventListener('click', async () =>
   // Turning it on starts messaging real customers and spending real money, so
   // it asks first. Turning it off needs no confirmation.
   if (on && !confirm(
-    'Send every parent their receipt on WhatsApp automatically at check-out?\n\n'
-    + 'WhatsApp charges for each message. This applies to '
+    'Are you sure you want to send every parent their receipt on WhatsApp automatically at check-out?\n\n'
+    + 'WhatsApp charges for each message. This setting applies to '
     + (getActiveFirmName() || 'this branch') + ' only.'
   )) {
     paintWhatsappToggle(false);
@@ -293,11 +293,11 @@ document.getElementById('btnSaveWhatsapp').addEventListener('click', async () =>
   }
   const { ok, data } = await apiSend('/api/system-config', 'POST', { whatsappReceipts: on });
   if (!ok) {
-    alert(data.error || 'Could not save the WhatsApp setting.');
+    alert(data.error || 'The WhatsApp setting could not be saved. Please try again.');
     return;
   }
   paintWhatsappToggle(data.whatsappReceipts);
-  alert('WhatsApp receipts ' + (data.whatsappReceipts ? 'turned on' : 'turned off') + '.');
+  alert('WhatsApp receipts have been ' + (data.whatsappReceipts ? 'turned on' : 'turned off') + '.');
 });
 
 document.getElementById('settingsRulesForm').addEventListener('submit', async (e) => {
@@ -309,10 +309,10 @@ document.getElementById('settingsRulesForm').addEventListener('submit', async (e
     socksPrice: parseInt(document.getElementById('settingsSocksPrice').value),
   });
   if (!ok) {
-    alert(data.error || 'Could not save pricing.');
+    alert(data.error || 'The pricing could not be saved. Please try again.');
     return;
   }
-  alert('Pricing saved.');
+  alert('The pricing has been saved.');
 });
 
 // ── WhatsApp spending limit (all zones together) ───────────────────────────
@@ -324,10 +324,10 @@ function paintWhatsappUsage(u) {
   document.getElementById('waMonthlyCap').value = u.monthlyCap;
   const warn = document.getElementById('waUsageWarning');
   if (u.limitReached) {
-    warn.textContent = 'The limit is reached: no WhatsApp messages are being sent this month. Raise the limit to send again.';
+    warn.textContent = 'The monthly limit has been reached, so no WhatsApp messages are being sent this month. Please raise the limit to resume sending.';
     warn.hidden = false;
   } else if (u.percentUsed >= 80) {
-    warn.textContent = `Over 80% of this month's limit is used. Sending stops once it is reached.`;
+    warn.textContent = `More than 80% of this month's limit has been used. Sending will stop once the limit is reached.`;
     warn.hidden = false;
   } else {
     warn.hidden = true;
@@ -341,16 +341,16 @@ async function loadWhatsappUsage() {
 document.getElementById('btnSaveWaCap').addEventListener('click', async () => {
   const cap = parseInt(document.getElementById('waMonthlyCap').value, 10);
   if (!Number.isFinite(cap) || cap < 0) {
-    alert('Enter the monthly limit in whole rupees (0 or more).');
+    alert('Please enter the monthly limit in whole rupees (0 or more).');
     return;
   }
   const { ok, data } = await apiSend('/api/system-config/whatsapp-usage', 'POST', { monthlyCap: cap });
   if (!ok) {
-    alert(data.error || 'Could not save the limit.');
+    alert(data.error || 'The limit could not be saved. Please try again.');
     return;
   }
   paintWhatsappUsage(data);
-  alert('WhatsApp spending limit saved.');
+  alert('The WhatsApp spending limit has been saved.');
 });
 
 document.addEventListener('DOMContentLoaded', loadSettingsForm);

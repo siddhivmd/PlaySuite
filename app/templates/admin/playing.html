@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Currently Playing | Funkey Monkey{% endblock %}
-{% block description %}Kids currently inside the play zone, with live remaining time.{% endblock %}
+{% block description %}Children currently inside the play zone, with their remaining play time.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -10,13 +10,13 @@
 
   <div class="adm-content">
     <div class="adm-filter-row" id="filterRow">
-      <label class="adm-inline-label">Search<input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no"></label>
+      <label class="adm-inline-label">Search<input type="text" class="adm-form-control" id="filterSearch" placeholder="Child, parent, mobile number or bill number"></label>
     </div>
     <div class="adm-table-wrap">
       <table class="adm-table adm-table-simple adm-table-comfortable" id="playingTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Parent Name</th>
             <th>Mobile</th>
             <th>Remaining Time</th>
@@ -39,7 +39,7 @@
 <div class="adm-overlay-modal" id="checkoutConfirmOverlay" style="display:none;">
   <div class="adm-confirm-card">
     <div class="adm-confirm-title">Checkout</div>
-    <div class="adm-confirm-row"><span>Kid Name</span><strong id="ccKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Child Name</span><strong id="ccKidName">—</strong></div>
     <div class="adm-confirm-row"><span>Time</span><strong id="ccTime">—</strong></div>
 
     <!-- The kid's unpaid café tab (and, for the family's last kid, the
@@ -78,7 +78,7 @@
       </div>
       <!-- A package allows one return gift per hour; past that only No is offered. -->
       <div class="adm-info-line adm-text-secondary" id="packageGiftLimitNote" hidden>
-        <i class="bi bi-info-circle"></i> <span>This kid's package has had all its return gifts (one per hour).</span>
+        <i class="bi bi-info-circle"></i> <span>This child's package has already used all its return gifts (one per hour).</span>
       </div>
       <div class="adm-confirm-actions">
         <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnReturnGiftNo">No</button>
@@ -107,7 +107,7 @@
 <div class="adm-overlay-modal" id="checkoutDoneOverlay" style="display:none;">
   <div class="adm-receipt-card">
     <div class="adm-receipt-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-success,#22c55e);"></i> Checkout Complete</div>
-    <div class="adm-receipt-row"><span>Kid</span><strong id="cdKidName">—</strong></div>
+    <div class="adm-receipt-row"><span>Child</span><strong id="cdKidName">—</strong></div>
     <div class="adm-receipt-row"><span>Play time</span><strong id="cdDuration">—</strong></div>
     <div class="adm-receipt-row"><span>Base</span><strong id="cdBase">—</strong></div>
     <div class="adm-receipt-row" id="cdExtensionRow" style="display:none;"><span>Extension (+30 min)</span><strong id="cdExtension" style="color:#b45309;">—</strong></div>
@@ -129,7 +129,7 @@
 <div class="adm-overlay-modal" id="extendOverlay" style="display:none;">
   <div class="adm-confirm-card">
     <div class="adm-confirm-title">Extend Play Time (+30 min)</div>
-    <div class="adm-confirm-row"><span>Kid Name</span><strong id="exKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Child Name</span><strong id="exKidName">—</strong></div>
     <div class="adm-confirm-row"><span id="exFeeLabel">Extension Fee</span><strong id="exFee">—</strong></div>
 
     <!-- Hidden when the extra 30 minutes come out of the kid's package: there
@@ -151,7 +151,7 @@
 <div class="adm-overlay-modal" id="addSocksOverlay" style="display:none;">
   <div class="adm-confirm-card">
     <div class="adm-confirm-title">Add Socks</div>
-    <div class="adm-confirm-row"><span>Kid Name</span><strong id="asKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Child Name</span><strong id="asKidName">—</strong></div>
 
     <!-- Only shown once this kid already has socks on the bill — an ordinary
          first-time add looks exactly as it did before this reminder existed. -->
@@ -186,19 +186,19 @@
 <div class="adm-overlay-modal" id="cancelRefundOverlay" style="display:none;">
   <div class="adm-confirm-card">
     <div class="adm-confirm-title">Cancel &amp; Refund</div>
-    <div class="adm-confirm-row"><span>Kid Name</span><strong id="crKidName">—</strong></div>
+    <div class="adm-confirm-row"><span>Child Name</span><strong id="crKidName">—</strong></div>
 
     <label class="adm-form-label adm-mt">Reason</label>
     <div class="adm-choice-group" id="crReason"></div>
 
     <div id="crEmergencyWrapper" style="display:none;">
       <label class="adm-form-label adm-mt" for="crReasonEmergency">Emergency Details <span class="adm-text-secondary" style="font-weight:400;">(optional)</span></label>
-      <input type="text" class="adm-form-control" id="crReasonEmergency" maxlength="50" placeholder="Specify emergency reason..." autocomplete="off">
+      <input type="text" class="adm-form-control" id="crReasonEmergency" maxlength="50" placeholder="Describe the emergency" autocomplete="off">
     </div>
 
     <div id="crOtherWrapper" style="display:none;">
       <label class="adm-form-label adm-mt" for="crReasonOther">Reason Details <span class="adm-text-secondary" style="font-weight:400;">(optional)</span></label>
-      <input type="text" class="adm-form-control" id="crReasonOther" maxlength="50" placeholder="Specify reason..." autocomplete="off">
+      <input type="text" class="adm-form-control" id="crReasonOther" maxlength="50" placeholder="Describe the reason" autocomplete="off">
     </div>
 
     <label class="adm-form-label adm-mt" for="crRefundAmount">Refund Amount</label>
@@ -219,7 +219,7 @@
     <div class="adm-package-box adm-mt" id="crTabBox" hidden>
       <div class="adm-confirm-row"><span><i class="bi bi-cup-hot"></i> Unpaid café tab</span><strong id="crTabTotal">—</strong></div>
       <div class="adm-text-secondary" id="crTabItems" style="font-size:.85rem;"></div>
-      <div class="adm-text-secondary" style="font-size:.8rem;">Not part of the refund above: the café items were already had.</div>
+      <div class="adm-text-secondary" style="font-size:.8rem;">The café tab is not part of the refund above, because the café items have already been served.</div>
       <div class="adm-choice-group adm-mt" id="crTabAction"></div>
       <div id="crTabPayWrap">
         <label class="adm-form-label adm-mt">Tab Paid Via</label>
@@ -227,7 +227,7 @@
       </div>
       <div id="crTabLeaveWrap" hidden>
         <label class="adm-form-label adm-mt" for="crTabReason">Why is it left unpaid?</label>
-        <input type="text" class="adm-form-control" id="crTabReason" maxlength="200" placeholder="e.g. Kid injured, family left in a hurry" autocomplete="off">
+        <input type="text" class="adm-form-control" id="crTabReason" maxlength="200" placeholder="e.g. Child injured, family left in a hurry" autocomplete="off">
       </div>
       <div class="adm-field-error" id="crTabError"></div>
     </div>
@@ -249,8 +249,8 @@ let pendingCancel = null;    // full check-in row awaiting cancel/refund confirm
 let latestPlaying = [];
 let extendPicker = null;  // Cash / UPI / Cash + UPI for the extension fee
 const CANCEL_REASONS = [
-  { value: 'Kid injured', label: 'Kid injured' },
-  { value: 'Kid crying', label: 'Kid crying' },
+  { value: 'Kid injured', label: 'Child injured' },
+  { value: 'Kid crying', label: 'Child crying' },
   { value: 'Emergency', label: 'Emergency' },
   { value: 'Parent request', label: 'Parent request' },
   { value: 'Other', label: 'Other' },
@@ -276,7 +276,7 @@ function renderFilteredPlaying() {
   tbody.innerHTML = '';
 
   if (checkins.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${showStaffColumn ? 7 : 6}" class="adm-table-empty">No kids are currently playing.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${showStaffColumn ? 7 : 6}" class="adm-table-empty">No children are currently playing.</td></tr>`;
     return;
   }
 
@@ -303,7 +303,7 @@ function renderFilteredPlaying() {
     const staffCell = showStaffColumn ? `<td>${escapeHtml(item.createdByName || '—')}</td>` : '';
     const canExtend = item.plannedDuration === 30 && !item.extended;
     const extendBtn = canExtend
-      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askExtend(${item.id})"><i class="bi bi-clock-history"></i> Extend +30min</button>`
+      ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askExtend(${item.id})"><i class="bi bi-clock-history"></i> Extend +30 min</button>`
       : '';
     const cancelBtn = (canManage && remainingMs > 0)
       ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askCancel(${item.id})"><i class="bi bi-x-circle"></i> Cancel/Refund</button>`
@@ -439,7 +439,7 @@ function makeTabSection(prefix, buttons, onChange) {
           el('TabPayWrap').hidden = true;
           el('TabLeaveWrap').hidden = true;
           el('TabAction').innerHTML = '';
-          section.setError('Could not check the café tab. Close this window and try again.');
+          section.setError('The café tab could not be checked. Please close this window and try again.');
         }
       }
     }
@@ -474,7 +474,7 @@ function makeTabSection(prefix, buttons, onChange) {
     if (!tab.count) return { orderIds };
     if (section.action() === 'leave') {
       const reason = el('TabReason').value.trim();
-      if (!reason) { section.setError('Enter why the tab is left unpaid.'); el('TabReason').focus(); return null; }
+      if (!reason) { section.setError('Please enter why the tab is being left unpaid.'); el('TabReason').focus(); return null; }
       if (/[<>]/.test(reason)) { section.setError('The reason cannot contain < or >.'); return null; }
       return { action: 'leave', orderIds, reason };
     }
@@ -517,7 +517,7 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
     if (!ok) {
       pendingCheckout = null;
       checkoutTab.clear();
-      alert(data.error || 'Could not check out this kid.');
+      alert(data.error || 'This child could not be checked out. Please try again.');
       return;
     }
     showCheckoutDone(data);
@@ -549,7 +549,7 @@ document.getElementById('btnReturnGiftNameBack').addEventListener('click', reset
 document.getElementById('btnReturnGiftConfirm').addEventListener('click', () => {
   const name = document.getElementById('returnGiftNameInput').value.trim();
   if (!name) {
-    setReturnGiftNameError('Enter which gift was given.');
+    setReturnGiftNameError('Please enter which gift was given.');
     document.getElementById('returnGiftNameInput').focus();
     return;
   }
@@ -663,7 +663,7 @@ function showCheckoutDone(s) {
       if (!ok) {
         waBtn.disabled = false;
         waBtn.innerHTML = '<i class="bi bi-whatsapp"></i> Send on WhatsApp';
-        alert(data.error || 'Could not send the receipt on WhatsApp.');
+        alert(data.error || 'The receipt could not be sent on WhatsApp. Please try again.');
         return;
       }
       waBtn.innerHTML = '<i class="bi bi-check-circle"></i> Sent ✓';
@@ -704,7 +704,7 @@ async function askExtend(id) {
   if (balance) {
     document.getElementById('exFeeLabel').textContent = 'From Package';
     document.getElementById('exFee').textContent =
-      `Use 0.5 h from ${balance.planName} (${formatPackageHours(balance.minutesLeft)} left) — no charge`;
+      `Use 0.5 hours from ${balance.planName} (${formatPackageHours(balance.minutesLeft)} left), at no charge`;
     document.getElementById('exPaymentWrap').style.display = 'none';
   } else {
     document.getElementById('exFeeLabel').textContent = 'Extension Fee';
@@ -750,12 +750,12 @@ document.getElementById('btnExtendConfirm').addEventListener('click', async () =
   if (!ok) {
     // e.g. the package was spent at another counter in between: the server
     // then wants a payment method, and says so — reopening Extend shows the fee.
-    alert(data.error || 'Could not extend this session.');
+    alert(data.error || 'This session could not be extended. Please try again.');
     renderPlayingTable();
     return;
   }
   if (admFeatureEnabled() && data && data.extensionAmount === 0 && (data.packageMinutes || 0) > 0) {
-    showToast('Extended — 0.5 h taken from the package.');
+    showToast('The session has been extended. 0.5 hours were taken from the package.');
   }
   renderPlayingTable();
 });
@@ -818,7 +818,7 @@ function askAddSocks(id) {
     const parts = [];
     if (atCheckin > 0) parts.push(`${atCheckin} ${atCheckin === 1 ? 'pair' : 'pairs'} at check-in`);
     if (addedSince > 0) parts.push(`${addedSince} ${addedSince === 1 ? 'pair' : 'pairs'} added since`);
-    note.textContent = `Already has ${item.socksQuantity} ${item.socksQuantity === 1 ? 'pair' : 'pairs'} (${parts.join(', ')}).`;
+    note.textContent = `This child already has ${item.socksQuantity} ${item.socksQuantity === 1 ? 'pair' : 'pairs'} (${parts.join(', ')}).`;
     note.hidden = false;
   } else {
     note.textContent = '';
@@ -850,7 +850,7 @@ document.getElementById('btnAddSocksConfirm').addEventListener('click', async ()
       quantity, sizes: socksSizesFrom(document.getElementById('asSocksSizes')),
     });
     if (!ok) {
-      alert(data.error || 'Could not add socks to this session.');
+      alert(data.error || 'Socks could not be added to this session. Please try again.');
       await syncSystemConfigForPricing();  // e.g. they ran out meanwhile
       setAddSocksQuantity(addSocksQuantity());
       return;
@@ -910,8 +910,8 @@ function askCancel(id) {
   if (item.socksAmount > 0) {
     const pairs = item.socksQuantity === 1 ? 'pair' : 'pairs';
     notes.push(
-      `Paid ₹${item.paidAmount}. Socks (${item.socksQuantity} ${pairs}, ₹${item.socksAmount}) `
-      + `are not refundable once taken, so at most ₹${refundable} can be returned.`
+      `₹${item.paidAmount} was paid. Socks (${item.socksQuantity} ${pairs}, ₹${item.socksAmount}) `
+      + `are not refundable once taken, so at most ₹${refundable} can be refunded.`
     );
   }
   refundNote.textContent = notes.join(' ');
@@ -931,7 +931,7 @@ function askCancel(id) {
     renderChoiceButtons(document.getElementById('crPackageReturn'), options, String(spent));
     document.getElementById('crPackageNote').textContent =
       `${formatPackageHours(spent)} was taken from ${item.packageName || 'the package'}. `
-      + 'Choose how much goes back to it, for example less if the kid played most of the time.';
+      + 'Please choose how much to return to it, for example less if the child played most of the time.';
   }
   renderChoiceButtons(document.getElementById('crReason'), CANCEL_REASONS, 'Kid injured', onCancelReasonChange);
   document.getElementById('crEmergencyWrapper').style.display = 'none';
@@ -976,7 +976,7 @@ document.getElementById('btnCancelRefundConfirm').addEventListener('click', asyn
   }
   const refundAmount = parseFloat(document.getElementById('crRefundAmount').value);
   if (Number.isNaN(refundAmount) || refundAmount < 0) {
-    alert('Enter a valid refund amount.');
+    alert('Please enter a valid refund amount.');
     return;
   }
   const refundableCap = pendingCancel.refundableAmount != null
@@ -985,8 +985,8 @@ document.getElementById('btnCancelRefundConfirm').addEventListener('click', asyn
   if (refundAmount > refundableCap) {
     alert(
       pendingCancel.socksAmount > 0
-        ? `Refund amount cannot exceed ₹${refundableCap} — socks (₹${pendingCancel.socksAmount}) are not refundable once taken.`
-        : `Refund amount cannot exceed ₹${refundableCap}.`
+        ? `The refund amount cannot exceed ₹${refundableCap}. Socks (₹${pendingCancel.socksAmount}) are not refundable once taken.`
+        : `The refund amount cannot exceed ₹${refundableCap}.`
     );
     return;
   }
@@ -1009,7 +1009,7 @@ document.getElementById('btnCancelRefundConfirm').addEventListener('click', asyn
   if (!ok) {
     // The tab changed while the window was open: show it again to confirm.
     if (data.openTab && pendingCancel) cancelTab.load(pendingCancel, ((item) => () => pendingCancel === item)(pendingCancel));
-    alert(data.error || 'Could not cancel this session.');
+    alert(data.error || 'This session could not be cancelled. Please try again.');
     return;
   }
   document.getElementById('cancelRefundOverlay').style.display = 'none';
@@ -1017,8 +1017,8 @@ document.getElementById('btnCancelRefundConfirm').addEventListener('click', asyn
   cancelTab.clear();
   if (data.tab && data.tab.count) {
     showToast(data.tab.action === 'settled'
-      ? `Cancelled · café tab ${formatRupees(data.tab.total)} paid`
-      : `Cancelled · café tab ${formatRupees(data.tab.total)} left unpaid`);
+      ? `The session has been cancelled. The café tab of ${formatRupees(data.tab.total)} has been paid.`
+      : `The session has been cancelled. The café tab of ${formatRupees(data.tab.total)} has been left unpaid.`);
   }
   renderPlayingTable();
 });

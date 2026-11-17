@@ -28,7 +28,7 @@
     <div class="wb-list" id="bands"><div class="fm-empty">Loading…</div></div>
     <p class="adm-text-secondary fm-no-print adm-mt" style="font-size:.85rem;max-width:80ch">
       <i class="bi bi-printer"></i> Compatible printers: Zebra ZD510-HC / HC100, Honeywell PC42 with wristband cartridge, or any direct-thermal
-      printer that takes 1″ (25 mm) wristband media. Choose the wristband printer in the print dialog at “actual size”.
+      printer that takes 1″ (25 mm) wristband media. In the print dialog, choose the wristband printer and print at “actual size”.
       One-click silent printing (Zebra Browser Print / ZPL) is the next integration step.</p>
   </div>
 </main>
@@ -90,7 +90,7 @@ async function recordPrints() {
 }
 $('btnPrint').addEventListener('click', async () => { if (await recordPrints()) window.print(); });
 $('btnSend').addEventListener('click', async () => {
-  if (await recordPrints()) showToast(`${data.tickets.length} band${data.tickets.length > 1 ? 's' : ''} sent to the wristband printer (simulated)`);
+  if (await recordPrints()) showToast(`${data.tickets.length} wristband${data.tickets.length > 1 ? 's have' : ' has'} been sent to the wristband printer (simulated).`);
 });
 
 document.addEventListener('admin-session-ready', load, { once: true });

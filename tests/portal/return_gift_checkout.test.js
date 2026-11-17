@@ -201,11 +201,11 @@ const readTable = (page, tableId) => page.evaluate((id) => {
   await p.goto(BASE + '/admin/checked-out', { waitUntil: 'networkidle2' });
   await pause(1500);
   const out = await readTable(p, 'checkedOutTable');
-  const outGift = Object.fromEntries(out.map((r) => [r['Kid Name'], r['Return Gift']]));
+  const outGift = Object.fromEntries(out.map((r) => [r['Child Name'], r['Return Gift']]));
   check('Checked Out has a Return Gift column', out.length > 0 && 'Return Gift' in out[0], JSON.stringify(out[0]));
   check('Checked Out shows Given, with the gift\'s name', outGift[first] === 'Given (Ball)', JSON.stringify(outGift));
   check('Checked Out shows Not given', outGift[second] === 'Not given', JSON.stringify(outGift));
-  const unasked = out.filter((r) => r['Kid Name'] !== first && r['Kid Name'] !== second);
+  const unasked = out.filter((r) => r['Child Name'] !== first && r['Child Name'] !== second);
   check('a checkout that was never asked shows a dash, not "Not given"',
     unasked.length === 2 && unasked.every((r) => r['Return Gift'] === '—'), JSON.stringify(unasked));
 
@@ -213,7 +213,7 @@ const readTable = (page, tableId) => page.evaluate((id) => {
   await p.goto(BASE + '/admin/history', { waitUntil: 'networkidle2' });
   await pause(1500);
   const hist = await readTable(p, 'historyTable');
-  const histGift = Object.fromEntries(hist.map((r) => [r['Kid'], r['Return Gift']]));
+  const histGift = Object.fromEntries(hist.map((r) => [r['Child'], r['Return Gift']]));
   check('History shows Given, with the gift\'s name', histGift[first] === 'Given (Ball)', JSON.stringify(histGift));
   check('History shows Not given', histGift[second] === 'Not given', JSON.stringify(histGift));
 
@@ -226,7 +226,7 @@ const readTable = (page, tableId) => page.evaluate((id) => {
     return [...table.querySelectorAll('tbody tr')].map((tr) =>
       Object.fromEntries([...tr.children].map((td, i) => [heads[i], td.textContent.trim()])));
   });
-  const todayGift = Object.fromEntries(today.map((r) => [r['Kid Name'], r['Return Gift']]));
+  const todayGift = Object.fromEntries(today.map((r) => [r['Child Name'], r['Return Gift']]));
   check("Today's Check-ins shows the answer", todayGift[first] === 'Given (Ball)' && todayGift[second] === 'Not given', JSON.stringify(todayGift));
 
   check('no alert was raised', dialogs.length === 0, JSON.stringify(dialogs));

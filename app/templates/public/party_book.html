@@ -6,8 +6,8 @@
 <section class="fp-hero">
   <div class="fm-container">
     <span class="fm-eyebrow">🎉 Birthday parties</span>
-    <h1>Plan the party they'll remember</h1>
-    <p>Pick a date, choose your package and theme, and secure your slot in minutes. Live availability, no phone calls.</p>
+    <h1>Plan the party they will remember</h1>
+    <p>Choose a date, package and theme, and secure your slot in minutes. Availability is shown live, so there is no need to call.</p>
   </div>
 </section>
 
@@ -31,7 +31,7 @@
         <ul class="fm-summary" id="asideLines"></ul>
         <div class="fp-total-row"><span>Total <span class="fm-small fm-muted">(incl. GST)</span></span><strong id="asideTotal">—</strong></div>
         <div class="fm-small fm-muted" id="asideDeposit"></div>
-        <div class="fp-trust">🔒 Your slot is held while you pay. Free date changes, subject to availability.</div>
+        <div class="fp-trust">🔒 Your slot is held while you pay. Date changes are free, subject to availability.</div>
       </div>
     </aside>
   </div>
@@ -53,15 +53,15 @@
 (() => {
   const API = '/api/public/party';
   const STEPS = [
-    { key: 'date', title: 'Pick your party date', sub: 'Green days have free slots. Weekends book up fast!' },
+    { key: 'date', title: 'Choose your party date', sub: 'Green days have free slots. Weekends fill up quickly, so we recommend booking early.' },
     { key: 'slot', title: 'Choose a time', sub: '' },
     { key: 'room', title: 'Choose your party room', sub: 'Each room is private for your group.' },
     { key: 'package', title: 'Choose a package', sub: 'All prices include GST.' },
     { key: 'guests', title: 'How many guests?', sub: '' },
-    { key: 'theme', title: 'Pick a theme', sub: 'We decorate the room to match.' },
+    { key: 'theme', title: 'Choose a theme', sub: 'We decorate the room to match.' },
     { key: 'extras', title: 'Make it extra special', sub: 'Optional — add as many as you like.' },
-    { key: 'details', title: 'Your details', sub: 'We\'ll send the confirmation to your mobile and email.' },
-    { key: 'review', title: 'Review & pay', sub: 'Check everything, then secure your slot.' },
+    { key: 'details', title: 'Your details', sub: 'We will send the confirmation to your mobile number and email address.' },
+    { key: 'review', title: 'Review and pay', sub: 'Please check everything, then secure your slot.' },
   ];
   const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -81,12 +81,15 @@
   const room = () => S.config && S.config.rooms.find((r) => r.id === S.roomId);
   const theme = () => S.config && S.config.themes.find((t) => t.id === S.themeId);
   const slot = () => S.availability && S.availability.slots.find((s) => s.id === S.slotId);
+  const children = (n) => `${n} ${Number(n) === 1 ? 'child' : 'children'}`;
+  const adults = (n) => `${n} ${Number(n) === 1 ? 'adult' : 'adults'}`;
+  const hours = (h) => `${h} ${h === 1 ? 'hour' : 'hours'}`;
   const isWeekend = () => { if (!S.date) return false; const [y, m, d] = S.date.split('-').map(Number); const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return w === 0 || w === 6; };
 
   async function getJson(url, opts) {
     const res = await fetch(url, opts);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+    if (!res.ok) { const e = new Error(data.error || 'We could not complete your request. Please try again.'); e.status = res.status; throw e; }
     return data;
   }
   const post = (url, body) => getJson(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -118,14 +121,14 @@
       ['⏰', sl ? `<strong>${esc(sl.display)}</strong>` : '', 'Time'],
       ['🏠', r ? `<strong>${esc(r.name)}</strong>` : '', 'Room'],
       ['🎁', p ? `<strong>${esc(p.name)}</strong> package` : '', 'Package'],
-      ['👧', p && S.kids ? `<strong>${S.kids}</strong> kids · <strong>${S.adults}</strong> adults` : '', 'Guests'],
+      ['👧', p && S.kids ? `<strong>${children(S.kids)}</strong> · <strong>${adults(S.adults)}</strong>` : '', 'Guests'],
       ['🎨', t ? `<strong>${esc(t.emoji + ' ' + t.name)}</strong> theme` : (S.step > 5 ? 'No theme' : ''), 'Theme'],
     ];
     $('pickList').innerHTML = items.map(([icon, html, label]) => `<li><span>${icon}</span><span class="${html ? '' : 'fp-pick-empty'}">${html || label}</span></li>`).join('');
     const q = S.quote;
     $('asideLines').innerHTML = q ? q.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="fm-num">${money(l.amount)}</span></li>`).join('') : '';
     $('asideTotal').textContent = q ? money(q.total) : '—';
-    $('asideDeposit').textContent = q && q.depositDue ? `Secure it today with a ${q.depositPercent}% deposit of ${money(q.depositDue)}` : '';
+    $('asideDeposit').textContent = q && q.depositDue ? `Secure your slot today with a ${q.depositPercent}% deposit of ${money(q.depositDue)}.` : '';
     const onReview = STEPS[S.step].key === 'review';
     const pay = q ? (onReview && S.paymentOption === 'full' ? q.total : (onReview ? q.depositDue || q.total : q.total)) : null;
     $('barLabel').textContent = q ? (onReview ? (S.paymentOption === 'full' || !q.depositDue ? 'Pay now' : 'Deposit now') : 'Total incl. GST') : (S.date ? fmtDate(S.date) : 'Your party');
@@ -166,8 +169,8 @@
     const st = STEPS[S.step];
     let sub = st.sub;
     if (st.key === 'slot' && S.date) sub = `Available times on ${fmtDate(S.date)}.`;
-    if (st.key === 'date' && pkg()) sub = `${sub} You've chosen the ${pkg().name} package — you can change it at step 4.`;
-    if (st.key === 'guests' && pkg()) sub = `${pkg().name} includes ${pkg().includedKids} kids; extra kids ${money(pkg().extraKidPrice)} each.`;
+    if (st.key === 'date' && pkg()) sub = `${sub} You have chosen the ${pkg().name} package. You can change it at step 4.`;
+    if (st.key === 'guests' && pkg()) sub = `The ${pkg().name} package includes ${children(pkg().includedKids)}. Each extra child costs ${money(pkg().extraKidPrice)}.`;
     return `<h2 class="fp-step-title">${esc(st.title)}</h2>${sub ? `<p class="fp-step-sub">${esc(sub)}</p>` : ''}`;
   }
 
@@ -223,7 +226,7 @@
         <span><i style="background:var(--fm-banana-soft);border-color:#f3dc8f"></i>Few left</span>
         <span><i style="background:transparent;border-color:#e7e3da"></i>Unavailable</span>
       </div>
-      <p class="fm-small fm-muted" style="margin-top:12px">Online bookings open ${cal.rules.minDaysAhead} day${cal.rules.minDaysAhead === 1 ? '' : 's'} to ${cal.rules.maxDaysAhead} days ahead. Need it sooner? Call us at the venue.</p>`;
+      <p class="fm-small fm-muted" style="margin-top:12px">Online bookings can be made from ${cal.rules.minDaysAhead} day${cal.rules.minDaysAhead === 1 ? '' : 's'} to ${cal.rules.maxDaysAhead} days in advance. If you need an earlier date, please call us at the venue.</p>`;
   }
 
   async function loadCalendar(month) {
@@ -246,7 +249,7 @@
   function renderSlots() {
     const av = S.availability;
     if (!av) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
-    if (!av.slots.length) return '<div class="fm-empty">No party slots on this day. Please pick another date.</div>';
+    if (!av.slots.length) return '<div class="fm-empty">There are no party slots on this day. Please choose another date.</div>';
     return `<div class="fm-grid">${av.slots.map((s) => {
       const free = s.available, total = s.rooms.length;
       const cls = free === 0 ? 'is-none' : free <= 1 ? 'is-low' : '';
@@ -290,7 +293,7 @@
           <div style="padding-right:30px">
             <div class="fp-room-name">${esc(r.name)}</div>
             <div class="fm-small fm-muted">${esc(r.description)}</div>
-            <div class="fp-cap"><span>👧 Up to ${r.maxKids} kids</span><span>👪 ${r.maxGuests} guests in total</span><span class="fm-badge ${free ? 'fm-badge-brand' : 'fm-badge-coral'}">${esc(label)}</span></div>
+            <div class="fp-cap"><span>👧 Up to ${children(r.maxKids)}</span><span>👪 ${r.maxGuests} guests in total</span><span class="fm-badge ${free ? 'fm-badge-brand' : 'fm-badge-coral'}">${esc(label)}</span></div>
           </div>
         </div>
       </label>`;
@@ -311,7 +314,7 @@
         <div class="fp-pkg-name">${esc(p.name)}</div>
         <div class="fp-pkg-tag">${esc(p.tagline)}</div>
         <div class="fp-pkg-price">${money(price)} <small>${wk ? 'weekend' : 'weekday'}</small></div>
-        <div class="fp-pkg-meta">${p.includedKids} kids included · up to ${p.maxKids} · ${Math.round(p.durationMinutes / 30) / 2} hrs${fits ? '' : ' · <span style="color:var(--fm-coral)">larger than this room</span>'}</div>
+        <div class="fp-pkg-meta">${children(p.includedKids)} included · up to ${p.maxKids} · ${hours(Math.round(p.durationMinutes / 30) / 2)}${fits ? '' : ' · <span style="color:var(--fm-coral)">more children than this room holds</span>'}</div>
         <ul class="fm-list-check">${p.inclusions.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
       </label>`;
     }).join('')}</div>`;
@@ -329,11 +332,11 @@
     const extra = Math.max(0, S.kids - p.includedKids);
     return `<div class="fp-guests">
       <div class="fp-guest-row">
-        <div><h4>Kids</h4><p>${p.includedKids} included · max ${maxKids}${extra ? ` · <strong style="color:var(--fm-ink)">${extra} extra × ${money(p.extraKidPrice)}</strong>` : ''}</p></div>
-        <div class="fm-stepper-input"><button type="button" data-step="kids" data-d="-1" ${S.kids <= 1 ? 'disabled' : ''} aria-label="Fewer kids">−</button><output aria-live="polite">${S.kids}</output><button type="button" data-step="kids" data-d="1" ${S.kids >= maxKids ? 'disabled' : ''} aria-label="More kids">+</button></div>
+        <div><h4>Children</h4><p>${p.includedKids} included · max ${maxKids}${extra ? ` · <strong style="color:var(--fm-ink)">${extra} extra × ${money(p.extraKidPrice)}</strong>` : ''}</p></div>
+        <div class="fm-stepper-input"><button type="button" data-step="kids" data-d="-1" ${S.kids <= 1 ? 'disabled' : ''} aria-label="Fewer children">−</button><output aria-live="polite">${S.kids}</output><button type="button" data-step="kids" data-d="1" ${S.kids >= maxKids ? 'disabled' : ''} aria-label="More children">+</button></div>
       </div>
       <div class="fp-guest-row">
-        <div><h4>Adults</h4><p>Parents & guardians — no charge · max ${maxAdults}</p></div>
+        <div><h4>Adults</h4><p>Parents and guardians — no charge · max ${maxAdults}</p></div>
         <div class="fm-stepper-input"><button type="button" data-step="adults" data-d="-1" ${S.adults <= 0 ? 'disabled' : ''} aria-label="Fewer adults">−</button><output aria-live="polite">${S.adults}</output><button type="button" data-step="adults" data-d="1" ${S.adults >= maxAdults ? 'disabled' : ''} aria-label="More adults">+</button></div>
       </div>
       <p class="fm-small fm-muted">The ${esc(room().name)} fits ${room().maxGuests} guests in total.</p>
@@ -355,7 +358,7 @@
   function renderExtras() {
     return `<div class="fm-grid fm-grid-2">${S.config.services.map((s) => {
       const on = S.serviceIds.includes(s.id);
-      const priceText = s.unit === 'per_kid' ? `${money(s.price)} per kid · ${money(s.price * S.kids)} for ${S.kids}` : money(s.price);
+      const priceText = s.unit === 'per_kid' ? `${money(s.price)} per child · ${money(s.price * S.kids)} for ${children(S.kids)}` : money(s.price);
       return `<label class="fm-option ${on ? 'is-selected' : ''}">
         <input type="checkbox" name="extra" value="${s.id}" ${on ? 'checked' : ''}><span class="fm-option-check">✓</span>
         <div class="fp-extra"><span class="fm-option-emoji">${esc(s.emoji)}</span>
@@ -369,12 +372,12 @@
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   function detailsErrors() {
     const d = S.details, errs = [];
-    if (d.parentName.trim().length < 2) errs.push(['parentName', 'Please enter your name']);
-    if (!PHONE_RE.test(d.phone.trim())) errs.push(['phone', 'Enter a 10-digit mobile number starting with 6, 7, 8 or 9']);
-    if (d.email.trim() && !EMAIL_RE.test(d.email.trim())) errs.push(['email', 'Enter a valid email address']);
-    if (d.childName.trim().length < 2) errs.push(['childName', 'Please enter the birthday child\'s name']);
-    if (d.childAge !== '' && (!/^\d+$/.test(String(d.childAge)) || d.childAge < 1 || d.childAge > 17)) errs.push(['childAge', 'Age must be between 1 and 17']);
-    if (/[<>]/.test(Object.values(d).join(''))) errs.push(['notes', 'Please avoid < and > characters']);
+    if (d.parentName.trim().length < 2) errs.push(['parentName', 'Please enter your name.']);
+    if (!PHONE_RE.test(d.phone.trim())) errs.push(['phone', 'Please enter a 10-digit mobile number starting with 6, 7, 8 or 9.']);
+    if (d.email.trim() && !EMAIL_RE.test(d.email.trim())) errs.push(['email', 'Please enter a valid email address.']);
+    if (d.childName.trim().length < 2) errs.push(['childName', 'Please enter the birthday child\'s name.']);
+    if (d.childAge !== '' && (!/^\d+$/.test(String(d.childAge)) || d.childAge < 1 || d.childAge > 17)) errs.push(['childAge', 'Please enter an age between 1 and 17.']);
+    if (/[<>]/.test(Object.values(d).join(''))) errs.push(['notes', 'Please remove any < or > characters from your details.']);
     return errs;
   }
   function renderDetails() {
@@ -397,15 +400,15 @@
     const opts = q.depositDue && q.depositDue < q.total ? `
       <div class="fp-pay-options">
         <label class="fm-option ${S.paymentOption === 'deposit' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="deposit" ${S.paymentOption === 'deposit' ? 'checked' : ''}><span class="fm-option-check">✓</span>
-          <div style="padding-right:30px"><strong>Pay ${q.depositPercent}% deposit</strong><div class="fm-option-price">${money(q.depositDue)}</div><div class="fm-small fm-muted">Balance ${money(q.total - q.depositDue)} at the venue or online later</div></div></label>
+          <div style="padding-right:30px"><strong>Pay a ${q.depositPercent}% deposit</strong><div class="fm-option-price">${money(q.depositDue)}</div><div class="fm-small fm-muted">Balance of ${money(q.total - q.depositDue)} payable at the venue or online later</div></div></label>
         <label class="fm-option ${S.paymentOption === 'full' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="full" ${S.paymentOption === 'full' ? 'checked' : ''}><span class="fm-option-check">✓</span>
           <div style="padding-right:30px"><strong>Pay in full</strong><div class="fm-option-price">${money(q.total)}</div><div class="fm-small fm-muted">Nothing more to pay on the day</div></div></label>
       </div>` : '';
     return `<div class="fp-review-grid">
-        <div class="fp-review-block"><h4>When & where <button type="button" data-goto="0">Change</button></h4>
+        <div class="fp-review-block"><h4>When and where <button type="button" data-goto="0">Change</button></h4>
           <p><strong>${esc(fmtDate(S.date))}</strong></p><p>${esc(sl.display)} · ${esc(r.name)}</p></div>
         <div class="fp-review-block"><h4>Party <button type="button" data-goto="3">Change</button></h4>
-          <p><strong>${esc(p.name)} package</strong> · ${S.kids} kids, ${S.adults} adults</p>
+          <p><strong>${esc(p.name)} package</strong> · ${children(S.kids)}, ${adults(S.adults)}</p>
           <p>${t ? esc(t.emoji + ' ' + t.name + ' theme') : 'No theme'}${extras.length ? ' · ' + extras.map((e) => esc(e.name)).join(', ') : ''}</p></div>
         <div class="fp-review-block"><h4>Birthday star <button type="button" data-goto="7">Change</button></h4>
           <p><strong>${esc(d.childName)}</strong>${d.childAge ? ` turns ${esc(d.childAge)}` : ''}</p></div>
@@ -464,12 +467,14 @@
     if (accept) accept.addEventListener('change', () => { S.accept = accept.checked; renderNav(); });
   }
 
-  const FIELD_NAMES = { parentName: 'your name', phone: 'mobile number', email: 'email address', childName: "birthday child's name", childAge: 'age', notes: 'no < or > characters' };
+  const FIELD_NAMES = { parentName: 'your name', phone: 'your mobile number', email: 'your email address', childName: "the birthday child's name", childAge: "the child's age", notes: 'that no field contains < or >' };
   function explainDetails() {
     const errs = detailsErrors();
     if (!errs.length) return false;
     showFieldErrors();
-    showError(`Please check: ${[...new Set(errs.map((e) => FIELD_NAMES[e[0]]))].join(', ')}.`);
+    const names = [...new Set(errs.map((e) => FIELD_NAMES[e[0]]))];
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    showError(`Please check ${list}.`);
     const first = $('d_' + errs[0][0]);
     if (first) first.focus({ preventScroll: true });
     return true;

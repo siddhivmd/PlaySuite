@@ -20,7 +20,7 @@ CAP_KEY = "whatsapp_monthly_cap"
 IST_OFFSET = timedelta(hours=5, minutes=30)
 
 LIMIT_REACHED_ERROR = (
-    "This month's WhatsApp limit has been reached, so nothing more is sent until next month. "
+    "This month's WhatsApp limit has been reached, so no more messages will be sent until next month. "
     "The Admin can raise the limit in Settings."
 )
 

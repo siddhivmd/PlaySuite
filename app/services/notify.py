@@ -23,45 +23,49 @@ from ..fm_models import NotificationLog
 TEMPLATES = {
     "ticket_confirmation": (
         "Your Funkey Monkey play tickets",
-        "Hi {name}, your tickets {tickets} are ready. Show the QR code or wristband at the gate. "
-        "Total paid: {amount}. Have fun!",
+        "Hello {name}, your play tickets are ready: {tickets}. Please show the QR code or wristband "
+        "at the gate. We have received your payment of {amount}. We hope you enjoy your visit.",
     ),
     "waiver_signed": (
         "Funkey Monkey safety waiver received",
-        "Hi {name}, thank you for signing the Funkey Monkey safety waiver (version {version}) "
+        "Hello {name}, thank you for signing the Funkey Monkey safety waiver (version {version}) "
         "for {children}. It is valid until {expires}.",
     ),
     "party_confirmed": (
-        "Your Funkey Monkey party is booked!",
+        "Your Funkey Monkey party booking is confirmed",
         # {balance_line}: "Paid …, balance … payable at the venue." or, once
         # nothing is owed, "paid in full" (party_booking._notify_paid).
-        "Hi {name}, {child}'s party is booked for {date}, {time} in the {room}. "
-        "Booking {number}. {balance_line}",
+        "Hello {name}, {child}'s party is booked for {date} at {time} in the {room}. "
+        "Your booking number is {number}. {balance_line}",
     ),
     "party_payment_receipt": (
         "Payment received — Funkey Monkey",
-        "Hi {name}, we received {amount} for booking {number}. {balance_line}",
+        "Hello {name}, thank you for your payment. We have received {amount} for booking {number}. "
+        "{balance_line}",
     ),
     "party_reminder": (
         "Party reminder — Funkey Monkey",
-        "Hi {name}, a reminder that {child}'s party is on {date} at {time}. See you soon!",
+        "Hello {name}, this is a reminder that {child}'s party is on {date} at {time}. "
+        "We look forward to seeing you.",
     ),
     "party_cancelled": (
-        "Your Funkey Monkey booking was cancelled",
-        "Hi {name}, booking {number} for {date} has been cancelled. {refund_line}",
+        "Your Funkey Monkey booking has been cancelled",
+        "Hello {name}, your booking {number} for {date} has been cancelled. {refund_line}",
     ),
     "refund_processed": (
         "Refund processed — Funkey Monkey",
-        "Hi {name}, a refund of {amount} for {number} has been processed to your {method}.",
+        # {method} is "cash", "UPI", "original payment method" or a split such
+        # as "UPI (₹200) and cash (₹300)", so it follows a label, not "your".
+        "Hello {name}, a refund of {amount} for {number} has been processed. Refund method: {method}.",
     ),
     "pos_receipt": (
         "Your Funkey Monkey receipt",
-        "Hi {name}, thank you for your purchase {number}. Total {amount}.",
+        "Hello {name}, thank you for your purchase ({number}). The total amount is {amount}.",
     ),
     "tab_reminder": (
         "Café bill reminder — Funkey Monkey",
-        "Hi {name}, a friendly reminder that {amount} is still due for café orders from {since} "
-        "({orders}). Please pay at the counter on your next visit. Thank you!",
+        "Hello {name}, this is a friendly reminder that {amount} is still due for café orders "
+        "placed since {since} ({orders}). Please pay at the counter on your next visit. Thank you.",
     ),
 }
 
@@ -109,7 +113,7 @@ def notify(event, *, firm_id=None, phone=None, email=None, related_type=None, re
         if _whatsapp_live():
             # Live sends of new message types need approved templates; until
             # those exist the attempt is recorded rather than half-sent.
-            provider, status, error = "whatsapp", "failed", "No approved template for this message yet"
+            provider, status, error = "whatsapp", "failed", "There is no approved WhatsApp template for this message yet."
         rows.append(NotificationLog(
             firm_id=firm_id, channel="whatsapp", provider=provider, event=event, recipient=phone,
             subject=subject, body=body, status=status, error=error,

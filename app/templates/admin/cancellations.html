@@ -22,7 +22,7 @@
             <th>Time</th>
             <th>Bill Number</th>
             <th>Mobile Number</th>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Cancelled By</th>
             <th>Reason</th>
             <th>Refund Amount</th>
@@ -103,7 +103,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
       r.notified ? 'Sent' : 'Failed',
     ];
   });
-  downloadCsv(`cancelled-bills-${date || 'all'}.csv`, ['Date', 'Time', 'Bill Number', 'Mobile Number', 'Kid Name', 'Cancelled By', 'Reason', 'Refund Amount', 'Parent Notified'], rows);
+  downloadCsv(`cancelled-bills-${date || 'all'}.csv`, ['Date', 'Time', 'Bill Number', 'Mobile Number', 'Child Name', 'Cancelled By', 'Reason', 'Refund Amount', 'Parent Notified'], rows);
 });
 
 document.addEventListener('DOMContentLoaded', () => {

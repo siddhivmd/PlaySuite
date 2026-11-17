@@ -66,8 +66,8 @@
       </div>
       <h1 class="adm-login-title">Choose a branch</h1>
       <p class="small text-muted">
-        Pick the branch you&rsquo;re working in &mdash; everything you see and
-        record belongs to it.
+        Please choose the branch you are working in. Everything you see and
+        record will belong to that branch.
       </p>
 
       <div id="firmError" class="alert alert-danger d-none py-2 small" role="alert"></div>
@@ -111,7 +111,7 @@
         .then((res) => res.json().catch(() => ({})).then((data) => ({ res, data })))
         .then(({ res, data }) => {
           if (!res.ok || !data.activeFirmId) {
-            showFirmError(data.error || 'Could not select that branch. Please try again.');
+            showFirmError(data.error || 'That branch could not be opened. Please try again.');
             return;
           }
           setActiveFirm(data.activeFirmId, data.activeFirmName);

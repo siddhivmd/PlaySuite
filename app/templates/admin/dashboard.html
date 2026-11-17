@@ -13,8 +13,8 @@
          Summary; this page's own count/summary tiles below cover "at a
          glance" without repeating that same hero card. -->
     <div class="adm-summary-grid">
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">30-Minute Plan Kids</div><div class="adm-summary-tile-value" id="statKids30">0</div></div>
-      <div class="adm-summary-tile"><div class="adm-summary-tile-label">60-Minute Plan Kids</div><div class="adm-summary-tile-value" id="statKids60">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">30-Minute Plan Children</div><div class="adm-summary-tile-value" id="statKids30">0</div></div>
+      <div class="adm-summary-tile"><div class="adm-summary-tile-label">60-Minute Plan Children</div><div class="adm-summary-tile-value" id="statKids60">0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Currently Playing</div><div class="adm-summary-tile-value" id="statPlaying">0</div></div>
       <div class="adm-summary-tile"><div class="adm-summary-tile-label">Checked Out Today</div><div class="adm-summary-tile-value" id="statCheckedOut">0</div></div>
       <!-- Only where the zone has the new features (see applyFeatureUI). -->
@@ -54,8 +54,8 @@
         <a class="adm-btn adm-btn-secondary adm-mt" href="{{ url_for('pages.admin_frequent_customers') }}" style="width:100%;">View All</a>
       </div>
       <div class="adm-card adm-chart-card">
-        <div class="adm-card-title">Cancelled Bill</div>
-        <div class="adm-text-secondary adm-chart-subtitle">Cancellations/refunds processed today.</div>
+        <div class="adm-card-title">Cancelled Bills</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Cancellations and refunds processed today.</div>
         <div id="cancellationsList"></div>
         <a class="adm-btn adm-btn-secondary adm-mt" href="{{ url_for('pages.admin_cancellations') }}" style="width:100%;">View All</a>
       </div>
@@ -74,7 +74,7 @@
       </div>
       <div class="adm-card adm-chart-card">
         <div class="adm-card-title">Payment Methods</div>
-        <div class="adm-text-secondary adm-chart-subtitle">Share of completed revenue by payment method, for cash/digital reconciliation.</div>
+        <div class="adm-text-secondary adm-chart-subtitle">Share of completed revenue by payment method, for cash and digital reconciliation.</div>
         <div class="adm-chart-wrap adm-chart-wrap-donut" id="paymentChartWrap"><canvas id="chartPaymentMix"></canvas></div>
       </div>
       <div class="adm-card adm-chart-card">

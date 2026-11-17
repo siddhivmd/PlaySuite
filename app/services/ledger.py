@@ -313,9 +313,9 @@ def parse_day(raw):
     try:
         day = datetime.strptime((raw or "").strip(), "%Y-%m-%d").date()
     except ValueError:
-        return None, "date must be YYYY-MM-DD"
+        return None, "Please enter the date in the format YYYY-MM-DD."
     if not FIRST_DAY <= day <= LAST_DAY:
-        return None, f"Choose a date between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}"
+        return None, f"Please choose a date between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}."
     return day, None
 
 
@@ -328,7 +328,7 @@ def ist_bounds(day_from, day_to):
         start = datetime(day_from.year, day_from.month, day_from.day) - IST_OFFSET
         end = datetime(day_to.year, day_to.month, day_to.day) - IST_OFFSET + timedelta(days=1)
     except OverflowError:
-        raise ValueError(f"Choose dates between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}") from None
+        raise ValueError(f"Please choose dates between {FIRST_DAY:%d %b %Y} and {LAST_DAY:%d %b %Y}.") from None
     return start, end
 
 

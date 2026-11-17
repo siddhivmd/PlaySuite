@@ -194,7 +194,7 @@ def test_registering_a_kid_takes_a_typed_date_and_dob_and_gender_are_optional(cl
         ({"name": "Aarav", "dob": "31/02/2019", "gender": "Male"}, "DD/MM/YYYY"),
         ({"name": "Aarav", "dob": "01/01/2099", "gender": "Male"}, "future"),
         ({"name": "Aarav", "dob": "12/04/2019", "gender": "Boy"}, "gender"),
-        ({"name": "1Aarav", "dob": "12/04/2019", "gender": "Male"}, "kid's name"),
+        ({"name": "1Aarav", "dob": "12/04/2019", "gender": "Male"}, "child's name"),
         ({"name": "Aarav", "dob": "31/12/1999", "gender": "Male"}, "2000"),
     ):
         response = client.post(
@@ -279,7 +279,7 @@ def test_a_session_only_takes_a_payment_method_the_books_report_on(client, firms
         "/api/checkins", json={**payload, "paymentMethod": "card"}, headers=auth
     )
     assert refused.status_code == 400
-    assert "cash, upi" in refused.get_json()["error"]
+    assert "Cash, UPI" in refused.get_json()["error"]
 
     # Case and padding are tolerated — the value is normalised, not rejected.
     accepted = client.post(

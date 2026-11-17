@@ -39,7 +39,7 @@ def verify_whatsapp_webhook():
 
     if mode == "subscribe" and verify_token and token == verify_token:
         return challenge, 200
-    return jsonify({"error": "Verification failed"}), 403
+    return jsonify({"error": "Webhook verification failed. The mode or verify token does not match."}), 403
 
 
 def _signature_ok(secret):
@@ -56,7 +56,7 @@ def whatsapp_status_callback():
     secret = current_app.config.get("WHATSAPP_APP_SECRET")
     if secret and not _signature_ok(secret):
         logger.warning("WhatsApp webhook refused: missing or wrong X-Hub-Signature-256")
-        return jsonify({"error": "Invalid signature"}), 401
+        return jsonify({"error": "The X-Hub-Signature-256 header is missing or does not match the request body."}), 401
     payload = request.get_json(silent=True) or {}
     try:
         for entry in payload.get("entry", []):

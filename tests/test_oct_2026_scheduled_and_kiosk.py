@@ -308,7 +308,7 @@ def test_bookings_are_kept_per_category_with_payment_and_receipt(client, auth):
 @pytest.mark.parametrize("body, expected", [
     ({"title": "", "date": "2026-10-31", "amount": 1, "paymentMethod": "cash"}, "title"),
     ({"title": "X", "date": "2026-10-31", "paymentMethod": "cash"}, "amount"),
-    ({"title": "X", "date": "2026-10-31", "amount": 100}, "paymentMethod"),
+    ({"title": "X", "date": "2026-10-31", "amount": 100}, "payment method"),
     ({"title": "X", "date": "2026-10-31", "amount": 100, "paymentMethod": "split", "upiAmount": 100}, "UPI part"),
     ({"category": "event", "title": "X", "date": "2026-10-31", "amount": 1, "paymentMethod": "cash"}, "category"),
 ])

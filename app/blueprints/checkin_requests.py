@@ -78,7 +78,7 @@ def _scoped(request_id):
 def approve_request(request_id):
     row = _scoped(request_id)
     if not row:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This check-in request could not be found. Please refresh the page and try again."}), 404
     data = request.get_json(silent=True) or {}
     payment_method = (data.get("paymentMethod") or "").strip().lower()
     if payment_method not in PAYMENT_METHODS:
@@ -91,7 +91,7 @@ def approve_request(request_id):
     if expected_amount is not None and (
         isinstance(expected_amount, bool) or not isinstance(expected_amount, (int, float))
     ):
-        return jsonify({"error": "expectedAmount must be a number"}), 400
+        return jsonify({"error": "The expected amount must be a number."}), 400
     # Socks are reception's to add here, with optional sizes: the parent
     # does not pick them on the tablet.
     try:
@@ -117,7 +117,7 @@ def approve_request(request_id):
 def reject_request(request_id):
     row = _scoped(request_id)
     if not row:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This check-in request could not be found. Please refresh the page and try again."}), 404
     try:
         checkin_requests.reject(row, g.current_admin, (request.get_json(silent=True) or {}).get("reason"))
     except checkin_requests.RequestError as exc:

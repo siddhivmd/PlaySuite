@@ -29,7 +29,7 @@
         </div>
         <div class="pos-chips" id="posChips" role="tablist" aria-label="Categories"></div>
         <div class="pos-grid" id="posGrid"></div>
-        <div class="fm-empty" id="posGridEmpty" hidden><i class="bi bi-search"></i>No products match.</div>
+        <div class="fm-empty" id="posGridEmpty" hidden><i class="bi bi-search"></i>No products match your search.</div>
       </section>
 
       <!-- Cart -->
@@ -61,12 +61,12 @@
   <div class="fm-modal">
     <div class="fm-modal-head">Link a family or play session <button class="fm-modal-close" data-close="linkModal" aria-label="Close">&times;</button></div>
     <div class="fm-modal-body">
-      <label class="adm-form-label" for="linkSearch">Mobile number, name, ticket no., band code or party booking no.</label>
+      <label class="adm-form-label" for="linkSearch">Mobile number, name, ticket number, wristband code or party booking number</label>
       <div style="display:flex;gap:8px;">
         <input type="search" class="adm-form-control" id="linkSearch" autocomplete="off" placeholder="e.g. 98765 43210 or TKT-FKM-…">
         <button type="button" class="adm-btn adm-btn-primary" id="btnLinkFind">Find</button>
       </div>
-      <div class="adm-text-secondary" style="font-size:.85rem;margin-top:6px;"><i class="bi bi-upc-scan"></i> Or just scan the kid's wristband — it links instantly.</div>
+      <div class="adm-text-secondary" style="font-size:.85rem;margin-top:6px;"><i class="bi bi-upc-scan"></i> You can also scan the child's wristband to link it instantly.</div>
       <div class="fm-error" id="linkError"></div>
       <div id="linkResults" style="margin-top:10px;"></div>
     </div>
@@ -99,7 +99,7 @@
     <div class="fm-modal-head"><span id="payTitle">Take payment</span> <button class="fm-modal-close" data-close="payModal" aria-label="Close">&times;</button></div>
     <div class="fm-modal-body">
       <div class="pos-pay-total"><span class="adm-text-secondary" id="payFor">Amount due</span><strong class="fm-num" id="payDue">₹0</strong></div>
-      <div class="pos-free-note" id="payFree" hidden><i class="bi bi-gift"></i> Nothing to collect — the discount covers the whole bill. Confirm to complete it.</div>
+      <div class="pos-free-note" id="payFree" hidden><i class="bi bi-gift"></i> There is nothing to collect because the discount covers the whole bill. Please confirm to complete the sale.</div>
       <div class="pos-methods" id="payMethods">
         <button type="button" class="pos-method" data-method="cash"><i class="bi bi-cash-stack"></i>Cash</button>
         <button type="button" class="pos-method" data-method="upi"><i class="bi bi-qr-code"></i>UPI</button>
@@ -265,7 +265,7 @@
     if (!gone.length) return;
     state.cart = state.cart.filter((l) => state.byId.has(l.productId));
     const names = gone.map((l) => l.name || 'An item').join(', ');
-    flash(`${names} ${gone.length === 1 ? 'is' : 'are'} no longer on sale and came off the bill`, true);
+    flash(`${names} ${gone.length === 1 ? 'is' : 'are'} no longer on sale and ${gone.length === 1 ? 'has' : 'have'} been taken off the bill.`, true);
   }
 
   // /admin/pos?phone=98xxxxxxxx (from a family's profile) links that family.
@@ -278,7 +278,7 @@
     const res = await fetch('/api/pos/resolve?code=' + phone, { headers: adminAuthHeaders() });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.type === 'customer') await linkFromResolve(data);
-    else flash(data.error || 'No family with that mobile number', true);
+    else flash(data.error || 'No family was found with that mobile number.', true);
   }
 
   async function refreshTabsCount() {
@@ -378,7 +378,7 @@
   function renderCart() {
     const t = totals();
     if (!state.cart.length) {
-      $('posLines').innerHTML = '<div class="pos-empty-cart"><i class="bi bi-basket"></i>Tap a product to start a bill</div>';
+      $('posLines').innerHTML = '<div class="pos-empty-cart"><i class="bi bi-basket"></i>Tap a product to start a bill.</div>';
     } else {
       $('posLines').innerHTML = t.lines.map((x, i) => {
         const left = x.p.trackStock ? x.p.stockQty - cartQty(x.p.id) : Infinity;
@@ -408,7 +408,7 @@
   function addProduct(p, qty = 1) {
     if (!p) return;
     const left = p.trackStock ? p.stockQty - cartQty(p.id) : Infinity;
-    if (left < qty) { flash(p.stockQty <= 0 ? `${p.name} is out of stock` : `Only ${p.stockQty} × ${p.name} in stock`, true); return; }
+    if (left < qty) { flash(p.stockQty <= 0 ? `${p.name} is out of stock.` : `Only ${p.stockQty} × ${p.name} in stock.`, true); return; }
     const line = state.cart.find((l) => l.productId === p.id && !l.discount);
     if (line) line.qty += qty; else state.cart.push({ productId: p.id, qty, discount: null, name: p.name });
     renderCart(); renderGrid();
@@ -494,7 +494,7 @@
   async function linkFind() {
     const q = $('linkSearch').value.trim();
     $('linkError').textContent = '';
-    if (q.length < 3) { $('linkError').textContent = 'Type at least 3 characters.'; return; }
+    if (q.length < 3) { $('linkError').textContent = 'Please type at least 3 characters.'; return; }
     // A code first (ticket, band, booking, full mobile), then a name/number search.
     const res = await fetch('/api/pos/resolve?code=' + encodeURIComponent(q), { headers: adminAuthHeaders() });
     if (res.ok) {
@@ -502,7 +502,7 @@
       if (r.type !== 'product') { await linkFromResolve(r); fmCloseModal('linkModal'); return; }
     }
     const rows = await apiGet('/api/pos/customers/search?q=' + encodeURIComponent(q)) || [];
-    if (!rows.length) { $('linkResults').innerHTML = '<div class="fm-empty">No family found. Check the number, or sell as walk-in.</div>'; return; }
+    if (!rows.length) { $('linkResults').innerHTML = '<div class="fm-empty">No family was found. Please check the number, or continue as a walk-in sale.</div>'; return; }
     $('linkResults').innerHTML = rows.map((c) => `<button type="button" class="pos-result" data-cid="${c.id}">
       <i class="bi bi-person-circle" style="font-size:1.6rem;color:var(--adm-accent)"></i>
       <span class="pos-result-main"><strong>${escapeHtml(c.name)}</strong><br><span class="adm-text-secondary">${escapeHtml(c.phone)}</span></span>
@@ -532,12 +532,12 @@
     if (local) { addProduct(local); flash(`+1 ${local.name}`); return; }
     const res = await fetch('/api/pos/resolve?code=' + encodeURIComponent(code), { headers: adminAuthHeaders() });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) { flash(data.error || 'Code not recognised', true); return; }
+    if (!res.ok) { flash(data.error || 'This code was not recognised. Please try again.', true); return; }
     if (data.type === 'product') {
       // On sale but newer than this till's catalogue: reload, then add.
       if (!state.byId.has(data.product.id)) await loadCatalog({ quiet: true });
       const p = state.byId.get(data.product.id);
-      if (p) { addProduct(p); flash(`+1 ${p.name}`); } else flash(`${data.product.name} is not on sale`, true);
+      if (p) { addProduct(p); flash(`+1 ${p.name}`); } else flash(`${data.product.name} is not on sale.`, true);
     } else await linkFromResolve(data);
   }
 
@@ -597,11 +597,11 @@
   });
   function addProductToLine(line) {
     const p = state.byId.get(line.productId);
-    if (p.trackStock && p.stockQty - cartQty(p.id) <= 0) { flash(`Only ${p.stockQty} × ${p.name} in stock`, true); return; }
+    if (p.trackStock && p.stockQty - cartQty(p.id) <= 0) { flash(`Only ${p.stockQty} × ${p.name} in stock.`, true); return; }
     line.qty += 1;
   }
   $('btnClear').onclick = () => {
-    if (state.cart.length && !confirm('Clear this bill?')) return;
+    if (state.cart.length && !confirm('Are you sure you want to clear this bill?')) return;
     resetSale();
   };
   function resetSale() {
@@ -621,7 +621,7 @@
     $('discReason').value = state.discountReason || '';
     $('discError').textContent = '';
     $('discHint').textContent = state.settings.isManager ? 'Managers can give any discount.'
-      : `Staff can give up to ${state.settings.staffDiscountLimitPercent}% off a bill; more needs a manager.`;
+      : `Staff can give up to ${state.settings.staffDiscountLimitPercent}% off a bill. A larger discount needs a manager.`;
     fmOpenModal('discModal');
     setTimeout(() => $('discValue').focus(), 50);
   }
@@ -630,16 +630,16 @@
     const value = Number($('discValue').value);
     const type = choiceGroupValue($('discType'));
     const reason = $('discReason').value.trim();
-    if (!(value > 0)) { $('discError').textContent = 'Enter a discount more than 0.'; return; }
+    if (!(value > 0)) { $('discError').textContent = 'Please enter a discount greater than 0.'; return; }
     if (type === 'percent' && value > 100) { $('discError').textContent = 'A discount cannot be more than 100%.'; return; }
-    if (!reason) { $('discError').textContent = 'Enter a reason for the discount.'; return; }
+    if (!reason) { $('discError').textContent = 'Please enter a reason for the discount.'; return; }
     const d = { type, value };
     if (discTarget === 'bill') state.billDiscount = d; else discTarget.discount = d;
     state.discountReason = reason;
     const t = totals();
     if (!state.settings.isManager && t.pct > state.settings.staffDiscountLimitPercent + 0.001) {
       if (discTarget === 'bill') state.billDiscount = null; else discTarget.discount = null;
-      $('discError').textContent = `That is ${t.pct.toFixed(1)}% off — above the ${state.settings.staffDiscountLimitPercent}% staff discount limit. Ask a manager.`;
+      $('discError').textContent = `That is ${t.pct.toFixed(1)}% off, which is above the ${state.settings.staffDiscountLimitPercent}% staff discount limit. Please ask a manager.`;
       return;
     }
     fmCloseModal('discModal'); renderCart();
@@ -678,8 +678,8 @@
     $('cashBox').hidden = p.method !== 'cash';
     $('refBox').hidden = p.method === 'cash';
     $('refBox').innerHTML = p.method === 'upi'
-      ? '<i class="bi bi-qr-code"></i> Show the counter UPI QR. Confirm once the payment shows as received.'
-      : '<i class="bi bi-credit-card"></i> Take the card on the card machine, then confirm here.';
+      ? '<i class="bi bi-qr-code"></i> Please show the counter UPI QR code, and confirm once the payment shows as received.'
+      : '<i class="bi bi-credit-card"></i> Please take the payment on the card machine, then confirm here.';
     updateChange(); updateSplitLeft();
   }
   function updateChange() {
@@ -705,7 +705,7 @@
   function updateSplitLeft() {
     if (!state.pay) return;
     const left = round2(state.pay.amount - splitParts().reduce((s, p) => s + p.amount, 0));
-    $('splitLeft').textContent = left === 0 ? '✓ Fully covered' : left > 0 ? `${fmMoney(left)} left to cover` : `${fmMoney(-left)} too much`;
+    $('splitLeft').textContent = left === 0 ? '✓ Fully covered' : left > 0 ? `${fmMoney(left)} left to cover` : `${fmMoney(-left)} over the total`;
     $('splitLeft').style.color = left === 0 ? 'var(--adm-green)' : 'var(--adm-red)';
   }
   $('payMethods').addEventListener('click', (e) => {
@@ -730,7 +730,7 @@
       if (sum !== round2(p.amount)) { $('payError').textContent = 'The split amounts must add up to the total.'; return; }
     } else {
       if (p.method === 'cash' && $('cashGiven').value && Number($('cashGiven').value) < p.amount) {
-        $('payError').textContent = 'Cash received is less than the amount due.'; return;
+        $('payError').textContent = 'The cash received is less than the amount due. Please check the amount.'; return;
       }
       payments = [{ method: p.method, amount: p.amount }];
     }
@@ -792,12 +792,12 @@
 
   $('btnTab').onclick = async () => {
     if (!state.cart.length) return;
-    if (!state.link) { flash('Link a family or scan a wristband to add to their tab', true); openLink(); return; }
+    if (!state.link) { flash('Please link a family or scan a wristband to add this bill to their tab.', true); openLink(); return; }
     const who = state.link.checkinId ? (state.link.context.activeSessions.find((s) => s.checkinId === state.link.checkinId) || {}).childName : null;
     const owed = state.link.context.tab || { count: 0, total: 0 };
     const since = oldTabSince(owed);
-    const warning = since ? `\n\nWarning: this family still owes ${fmMoney(owed.total)} from ${since}. Consider settling that first.` : '';
-    if (!confirm(`Add ${fmMoney(totals().total)} to ${who ? who + "'s" : "the family's"} tab? It is paid at exit.${warning}`)) return;
+    const warning = since ? `\n\nPlease note: this family still owes ${fmMoney(owed.total)} from ${since}. You may wish to settle that tab first.` : '';
+    if (!confirm(`Are you sure you want to add ${fmMoney(totals().total)} to ${who ? who + "'s" : "the family's"} tab? It will be paid at exit.${warning}`)) return;
     try {
       const order = await fmSend('/api/pos/orders', 'POST', orderBody('tab'));
       showDone(order, 0);
@@ -843,8 +843,8 @@
   function tabDay(iso) { return fmDate(iso, { year: undefined }); }
   async function loadUnpaidTabs() {
     const report = await apiGet('/api/pos/tabs/unpaid');
-    if (!report) { $('tabsBody').innerHTML = '<div class="fm-empty">Could not load the tabs.</div>'; return; }
-    if (!report.families.length) { $('tabsBody').innerHTML = '<div class="fm-empty"><i class="bi bi-emoji-smile"></i>No open tabs.</div>'; return; }
+    if (!report) { $('tabsBody').innerHTML = '<div class="fm-empty">The tabs could not be loaded. Please try again.</div>'; return; }
+    if (!report.families.length) { $('tabsBody').innerHTML = '<div class="fm-empty"><i class="bi bi-emoji-smile"></i>There are no open tabs.</div>'; return; }
     $('tabsBody').innerHTML = `<div class="adm-text-secondary" style="margin-bottom:8px;">${report.count} unpaid order${report.count === 1 ? '' : 's'} · ${fmMoney(report.total)} owed</div>` +
       TAB_AGES.map(([key, label]) => {
         const rows = report.families.filter((r) => r.age === key);
@@ -872,7 +872,7 @@
     if (button) button.disabled = true;
     try {
       const res = await fmSend('/api/pos/tabs/remind', 'POST', { customerId });
-      showToast(`Reminder for ${fmMoney(res.total)} sent to ${res.sentTo}`);
+      showToast(`A reminder for ${fmMoney(res.total)} has been sent to ${res.sentTo}.`);
       return true;
     } catch (err) {
       showToast(err.message);
@@ -900,7 +900,7 @@
       <div class="fm-num"><strong>${fmMoney(o.total)}</strong></div><div class="pos-order-items">${escapeHtml(o.items)}</div>
       ${state.settings.isManager ? `<div class="pos-order-actions"><button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-writeoff="${o.id}"><i class="bi bi-journal-x"></i> Write off</button></div>` : ''}</li>`).join('')}</ul>
       <div class="pos-totals-row pos-grand" style="margin-top:8px;"><span>Total due</span><span class="fm-num">${fmMoney(tab.total)}</span></div>`
-      : '<div class="fm-empty">Nothing on this tab.</div>';
+      : '<div class="fm-empty">There is nothing on this tab.</div>';
     $('btnSettlePay').disabled = !tab.count;
     $('btnSettleRemind').disabled = !tab.count;
     fmOpenModal('settleModal');
@@ -923,7 +923,7 @@
       onConfirm: async (payments, extra) => {
         const res = await fmSend('/api/pos/tabs/settle', 'POST', { orderIds: ids, payments, sendReceipt: extra.sendReceipt });
         fmCloseModal('payModal');
-        flash(`Tab settled · ${fmMoney(res.total)}${extra.change ? ' · change ' + fmMoney(extra.change) : ''}`);
+        flash(`The tab of ${fmMoney(res.total)} has been settled.${extra.change ? ' Return change: ' + fmMoney(extra.change) + '.' : ''}`);
         if (state.link && state.link.customer.id === settleCtx.customerId) {
           state.link.context = await fmGet('/api/pos/context/' + settleCtx.customerId);
           renderLink();
@@ -955,7 +955,7 @@
         ${state.settings.isManager && ['paid', 'partially_refunded'].includes(o.status) ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-refund="${o.id}"><i class="bi bi-arrow-counterclockwise"></i> Refund</button>` : ''}
         ${state.settings.isManager && o.status === 'tab' ? `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-writeoff="${o.id}"><i class="bi bi-journal-x"></i> Write off</button>
           <button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-void="${o.id}"><i class="bi bi-x-circle"></i> Void</button>` : ''}
-      </div></div>`).join('') : '<div class="fm-empty"><i class="bi bi-receipt"></i>No sales yet today.</div>';
+      </div></div>`).join('') : '<div class="fm-empty"><i class="bi bi-receipt"></i>There are no sales yet today.</div>';
     state.salesOrders = list;
   }
   $('btnSales').onclick = () => { fmOpenModal('salesModal'); $('salesList').innerHTML = '<div class="fm-empty">Loading…</div>'; loadSales(); };
@@ -977,7 +977,7 @@
     $('btnRefundGo').textContent = { void: 'Void order', writeoff: 'Write off' }[kind] || 'Refund';
     if (kind === 'void') {
       $('refundLines').innerHTML = `<p>This tab order (${fmMoney(order.total)}) was never paid. Voiding cancels it and <strong>puts the items back in stock</strong>.</p>
-        <p class="adm-text-secondary">Only for an order rung up by mistake. If the items were eaten or taken and the family won't pay, use <strong>Write off</strong> instead.</p>`;
+        <p class="adm-text-secondary">Use this only for an order rung up by mistake. If the items were eaten or taken and the family will not pay, please use <strong>Write off</strong> instead.</p>`;
     } else if (kind === 'writeoff') {
       $('refundLines').innerHTML = `<p>The family did not pay this tab order (${fmMoney(order.total)}). Writing it off closes it as a loss.
         Nothing goes back to stock, and it shows as written off in reports.</p>`;
@@ -985,7 +985,7 @@
       const paidMethod = (order.payments.find((p) => p.kind === 'payment') || {}).method || 'cash';
       renderChoiceButtons($('refundMethod'), ['cash', 'upi', 'card'].map((m) => ({ value: m, label: fmMethod(m) })), paidMethod);
       // Each item can be refunded once: offer only what is not refunded yet.
-      $('refundLines').innerHTML = `<div class="adm-text-secondary" style="margin-bottom:6px;">Choose how many of each item to refund.</div>` +
+      $('refundLines').innerHTML = `<div class="adm-text-secondary" style="margin-bottom:6px;">Please choose how many of each item to refund.</div>` +
         order.lines.map((l) => {
           const left = l.quantity - (l.refundedQty || 0);
           const meta = `${fmMoney(l.lineTotal)} for ${l.quantity}${l.refundedQty ? ` · ${l.refundedQty} already refunded` : ''}`;
@@ -999,13 +999,13 @@
   $('btnRefundGo').onclick = async () => {
     const { order, kind } = refundCtx;
     const reason = $('refundReason').value.trim();
-    if (!reason) { $('refundError').textContent = 'Enter a reason.'; return; }
+    if (!reason) { $('refundError').textContent = 'Please enter a reason.'; return; }
     try {
       if (kind === 'void') {
         await fmSend(`/api/pos/orders/${order.id}/void`, 'POST', { reason });
       } else if (kind === 'writeoff') {
         await fmSend(`/api/pos/orders/${order.id}/write-off`, 'POST', { reason });
-        showToast(`${order.orderNumber} written off`);
+        showToast(`${order.orderNumber} has been written off.`);
         refreshTabsCount();
         if (state.link) {
           state.link.context = await fmGet('/api/pos/context/' + state.link.customer.id);
@@ -1014,10 +1014,10 @@
       } else {
         const lines = [...document.querySelectorAll('#refundLines [data-line]')]
           .map((i) => ({ lineId: Number(i.dataset.line), quantity: Number(i.value || 0) })).filter((x) => x.quantity > 0);
-        if (!lines.length) { $('refundError').textContent = 'Choose at least one item.'; return; }
+        if (!lines.length) { $('refundError').textContent = 'Please choose at least one item to refund.'; return; }
         const res = await fmSend(`/api/pos/orders/${order.id}/refund`, 'POST', {
           lines, method: choiceGroupValue($('refundMethod')), restock: $('refundRestock').checked, reason });
-        showToast(`Refunded ${fmMoney(res.refunded)}`);
+        showToast(`${fmMoney(res.refunded)} has been refunded.`);
       }
       fmCloseModal('refundModal'); loadSales(); loadCatalog();
     } catch (err) { $('refundError').textContent = err.message; }
