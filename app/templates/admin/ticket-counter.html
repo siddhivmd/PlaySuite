@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}
 {% block title %}Ticket Counter | Funkey Monkey{% endblock %}
 {% block description %}Sell walk-in play passes with QR tickets and wristbands.{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261117w">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -29,6 +29,11 @@
             <div class="adm-form-pair">
               <div><label class="adm-form-label" for="tcParent">Parent / guardian name</label><input type="text" class="adm-form-control" id="tcParent" maxlength="120" placeholder="e.g. Rahul Sharma"></div>
               <div><label class="adm-form-label" for="tcEmail">Email <span class="adm-text-secondary">(optional, for the e-ticket)</span></label><input type="email" class="adm-form-control" id="tcEmail" maxlength="200"></div>
+            </div>
+            <!-- Optional: fills the waiver link in, so even a first waiver needs no typing. -->
+            <div class="adm-form-pair">
+              <div><label class="adm-form-label" for="tcEName">Emergency contact <span class="adm-text-secondary">(optional, for the waiver)</span></label><input type="text" class="adm-form-control" id="tcEName" maxlength="120" placeholder="Someone other than the parent"></div>
+              <div><label class="adm-form-label" for="tcEPhone">Emergency mobile <span class="adm-text-secondary">(optional)</span></label><input type="tel" class="adm-form-control" id="tcEPhone" maxlength="10" inputmode="numeric" placeholder="10 digits"></div>
             </div>
             <div>
               <div class="adm-form-label">Kids on this ticket</div>
@@ -196,6 +201,7 @@ $('phoneForm').addEventListener('submit', async (e) => {
   kids = (family.kids || []).map((k) => ({ childId: k.id, name: k.name, on: !blocked.has(k.id), blocked: blocked.has(k.id) }));
   $('tcParent').value = family.customer && family.customer.name && family.customer.name !== '—' ? family.customer.name : '';
   $('tcEmail').value = family.customer ? (family.customer.email || '') : '';
+  $('tcEName').value = ''; $('tcEPhone').value = '';  // blank: the waiver uses the family's last one
   $('familyBox').hidden = false;
   renderKids();  // also draws the waiver box
   renderPasses();
@@ -259,6 +265,7 @@ let waiverLinkSeq = 0;
 function requestWaiverLink(missing) {
   const body = {
     phone: family.phone, parentName: $('tcParent').value.trim(), email: $('tcEmail').value.trim(),
+    emergencyName: $('tcEName').value.trim(), emergencyPhone: $('tcEPhone').value.trim(),
     kids: missing.map((k) => (k.childId ? { childId: k.childId, name: k.name } : { name: k.name })),
   };
   const key = JSON.stringify(body);
@@ -306,6 +313,7 @@ function renderWaiver() {
       <div style="font-size:.9rem;margin-top:4px">Ask the parent to scan this QR and sign. It opens the waiver already filled in with this family and the kids marked ✗. You can still sell now: the gate checks each kid at entry.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter" disabled><i class="bi bi-pen"></i> Sign at counter</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnCopyWaiver" disabled><i class="bi bi-link-45deg"></i> Copy link</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRecheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
       </div><div class="fm-error" id="waiverLinkError"></div></div>`;
   $('btnRecheck').onclick = recheckWaiver;
@@ -315,6 +323,8 @@ function renderWaiver() {
     $('waiverQr').outerHTML = `<img class="tc-waiver-qr" id="waiverQr" src="/qr.svg?s=200&path=${encodeURIComponent(url)}" alt="QR code for the parent to open the waiver on their phone">`;
     $('btnSignCounter').disabled = false;
     $('btnSignCounter').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
+    $('btnCopyWaiver').disabled = false;
+    $('btnCopyWaiver').onclick = () => fmCopyWaiverLink(url);
   }).catch((err) => {
     if (seq !== waiverLinkSeq || !$('waiverLinkError')) return;
     $('waiverQr').textContent = 'No QR';
@@ -335,8 +345,9 @@ async function recheckWaiver() {
   renderWaiver();
   if (before && !missingKids().length) showToast('Waiver received ✓');
 }
-// The link carries the parent's name and email: a fresh one after they change.
-['tcParent', 'tcEmail'].forEach((id) => $(id).addEventListener('change', renderWaiver));
+// The link carries the parent's name, email and emergency contact: a fresh one after they change.
+['tcParent', 'tcEmail', 'tcEName', 'tcEPhone'].forEach((id) => $(id).addEventListener('change', renderWaiver));
+$('tcEPhone').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10); });
 // While a selected kid's waiver is outstanding, keep an eye out for the signature.
 startPolling(() => {
   if (family && family.waiver && family.waiver.required && !$('saleView').hidden && missingKids().length) recheckWaiver();
@@ -431,6 +442,7 @@ function resetSale() {
   payMethod = 'cash'; discountType = 'percent';
   renderSaleChoices();
   $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
+  $('tcEName').value = ''; $('tcEPhone').value = '';
   $('discountValue').value = ''; $('discountReason').value = '';
   $('familyBox').hidden = true; $('phoneError').textContent = '';
   $('issuedView').hidden = true; $('saleView').hidden = false;
