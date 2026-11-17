@@ -1018,12 +1018,18 @@ def fm_method_label(method):
                                                                                                  "account")
 
 
-def complete(booking):
+def check_can_complete(booking):
+    """Raises if the booking cannot be marked completed yet (QA-39). Callers
+    check this before asking staff anything else, e.g. about a café tab."""
     if booking.status not in ("partially_paid", "confirmed"):
         raise PartyError("Only a confirmed booking can be marked completed", 409)
     if booking.party_date > now_ist().date():
         raise PartyError(f"This party is on {fmt_day(booking.party_date)} — it can be marked completed on or "
                          f"after that day.", 409)
+
+
+def complete(booking):
+    check_can_complete(booking)
     booking.status = "completed"
     fm.audit("party.complete", "party_booking", booking.id, firm_id=booking.firm_id)
     db.session.commit()

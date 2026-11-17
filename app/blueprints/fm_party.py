@@ -413,8 +413,9 @@ def staff_complete(booking_id):
     data = request.get_json(silent=True) or {}
     try:
         booking = _booking(booking_id)
-        if booking.status not in ("partially_paid", "confirmed"):
-            raise pb.PartyError("Only a confirmed booking can be marked completed", 409)
+        # Status and date first: don't ask about the café tab for a party
+        # that can't be completed yet.
+        pb.check_can_complete(booking)
         orders = pos.party_tab(booking, lock=True)
         tab_done = pos.checkout_tab_answer(db.session.get(Firm, g.firm_id), orders, data.get("tab"), required=True)
         if tab_done and tab_done["action"] == "left":

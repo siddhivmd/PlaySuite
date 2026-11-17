@@ -470,7 +470,8 @@ def test_no_tab_on_a_visit_that_already_closed(client, staff, firm):
 def test_party_cafe_tab_is_collected_when_the_party_is_completed(client, manager, firm):
     from tests.test_fm_party import _day, _hold_body
 
-    from app.fm_models import PartyAddon, PartyPackage, PartyRoom, PartySlot
+    from app.fm_models import PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot
+    from app.services import party_booking as pb
 
     s = {"rooms": PartyRoom.query.filter_by(firm_id=firm.id).order_by(PartyRoom.sort_order).all(),
          "slots": sorted(PartySlot.query.filter_by(firm_id=firm.id).all(), key=lambda x: x.start_time),
@@ -483,10 +484,23 @@ def test_party_cafe_tab_is_collected_when_the_party_is_completed(client, manager
     assert detail["cafeTab"]["total"] == 198.0
 
     url = f"/api/party/bookings/{booking['id']}/complete"
+    settle = {"tab": {"orderIds": [order["id"]], "action": "settle", "paymentMethod": "card"}}
+    # Before the party's day (QA-39) the date is refused first: no café tab
+    # question, and an answer sent anyway collects nothing.
+    early = client.post(url, headers=manager)
+    assert early.status_code == 409 and "on or after" in early.get_json()["error"]
+    assert "openTab" not in early.get_json()
+    early = client.post(url, json=settle, headers=manager)
+    assert early.status_code == 409 and "on or after" in early.get_json()["error"]
+    assert db.session.get(PosOrder, order["id"]).status == "tab"
+    assert Payment.query.filter_by(source_type="pos_order", source_id=order["id"]).count() == 0
+
+    # On the day it is completed and the tab is collected.
+    db.session.get(PartyBooking, booking["id"]).party_date = pb.now_ist().date()
+    db.session.commit()
     asked = client.post(url, headers=manager)
     assert asked.status_code == 409 and asked.get_json()["openTab"]["count"] == 1
-    done = client.post(url, json={"tab": {"orderIds": [order["id"]], "action": "settle", "paymentMethod": "card"}},
-                       headers=manager)
+    done = client.post(url, json=settle, headers=manager)
     assert done.status_code == 200, done.get_json()
     assert done.get_json()["status"] == "completed" and done.get_json()["cafeTab"]["count"] == 0
     assert db.session.get(PosOrder, order["id"]).status == "paid"
