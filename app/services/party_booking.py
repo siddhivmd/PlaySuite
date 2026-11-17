@@ -657,19 +657,14 @@ def capture_online(order, payment_id):
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
     amount = fm.money(order.amount)
-    # The customer's money has already moved, so it is always recorded -- but
-    # more than is owed (e.g. paid at the counter while a checkout was open)
-    # is flagged for a refund instead of passing silently.
-    owed = max(booking.balance_due, 0) if booking.status not in ("cancelled", "refunded") else 0
+    # The customer's money has already moved, so it is always recorded. More
+    # than is owed (e.g. paid at the counter while a checkout was open) is
+    # flagged "Refund due" by _after_payment -> _flag_overpaid.
     fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
                       method="online", amount=amount, gateway="simulated", gateway_order_id=order.order_ref,
                       gateway_payment_id=payment_id, reference=booking.booking_number,
                       note=f"Online {order.purpose} payment")
     _after_payment(booking, amount, first)
-    over = fm.money(amount - owed)
-    if over > 0.009 and booking.status not in ("cancelled", "refunded"):
-        booking.attention = (f"Overpaid by {fm.rupees(over)} (online payment of {fm.rupees(amount)} "
-                             f"arrived when only {fm.rupees(owed)} was due) — refund the difference.")
 
 
 def payable_problem(order):
@@ -758,9 +753,9 @@ def record_counter_payment(booking, method, amount, reference=""):
         raise PartyError(f"The balance due is only {fm.rupees(booking.balance_due)}")
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
-    # Paid at the counter: any checkout the parent left open is now for the
-    # wrong amount, so it can no longer be completed.
-    payment_gateway.expire_open_orders(SOURCE, booking.id)
+    # A checkout the parent left open stays open: payable_problem() stops it
+    # at the bank step, before any money moves, if it is now more than the
+    # balance ("already paid in full" / "only X is left to pay").
     fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
                       method=method, amount=amount, reference=reference or booking.booking_number,
                       note="Paid at counter")

@@ -132,16 +132,6 @@ def checkout_payload(order):
     }
 
 
-def expire_open_orders(source_type, source_id):
-    """Retires every unpaid checkout for one booking/bill, so an old payment
-    link can't be completed after the amount owed has changed (a newer link
-    was opened, or the balance was paid at the counter). Does not commit."""
-    for order in GatewayOrder.query.filter(
-            GatewayOrder.source_type == source_type, GatewayOrder.source_id == source_id,
-            GatewayOrder.status.in_(("created", "failed"))).with_for_update():
-        order.status = "expired"
-        order.failure_reason = "Replaced by a newer payment"
-
 
 def get_order(order_ref, lock=False):
     query = GatewayOrder.query.filter_by(order_ref=order_ref)
