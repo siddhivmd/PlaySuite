@@ -42,28 +42,6 @@
     <div class="adm-confirm-row"><span>Kid Name</span><strong id="ccKidName">—</strong></div>
     <div class="adm-confirm-row"><span>Time</span><strong id="ccTime">—</strong></div>
 
-    <!-- An extra gift sold at check-out, on top of the free return gift.
-         Optional; once ticked, its name and price (₹0 allowed) are required
-         and it goes on the bill. -->
-    <div class="adm-package-box adm-mt">
-      <label class="adm-check-label" for="extraGiftOn"><input type="checkbox" id="extraGiftOn"> <i class="bi bi-gift-fill"></i> Give Extra Gift</label>
-      <div id="extraGiftFields" class="adm-form-stack adm-mt" hidden>
-        <div>
-          <label class="adm-form-label" for="extraGiftName">Gift Name</label>
-          <input type="text" class="adm-form-control" id="extraGiftName" maxlength="120" placeholder="Gift Name" autocomplete="off">
-        </div>
-        <div>
-          <label class="adm-form-label" for="extraGiftPrice">Gift Price (₹)</label>
-          <input type="number" class="adm-form-control" id="extraGiftPrice" min="0" step="1" inputmode="decimal" placeholder="0">
-        </div>
-        <div>
-          <label class="adm-form-label">Paid Via</label>
-          <div class="adm-choice-group" id="extraGiftMethod"></div>
-        </div>
-        <div class="adm-field-error" id="extraGiftError"></div>
-      </div>
-    </div>
-
     <!-- The kid's unpaid café tab (and, for the family's last kid, the
          family's): paid with the check-out, or let go with a reason that goes
          on the unpaid tabs list. Hidden when there is nothing on it. -->
@@ -81,8 +59,6 @@
       </div>
       <div class="adm-field-error" id="ccTabError"></div>
     </div>
-    <!-- Everything to take from the parent now: the café tab and any extra gift. -->
-    <div class="adm-confirm-row adm-mt" id="ccCollectRow" hidden><span>To collect now</span><strong id="ccCollectTotal">—</strong></div>
     <div class="adm-info-line adm-text-secondary" id="ccTabLoading" hidden><i class="bi bi-hourglass-split"></i> <span>Checking the café tab…</span></div>
 
     <!-- A kid who came in through the gate: leaving for good closes the ticket;
@@ -386,7 +362,6 @@ function askCheckout(id) {
   document.getElementById('ccTime').textContent = parseUTCDate(item.enteredAt || item.checkInTime)
     .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   resetReturnGiftStep();
-  resetExtraGift();
   const giftsUsedUp = item.packageGiftsLeft === 0;
   // Answered at an earlier check-out (the kid came back in through the gate).
   const giftAnswered = item.returnGift === true || item.returnGift === false;
@@ -505,74 +480,14 @@ function makeTabSection(prefix, buttons, onChange) {
   return section;
 }
 
-function updateCollectTotal() {
-  const tab = checkoutTab.tab;
-  const tabDue = tab && tab.count && checkoutTab.action() === 'settle' ? tab.total : 0;
-  const gift = document.getElementById('extraGiftOn').checked ? (Number(document.getElementById('extraGiftPrice').value) || 0) : 0;
-  document.getElementById('ccCollectRow').hidden = !(tabDue > 0 && gift > 0);
-  document.getElementById('ccCollectTotal').textContent = formatRupees(tabDue + gift);
-}
-
-const checkoutTab = makeTabSection('cc', ['btnReturnGiftYes', 'btnReturnGiftNo', 'btnReturnGiftConfirm'], updateCollectTotal);
+const checkoutTab = makeTabSection('cc', ['btnReturnGiftYes', 'btnReturnGiftNo', 'btnReturnGiftConfirm'], () => {});
 const cancelTab = makeTabSection('cr', ['btnCancelRefundConfirm'], () => {});
 function loadCheckoutTab(item) { checkoutTab.load(item, () => pendingCheckout === item); }
-document.getElementById('extraGiftPrice').addEventListener('input', updateCollectTotal);
-document.getElementById('extraGiftOn').addEventListener('change', updateCollectTotal);
-
-// ── Extra gift ──────────────────────────────────────────────────────────
-let extraGiftPicker = null;
-
-function resetExtraGift() {
-  document.getElementById('extraGiftOn').checked = false;
-  document.getElementById('extraGiftFields').hidden = true;
-  document.getElementById('extraGiftName').value = '';
-  document.getElementById('extraGiftPrice').value = '';
-  setExtraGiftError(null);
-  extraGiftPicker = mountPaymentPicker(document.getElementById('extraGiftMethod'), 0);
-}
-
-function setExtraGiftError(message) {
-  const el = document.getElementById('extraGiftError');
-  el.textContent = message || '';
-  el.classList.toggle('visible', !!message);
-}
-
-document.getElementById('extraGiftOn').addEventListener('change', (e) => {
-  document.getElementById('extraGiftFields').hidden = !e.target.checked;
-  setExtraGiftError(null);
-  if (e.target.checked) document.getElementById('extraGiftName').focus();
-});
-document.getElementById('extraGiftPrice').addEventListener('input', (e) => {
-  if (extraGiftPicker) extraGiftPicker.setTotal(Number(e.target.value) || 0);
-  setExtraGiftError(null);
-});
-document.getElementById('extraGiftName').addEventListener('input', () => setExtraGiftError(null));
-enableEnterToNext(document.getElementById('extraGiftFields'));
-
-// The extraGift field of the checkout request: undefined when not ticked,
-// null (with the error shown) when ticked but incomplete.
-function extraGiftPayload() {
-  if (!document.getElementById('extraGiftOn').checked) return undefined;
-  const name = document.getElementById('extraGiftName').value.trim();
-  const rawPrice = document.getElementById('extraGiftPrice').value.trim();
-  const price = Number(rawPrice);
-  if (!name) { setExtraGiftError('Enter the extra gift\'s name.'); return null; }
-  if (/[<>]/.test(name)) { setExtraGiftError('Gift name cannot contain < or >.'); return null; }
-  if (rawPrice === '' || !Number.isFinite(price) || price < 0) {
-    setExtraGiftError('Enter the extra gift\'s price (₹0 is allowed).');
-    return null;
-  }
-  const splitError = extraGiftPicker.error();
-  if (splitError) { setExtraGiftError(splitError); return null; }
-  return { name, price, ...extraGiftPicker.payload() };
-}
 
 // Both answers check the kid out; the answer (and, for Yes, the gift's name)
 // goes on the bill.
 async function checkoutWithReturnGift(returnGift, returnGiftName) {
   if (!pendingCheckout) return;
-  const extraGift = extraGiftPayload();
-  if (extraGift === null) return;
   const tab = checkoutTab.payload();
   if (tab === null) return;
   // Locked for the round trip: a double-tap must not send a second checkout,
@@ -587,7 +502,6 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
   try {
     const payload = { returnGift };
     if (returnGift && returnGiftName) payload.returnGiftName = returnGiftName;
-    if (extraGift) payload.extraGift = extraGift;
     if (tab) payload.tab = tab;
     if (pendingCheckout.gateInside) {
       payload.leaving = choiceGroupValue(document.getElementById('ccLeaving')) || 'final';
@@ -603,7 +517,7 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
     showCheckoutDone(data);
     renderPlayingTable();
     // One fewer on the shelf: the next checkout's suggestions and check use it.
-    if (returnGift || extraGift) syncGiftCatalog();
+    if (returnGift) syncGiftCatalog();
   } finally {
     buttons.forEach((b) => { b.disabled = false; });
     confirmBtn.innerHTML = confirmLabel;
