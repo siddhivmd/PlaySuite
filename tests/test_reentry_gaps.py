@@ -33,7 +33,12 @@ def visit(ticket):
 
 
 def manager_headers(client, fkm):
-    make_user("gaps.mgr@fm.in", "manager", fkm.id)
+    """A manager: ticket kids are checked out on the Live Floor only by a
+    manager (the rest leave through the gate, test_exit_at_gate.py)."""
+    from app.models import AdminUser
+
+    if AdminUser.query.filter_by(email="gaps.mgr@fm.in").first() is None:
+        make_user("gaps.mgr@fm.in", "manager", fkm.id)
     return headers(login(client, "gaps.mgr@fm.in"))
 
 
@@ -49,7 +54,7 @@ def entered(client, staff, fkm, **kw):
 def test_a_kid_not_through_the_gate_cannot_be_checked_out(client, staff, fkm):
     sign_waiver(client)
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    res = checkout(client, staff, ticket["checkinId"])
+    res = checkout(client, manager_headers(client, fkm), ticket["checkinId"])
     assert res.status_code == 409
     assert "hasn't entered" in res.get_json()["error"] and "Void the ticket" in res.get_json()["error"]
     assert visit(ticket).status == "checked_in"
@@ -71,7 +76,7 @@ def test_a_visit_closed_before_entry_is_reopened_at_the_gate(client, staff, fkm)
 
 def test_reception_refuses_a_second_visit_while_the_ticket_has_time(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    assert checkout(client, staff, ticket["checkinId"], leaving="return").status_code == 200
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="return").status_code == 200
     row = ticket_row(ticket)
     body = {"customerId": row.customer_id, "childIds": [row.child_id], "plannedDuration": 30, "paymentMethod": "cash"}
     refused = client.post("/api/checkins", json=body, headers=staff)
@@ -87,7 +92,7 @@ def test_reception_refuses_a_second_visit_while_the_ticket_has_time(client, staf
 def test_a_manager_override_closes_the_old_ticket(client, staff, fkm):
     mgr = manager_headers(client, fkm)
     ticket = entered(client, staff, fkm)
-    checkout(client, staff, ticket["checkinId"], leaving="return")
+    checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="return")
     row = ticket_row(ticket)
     body = {"customerId": row.customer_id, "childIds": [row.child_id], "plannedDuration": 30,
             "paymentMethod": "cash", "overrideTicket": True}
@@ -100,7 +105,7 @@ def test_a_manager_override_closes_the_old_ticket(client, staff, fkm):
 
 def test_the_gate_refuses_re_entry_while_the_kid_is_on_another_visit(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    checkout(client, staff, ticket["checkinId"], leaving="return")
+    checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="return")
     row = ticket_row(ticket)
     # Another open visit for the kid (as a reception check-in would make).
     db.session.add(CheckinSession(firm_id=fkm.id, customer_id=row.customer_id, child_id=row.child_id,
@@ -119,9 +124,9 @@ def test_checking_out_again_after_a_re_entry_gives_no_second_gift(client, staff,
     stock_gifts("Ball", stock=10)
     ticket = entered(client, staff, fkm)
     gift = {"returnGift": True, "returnGiftName": "Ball", "leaving": "return"}
-    assert checkout(client, staff, ticket["checkinId"], **gift).status_code == 200
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"], **gift).status_code == 200
     assert scan(client, staff, ticket["qrPayload"])["result"] == "reentry"
-    res = checkout(client, staff, ticket["checkinId"], **gift)
+    res = checkout(client, manager_headers(client, fkm), ticket["checkinId"], **gift)
     assert res.status_code == 200, res.get_json()
     db.session.expire_all()
     assert GiftOption.query.filter_by(firm_id=fkm.id, name="Ball").one().stock_quantity == 9
@@ -133,7 +138,7 @@ def test_checking_out_again_after_a_re_entry_gives_no_second_gift(client, staff,
 def test_a_re_entered_kid_shows_the_real_entry_time(client, staff, fkm):
     ticket = entered(client, staff, fkm)
     first_entry = ticket_row(ticket).entered_at
-    checkout(client, staff, ticket["checkinId"], leaving="return")
+    checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="return")
     scan(client, staff, ticket["qrPayload"])
     row = next(r for r in client.get("/api/checkins?status=checked_in", headers=staff).get_json()
                if r["id"] == ticket["checkinId"])
@@ -156,7 +161,7 @@ def test_the_live_floor_lists_who_came_in_through_the_gate(client, staff, fkm):
 
 def test_leaving_for_good_closes_the_ticket(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    assert checkout(client, staff, ticket["checkinId"], leaving="final").status_code == 200
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="final").status_code == 200
     assert ticket_row(ticket).status == "closed"
     res = scan(client, staff, ticket["qrPayload"])
     assert res["result"] == "already_used" and "checked out for the day" in res["message"]
@@ -169,17 +174,17 @@ def test_leaving_for_good_closes_the_ticket(client, staff, fkm):
 
 def test_coming_back_later_keeps_the_time(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    assert checkout(client, staff, ticket["checkinId"], leaving="return").status_code == 200
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="return").status_code == 200
     assert ticket_row(ticket).status == "exited"
     assert scan(client, staff, ticket["qrPayload"])["result"] == "reentry"
 
 
 def test_an_older_client_without_the_choice_keeps_the_ticket_open(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    assert checkout(client, staff, ticket["checkinId"]).status_code == 200
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"]).status_code == 200
     assert scan(client, staff, ticket["qrPayload"])["result"] == "reentry"
 
 
 def test_leaving_must_be_final_or_return(client, staff, fkm):
     ticket = entered(client, staff, fkm)
-    assert checkout(client, staff, ticket["checkinId"], leaving="maybe").status_code == 400
+    assert checkout(client, manager_headers(client, fkm), ticket["checkinId"], leaving="maybe").status_code == 400

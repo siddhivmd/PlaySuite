@@ -189,24 +189,61 @@ def _close_session(ticket, now):
     """Checks the linked play session out, the way a check-out by hand does
     (services.visits.check_out writes the invoice on the first exit only), so
     the kid moves from the Live Floor to Checked Out Today. A re-entry reopens
-    it (_reopen_session)."""
+    it (_reopen_session). Returns the checked-out session, or None."""
     if not ticket.checkin_id:
-        return
+        return None
     checkin = db.session.get(CheckinSession, ticket.checkin_id)
     if checkin is None or checkin.status != "checked_in":
-        return
+        return None
     firm = db.session.get(Firm, ticket.firm_id)
     try:
         visits.check_out(checkin, firm, return_gift=None, return_gift_name=None, socks_taken=None, at=now,
                          tab_note="Left through the gate without paying the café tab")
     except visits.VisitError:
         db.session.rollback()
-        return
+        return None
     if ticket.reentry_count and ticket.entered_at:
         # After a re-entry the check-in time was the floor's countdown base
         # (_reopen_session). Checked Out Today shows the real first entry;
         # the duration check_out recorded stays the minutes actually played.
         checkin.check_in_time = ticket.entered_at
+    return checkin
+
+
+def gift_question(checkin):
+    """The "Give a return gift?" question the gate asks after a kid's exit
+    closed their visit -- ticket kids leave through the gate, not the Live
+    Floor's check-out, so this is where it is answered (answer_gift). None
+    once it is answered (a re-entry's later exit keeps the first answer)."""
+    if checkin is None or checkin.status != "checked_out" or checkin.return_gift is not None:
+        return None
+    from ..models import GiftOption
+    from . import packages
+    from .features import new_features_enabled
+
+    used_up = bool(checkin.package_purchase_id) and packages.gifts_left(checkin.package_purchase_id) == 0
+    options = []
+    if not used_up:
+        query = GiftOption.query.filter(GiftOption.firm_id == checkin.firm_id, GiftOption.active.is_(True))
+        if new_features_enabled(checkin.firm_id):
+            query = query.filter(GiftOption.stock_quantity > 0)  # only gifts on the shelf
+        options = [o.name for o in query.order_by(GiftOption.name)]
+    return {"checkinId": checkin.id, "options": options, "packageUsedUp": used_up}
+
+
+def answer_gift(firm_id, checkin_id, given, name):
+    """Records the gate's answer to gift_question. Only for a visit that came
+    in on a gate ticket and hasn't been answered yet; a correction later goes
+    through reception's return-gift edit. Raises visits.VisitError."""
+    checkin = CheckinSession.query.filter_by(id=checkin_id, firm_id=firm_id).first()
+    if checkin is None or GateTicket.query.filter_by(checkin_id=checkin_id).first() is None:
+        raise visits.VisitError(404, "Visit not found")
+    visits.change_gift_guard(checkin)
+    if checkin.return_gift is not None:
+        raise visits.VisitError(409, "The return gift for this visit is already answered")
+    if given:
+        return visits.change_gift(checkin, return_gift=True, return_gift_name=name)
+    return visits.change_gift(checkin, return_gift=False)
 
 
 def exit_ticket_for_checkout(checkin_id, at, final=False):
@@ -413,9 +450,9 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         message = f"Goodbye {ticket.child_name}!" + (f" Overstayed {overstay} min." if overstay else "")
         if tab["amount"] > 0:
             message += f" Unpaid café tab {fm.inr(tab['amount'])} — collect before leaving."
-        _close_session(ticket, now)
+        closed = _close_session(ticket, now)
         return _result(ticket, "exit", message + note, "out", operator, code, manual, now,
-                       {"tab": tab, "overstayMinutes": overstay})
+                       {"tab": tab, "overstayMinutes": overstay, "giftQuestion": gift_question(closed)})
 
     # direction == "in"
     if ticket.inside:

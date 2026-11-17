@@ -232,6 +232,7 @@ def checkout_checkin(checkin_id):
         return jsonify({"error": "Not found"}), 404
     try:
         visits.check_out_guard(checkin)
+        visits.gate_exit_guard(checkin, g.current_admin.role)
     except VisitError as exc:
         return _refused(exc)
 

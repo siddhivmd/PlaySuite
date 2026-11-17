@@ -332,6 +332,12 @@ function renderFilteredPlaying() {
     const cancelBtn = (canManage && remainingMs > 0)
       ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askCancel(${item.id})"><i class="bi bi-x-circle"></i> Cancel/Refund</button>`
       : '';
+    // A kid in on a gate ticket or wristband leaves through the gate (the exit
+    // scan checks them out and asks about the return gift). Only a manager
+    // may check them out here: a lost band, or the scanner down.
+    const checkoutBtn = (item.gateInside && !canManage)
+      ? `<span class="adm-status-pill" title="Scan their ticket or wristband out at the gate"><i class="bi bi-door-open"></i> Exits at gate</span>`
+      : `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>`;
     const tr = document.createElement('tr');
     tr.className = statusClass;
     tr.innerHTML = `
@@ -345,7 +351,7 @@ function renderFilteredPlaying() {
         ${extendBtn}
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm ${admFeatureGateClass()}" data-feature="new" onclick="askAddSocks(${item.id})"><i class="bi bi-bag"></i> Add Socks</button>
         ${cancelBtn}
-        <button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>
+        ${checkoutBtn}
       </td>
     `;
     tbody.appendChild(tr);
