@@ -668,7 +668,9 @@ def capture_online(order, payment_id):
     _after_payment(booking, amount, first)
     over = fm.money(amount - owed)
     if over > 0.009 and booking.status not in ("cancelled", "refunded"):
-        booking.attention = (f"Overpaid by {fm.rupees(over)} (online payment of {fm.rupees(amount)} "
+        # Starts with REFUND_DUE like _flag_overpaid's note, so it is cleared
+        # the same way when the booking grows back to cover the money.
+        booking.attention = (f"{REFUND_DUE} {fm.rupees(over)} (online payment of {fm.rupees(amount)} "
                              f"arrived when only {fm.rupees(owed)} was due) — refund the difference.")
 
 

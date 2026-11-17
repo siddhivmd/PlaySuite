@@ -118,8 +118,9 @@ def test_an_order_above_the_balance_is_refused_before_money_moves(client, setup,
     paid = client.post(f"/api/party/bookings/{booking.id}/payments",
                        json={"method": "cash", "amount": float(booking.total)}, headers=manager)
     assert paid.status_code == 200
+    # Paying at the desk retires the open link, so the bank step refuses it.
     refused = _simulate(client, hold["checkout"]["orderRef"])
-    assert refused.status_code == 409 and "already paid in full" in refused.get_json()["error"]
+    assert refused.status_code == 410, refused.get_json()
     assert len(_payments(booking)) == 1
 
 
