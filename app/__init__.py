@@ -73,6 +73,9 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        # An emergency contact typed at the counter for the waiver link.
+        ("waiver_requests", "emergency_name", "VARCHAR(120) NULL"),
+        ("waiver_requests", "emergency_phone", "VARCHAR(30) NULL"),
         # The real first entry of a visit reopened by a gate re-entry.
         ("checkin_sessions", "first_entry_at", "DATETIME NULL"),
         ("pos_order_lines", "refunded_qty", "INT NOT NULL DEFAULT 0"),

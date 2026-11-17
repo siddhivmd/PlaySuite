@@ -373,6 +373,10 @@ class WaiverRequest(db.Model):
     parent_name = db.Column(db.String(200), nullable=False, default="")
     email = db.Column(db.String(255), nullable=False, default="")
     kids_json = db.Column(db.Text, nullable=False, default="[]")  # [{"childId": 3, "name": "Aarav"}, ...]
+    # Emergency contact typed at the counter (optional); otherwise the waiver
+    # fills in the one from the family's last signed waiver.
+    emergency_name = db.Column(db.String(120), nullable=True)
+    emergency_phone = db.Column(db.String(30), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     expires_at = db.Column(db.DateTime, nullable=False)

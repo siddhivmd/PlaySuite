@@ -28,6 +28,7 @@
             <th>Parent Name</th>
             <th>Mobile Number</th>
             <th>Total Visits</th>
+            <th>Waiver</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -35,6 +36,18 @@
     </div>
   </div>
 </main>
+
+<!-- The family's waiver: which kids are covered, and a pre-filled link
+     (QR / Sign at counter / Copy link) for the rest. -->
+<div class="adm-overlay-modal" id="waiverOverlay" style="display:none;">
+  <div class="adm-confirm-card" style="max-width:560px">
+    <div class="adm-confirm-title">Waiver — <span id="wvFamily"></span></div>
+    <div id="wvBox" class="adm-mt"></div>
+    <div class="adm-confirm-actions adm-mt">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" id="btnWaiverClose">Close</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts_extra %}
 <script>
@@ -66,7 +79,8 @@ async function renderCustomersList() {
       // a plain substring) rather than just one.
       const billNumbers = childCheckins.map((c) => c.billNumber).filter(Boolean).join(' ');
       return {
-        childId: child.id, childName: child.name, dob: child.dob,
+        childId: child.id, childName: child.name, dob: child.dob, parentId: child.parentId,
+        parentRawName: parent.name || '', email: parent.email || '',
         parentName, phone: parent.phone, altPhone: parent.altPhone || '', visits, billNumbers,
         parentRank: customerRank.has(child.parentId) ? customerRank.get(child.parentId) : Number.MAX_SAFE_INTEGER,
       };
@@ -84,7 +98,7 @@ function renderFilteredCustomers() {
   tb.innerHTML = '';
 
   if (rows.length === 0) {
-    tb.innerHTML = '<tr><td colspan="5" class="adm-table-empty">No kids match this filter.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="6" class="adm-table-empty">No kids match this filter.</td></tr>';
     return;
   }
 
@@ -96,11 +110,32 @@ function renderFilteredCustomers() {
         <td>${escapeHtml(formatParentName(row.parentName, row.phone))}</td>
         <td>${phoneCellHtml(row)}</td>
         <td>${row.visits}</td>
+        <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="openWaiver(${Number(row.parentId)})"><i class="bi bi-shield-check"></i> Waiver</button></td>
       </tr>`;
   });
 }
 
 document.getElementById('filterSearch').addEventListener('input', renderFilteredCustomers);
+
+// ── Family waiver ───────────────────────────────────────────────────────
+let waiverFamily = null;
+const familyWaiver = fmWaiverBox(document.getElementById('wvBox'), () => waiverFamily);
+function openWaiver(parentId) {
+  const rows = latestCustomerRows.filter((r) => r.parentId === parentId);
+  if (!rows.length || !/^\d{10}$/.test(rows[0].phone || '')) return;
+  waiverFamily = {
+    phone: rows[0].phone, parentName: rows[0].parentRawName, email: rows[0].email,
+    kids: rows.map((r) => ({ childId: r.childId, name: r.childName })),
+  };
+  document.getElementById('wvFamily').textContent = formatParentName(rows[0].parentRawName, rows[0].phone);
+  document.getElementById('wvBox').innerHTML = '';
+  document.getElementById('waiverOverlay').style.display = 'flex';
+  familyWaiver.refresh();
+}
+document.getElementById('btnWaiverClose').addEventListener('click', () => {
+  document.getElementById('waiverOverlay').style.display = 'none';
+  waiverFamily = null;
+});
 
 wireSearchSuggestions(
   document.getElementById('filterSearch'),

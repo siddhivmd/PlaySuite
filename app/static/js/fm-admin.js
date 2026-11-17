@@ -112,3 +112,93 @@ async function fmOpenAuthed(path) {
         showToast('Could not open the document.');
     }
 }
+
+// ── Waiver links ─────────────────────────────────────────────────────────
+// A pre-filled waiver link (/waiver?r=…) copied for the parent: sent on
+// WhatsApp or SMS by hand, it opens the waiver already filled in.
+async function fmCopyWaiverLink(url) {
+    const full = new URL(url, window.location.origin).href;
+    try {
+        await navigator.clipboard.writeText(full);
+        showToast('Waiver link copied ✓ — paste it to the parent');
+    } catch (e) {
+        window.prompt('Copy this waiver link for the parent:', full);
+    }
+}
+
+// The waiver box of the ticket counter, for any screen with a family:
+// which kids a signed waiver covers and, for the rest, a QR / Sign at
+// counter / Copy link that opens the waiver filled in with the family, the
+// kids and the emergency contact from their last waiver.
+//   box = fmWaiverBox(container, () => ({ phone, parentName, email, kids: [{childId, name}] }))
+//   box.refresh()   -- after the family or kids change
+function fmWaiverBox(container, getFamily) {
+    let seq = 0;
+    let link = { key: null, url: null };
+    const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+    async function linkFor(body) {
+        const key = JSON.stringify(body);
+        if (link.key === key && link.url) return link.url;
+        const res = await fmSend('/api/waivers/requests', 'POST', body);
+        link = { key, url: res.url };
+        return res.url;
+    }
+
+    async function refresh() {
+        const fam = getFamily() || {};
+        const kids = (fam.kids || []).filter((k) => k && k.name);
+        const mine = ++seq;
+        if (!fam.phone || !kids.length) { container.hidden = true; container.innerHTML = ''; return; }
+        container.hidden = false;
+        let w;
+        try { w = await fmGet(`/api/waivers/status?phone=${encodeURIComponent(fam.phone)}`); } catch (e) { return; }
+        if (mine !== seq) return;
+        if (!w.required) {
+            container.className = 'tc-waiver';
+            container.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Waivers are not required at this branch.</div>';
+            return;
+        }
+        const ids = new Set(w.coveredChildIds || []), names = new Set(w.coveredNames || []);
+        const covered = (k) => (k.childId && ids.has(k.childId)) || names.has(norm(k.name));
+        const missing = kids.filter((k) => !covered(k));
+        const tags = `<div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap">${kids.map((k) => covered(k)
+            ? `<span class="fm-tag fm-tag-green"><i class="bi bi-check-lg"></i> ${escapeHtml(k.name)}</span>`
+            : `<span class="fm-tag fm-tag-red"><i class="bi bi-x-lg"></i> ${escapeHtml(k.name)} not on waiver</span>`).join('')}</div>`;
+        if (!missing.length) {
+            container.className = 'tc-waiver is-ok';
+            container.innerHTML = `<i class="bi bi-shield-fill-check tc-waiver-icon" style="color:var(--adm-green)"></i>
+                <div class="tc-waiver-text"><strong>Waiver signed for every kid</strong>${tags}</div>`;
+            return;
+        }
+        container.className = 'tc-waiver is-missing';
+        container.innerHTML = `<div class="tc-waiver-qr" data-role="qr" style="display:grid;place-items:center;font-size:.8rem" aria-live="polite">Preparing QR…</div>
+            <div class="tc-waiver-text"><strong>${w.valid ? 'Add kids to the waiver' : 'Waiver needed for the gate'}</strong>${tags}
+              <div style="font-size:.9rem;margin-top:4px">The parent scans this QR (or opens the copied link) and signs. It opens the waiver already filled in with this family, the kids marked ✗ and their last emergency contact.</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-role="sign" disabled><i class="bi bi-pen"></i> Sign at counter</button>
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-role="copy" disabled><i class="bi bi-link-45deg"></i> Copy link</button>
+                <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-role="recheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
+              </div><div class="fm-error" data-role="error"></div></div>`;
+        const el = (role) => container.querySelector(`[data-role="${role}"]`);
+        el('recheck').onclick = refresh;
+        try {
+            const url = await linkFor({
+                phone: fam.phone, parentName: fam.parentName || '', email: fam.email || '',
+                kids: missing.map((k) => (k.childId ? { childId: k.childId, name: k.name } : { name: k.name })),
+            });
+            if (mine !== seq) return;
+            el('qr').outerHTML = `<img class="tc-waiver-qr" data-role="qr" src="/qr.svg?s=200&path=${encodeURIComponent(url)}" alt="QR code for the parent to open the waiver on their phone">`;
+            el('sign').disabled = false;
+            el('sign').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
+            el('copy').disabled = false;
+            el('copy').onclick = () => fmCopyWaiverLink(url);
+        } catch (err) {
+            if (mine !== seq) return;
+            el('qr').textContent = 'No QR';
+            el('error').textContent = err.message;
+        }
+    }
+
+    return { refresh };
+}

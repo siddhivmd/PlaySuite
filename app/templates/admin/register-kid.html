@@ -109,6 +109,9 @@
       <div class="adm-kid-chip-row" id="payKidChips"></div>
       <!-- A returning family that still owes on a café tab: a reminder to collect it. -->
       <div class="adm-refund-note adm-mt" id="payTabNote" hidden></div>
+      <!-- Waiver for these kids: signed, or a pre-filled link for the parent
+           (fm-admin.js fmWaiverBox). Check-in here doesn't need it; the gate does. -->
+      <div class="adm-mt" id="payWaiverBox" hidden></div>
 
       <div class="adm-form-stack adm-mt">
         <div>
@@ -829,8 +832,14 @@ async function showFamilyTabNote(customerId) {
   note.hidden = false;
 }
 
+const payWaiver = fmWaiverBox(document.getElementById('payWaiverBox'), () => (activeCustomer ? {
+  phone: activeCustomer.phone, parentName: activeCustomer.name || '', email: activeCustomer.email || '',
+  kids: selectedChildren.map((c) => ({ childId: c.id, name: c.name })),
+} : null));
+
 function goToPayment(restore) {
   showFamilyTabNote(activeCustomer && activeCustomer.id);
+  payWaiver.refresh();
   const chipRow = document.getElementById('payKidChips');
   chipRow.innerHTML = selectedChildren.map((c) => `<span class="adm-kid-chip">${escapeHtml(c.name)}</span>`).join('');
   const restoredPlans = {};

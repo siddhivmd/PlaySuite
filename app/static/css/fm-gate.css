@@ -40,13 +40,6 @@
 .tc-pass-price { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tc-pass-meta { font-size: .82rem; color: var(--adm-text-secondary); }
 
-.tc-waiver { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid var(--adm-border); background: #fafbfc; flex-wrap: wrap; }
-.tc-waiver.is-ok { background: var(--adm-green-soft); border-color: #b9e6c8; }
-.tc-waiver.is-missing { background: var(--fm-banana-soft); border-color: #f0d68a; }
-.tc-waiver-icon { font-size: 1.6rem; }
-.tc-waiver-text { flex: 1 1 200px; min-width: 0; }
-.tc-waiver-qr { width: 112px; height: 112px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid var(--adm-border); }
-
 .tc-summary { position: sticky; top: 12px; }
 .tc-lines { list-style: none; margin: 0; padding: 0; }
 .tc-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--adm-border); font-size: .95rem; }

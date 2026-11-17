@@ -398,11 +398,20 @@ def create_request(firm, data, by_name=None, now=None):
     email = str(data.get("email") or "").strip()
     if email and not is_valid_email(email):
         email = ""
+    # Optional, from the counter. Like the name and email, one that doesn't
+    # validate is left for the parent to fill in rather than refused.
+    emergency_name = tidy_name(str(data.get("emergencyName") or ""))
+    if not is_full_name(emergency_name) or has_markup_chars(emergency_name) \
+            or len(emergency_name) > NAME_MAX_LENGTH:
+        emergency_name = ""
+    emergency_phone = str(data.get("emergencyPhone") or "").strip()
+    if not is_valid_phone(emergency_phone) or emergency_phone == phone:
+        emergency_phone = ""
     row = WaiverRequest(
         firm_id=firm.id, token=secrets.token_hex(16), customer_id=customer.id if customer else None,
         phone=phone, parent_name=parent_name[:200], email=email[:255] or (customer.email or "" if customer else ""),
-        kids_json=json.dumps(kids), created_by_name=by_name, created_at=now,
-        expires_at=now + timedelta(hours=REQUEST_HOURS),
+        kids_json=json.dumps(kids), emergency_name=emergency_name or None, emergency_phone=emergency_phone or None,
+        created_by_name=by_name, created_at=now, expires_at=now + timedelta(hours=REQUEST_HOURS),
     )
     db.session.add(row)
     db.session.flush()
@@ -440,16 +449,45 @@ def request_for_ticket(ticket, now=None):
                           by_name="Gate", now=now)
 
 
+def last_signature(firm_id, phone=None, customer_id=None):
+    """The family's most recent waiver at this branch, of any version and
+    expired or not, or None -- what a new waiver can be filled in from."""
+    query = WaiverSignature.query.filter(WaiverSignature.firm_id == firm_id)
+    if customer_id and phone:
+        query = query.filter(db.or_(WaiverSignature.customer_id == customer_id, WaiverSignature.phone == phone))
+    elif customer_id:
+        query = query.filter(WaiverSignature.customer_id == customer_id)
+    elif phone:
+        query = query.filter(WaiverSignature.phone == phone)
+    else:
+        return None
+    return query.order_by(WaiverSignature.signed_at.desc(), WaiverSignature.id.desc()).first()
+
+
 def request_prefill(row):
     """What the waiver page fills in from a request: the family's details,
-    the requested kids (ticked) and the family's other kids (to tick)."""
+    the requested kids (ticked) and the family's other kids (to tick), and
+    the emergency contact and medical notes -- typed at the counter, else
+    from the family's last signed waiver (``fromLastWaiver`` says which, so
+    the page can ask the parent to check they're still right)."""
     family = Child.query.filter_by(parent_id=row.customer_id).order_by(Child.id).all() if row.customer_id else []
     requested = row.kids
     requested_ids = {k["childId"] for k in requested if k.get("childId")}
+    last = last_signature(row.firm_id, phone=row.phone, customer_id=row.customer_id)
+    emergency_name = row.emergency_name or (last.emergency_name if last else "") or ""
+    emergency_phone = row.emergency_phone or (last.emergency_phone if last else "") or ""
+    medical = (last.medical_notes if last else "") or ""
+    from_last = bool(last) and (
+        (not row.emergency_name and bool(last.emergency_name))
+        or (not row.emergency_phone and bool(last.emergency_phone)) or bool(medical))
     return {
-        "phone": row.phone, "parentName": row.parent_name, "email": row.email,
+        "phone": row.phone,
+        "parentName": row.parent_name or (last.parent_name if last else "") or "",
+        "email": row.email or (last.email if last else "") or "",
         "kids": requested,
         "otherKids": [{"childId": k.id, "name": k.name} for k in family if k.id not in requested_ids],
+        "emergencyName": emergency_name, "emergencyPhone": emergency_phone, "medicalNotes": medical,
+        "fromLastWaiver": from_last,
         "expiresAt": row.expires_at.isoformat() + "Z",
     }
 
