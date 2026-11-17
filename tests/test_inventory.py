@@ -250,7 +250,7 @@ def test_more_socks_than_in_stock_cannot_be_sold(client, firms, admin):
     }, headers=auth)
 
     assert response.status_code == 400
-    assert response.get_json()["error"] == "Only 2 pairs of socks left in Inventory."
+    assert response.get_json()["error"] == "Only 2 pairs of socks are left in Inventory."
     assert get_or_create_system_config(firms[0].id).socks_stock == 2
 
 
@@ -271,7 +271,7 @@ def test_a_return_gift_not_in_the_catalog_is_refused(client, firms, admin):
     response = check_out(client, auth, session["id"], {"returnGift": True, "returnGiftName": "Something ad-libbed"})
 
     assert response.status_code == 400, response.get_json()
-    assert response.get_json()["error"].endswith("is not in Inventory. Add it in Inventory first.")
+    assert response.get_json()["error"].endswith("is not in Inventory. Please add it in Inventory first.")
 
 
 def test_the_match_is_case_insensitive(client, firms, admin):

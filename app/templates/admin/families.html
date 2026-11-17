@@ -9,13 +9,13 @@
   <div class="adm-content">
     <div class="fm-toolbar">
       <div class="fm-grow">
-        <label class="adm-form-label" for="famSearch">Search by name, mobile, kid's name, ticket, wristband or booking number</label>
+        <label class="adm-form-label" for="famSearch">Search by name, mobile number, child's name, ticket, wristband or booking number</label>
         <input type="search" class="adm-form-control" id="famSearch" placeholder="e.g. 98765 43210, Aarav, TKT-FKM-…, FM-K7P3Q" autocomplete="off">
       </div>
     </div>
     <div class="adm-table-wrap">
       <table class="adm-table adm-table-simple">
-        <thead><tr><th>Parent</th><th>Mobile</th><th>Kids</th><th class="fm-num">Spent here</th><th class="fm-num">Open tab</th><th></th></tr></thead>
+        <thead><tr><th>Parent</th><th>Mobile</th><th>Children</th><th class="fm-num">Spent here</th><th class="fm-num">Open tab</th><th></th></tr></thead>
         <tbody id="famBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
       </table>
     </div>
@@ -37,7 +37,7 @@ async function loadFamilies() {
       <td class="fm-num">${fmMoney(f.spent)}</td>
       <td class="fm-num">${f.openTab ? `<span class="fm-tag fm-tag-yellow">${fmMoney(f.openTab)}</span>` : '—'}</td>
       <td><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/families/${f.id}">Open</a></td></tr>`).join('')
-      : `<tr><td colspan="6" class="adm-table-empty">${q ? 'No family matches that search.' : 'No families yet.'}</td></tr>`;
+      : `<tr><td colspan="6" class="adm-table-empty">${q ? 'No family matches this search.' : 'No families have been added yet.'}</td></tr>`;
   } catch (e) { showToast(e.message); }
 }
 searchEl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadFamilies, 250); });

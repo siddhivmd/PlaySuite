@@ -317,8 +317,8 @@ def test_a_negative_or_missing_refund_is_refused(client, firms):
     session = check_in(client, auth)
     for payload, expected in (
         ({"reason": "Emergency", "refundAmount": -1}, "cannot be negative"),
-        ({"reason": "Emergency"}, "required"),
-        ({"reason": "Emergency", "refundAmount": "some"}, "required"),
+        ({"reason": "Emergency"}, "enter the refund amount"),
+        ({"reason": "Emergency", "refundAmount": "some"}, "enter the refund amount"),
     ):
         response = client.post(f"/api/checkins/{session['id']}/cancel", json=payload, headers=auth)
         assert response.status_code == 400, payload
@@ -336,7 +336,7 @@ def test_the_reason_is_free_text_but_bounded(client, firms):
 
     empty = cancel(client, auth, blank["id"], reason="   ")
     assert empty.status_code == 400
-    assert "reason is required" in empty.get_json()["error"]
+    assert "enter a reason" in empty.get_json()["error"]
 
     overlong = cancel(client, auth, long_one["id"], reason="x" * 51)
     assert overlong.status_code == 400
@@ -413,7 +413,7 @@ def test_a_cancelled_session_cannot_be_cancelled_twice_or_checked_out(client, fi
 
     again = cancel(client, auth, session["id"])
     assert again.status_code == 409
-    assert "Already cancelled" in again.get_json()["error"]
+    assert "already been cancelled" in again.get_json()["error"]
 
     assert client.patch(f"/api/checkins/{session['id']}", json={}, headers=auth).status_code == 409
     assert client.get("/api/invoices", headers=auth).get_json() == [], "a cancelled session is never invoiced"

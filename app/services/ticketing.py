@@ -62,38 +62,38 @@ def apply_ticket_type(row, data, creating):
     if need("name"):
         name = (data.get("name") or "").strip()
         if not name or len(name) > 60:
-            raise fm.FmError("Enter a pass name (up to 60 characters)")
+            raise fm.FmError("Please enter a pass name of up to 60 characters.")
         clash = TicketType.query.filter(TicketType.firm_id == row.firm_id,
                                         db.func.lower(TicketType.name) == name.lower(),
                                         TicketType.id != (row.id or 0)).first()
         if clash:
-            raise fm.FmError("A pass with this name already exists", 409)
+            raise fm.FmError("A pass with this name already exists. Please choose a different name.", 409)
         row.name = name
     if "description" in data:
         row.description = (data.get("description") or "").strip()[:200]
-    for key, attr, lo, hi, label in (("minutes", "minutes", 15, 1440, "Play time (minutes)"),
-                                     ("minKids", "min_kids", 1, 100, "Minimum kids"),
-                                     ("sortOrder", "sort_order", 0, 999, "Sort order")):
+    for key, attr, lo, hi, label in (("minutes", "minutes", 15, 1440, "the play time in minutes"),
+                                     ("minKids", "min_kids", 1, 100, "the minimum number of children"),
+                                     ("sortOrder", "sort_order", 0, 999, "the order on the counter")):
         if need(key) and (key in data or attr != "sort_order"):
             value = data.get(key, 1 if key == "minKids" else None)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value \
                     or not lo <= int(value) <= hi:
-                raise fm.FmError(f"{label} must be a whole number from {lo} to {hi}")
+                raise fm.FmError(f"Please enter a whole number from {lo} to {hi} for {label}.")
             setattr(row, attr, int(value))
     if need("price"):
         price = data.get("price")
         if isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 <= price <= 100000:
-            raise fm.FmError("Enter a price from 0 to 1,00,000")
+            raise fm.FmError("Please enter a price from 0 to 1,00,000.")
         row.price = round(float(price), 2)
     if need("gstRate"):
         rate = data.get("gstRate", 18)
         if isinstance(rate, bool) or rate not in (0, 5, 12, 18, 28):
-            raise fm.FmError("GST rate must be 0, 5, 12, 18 or 28")
+            raise fm.FmError("Please choose a GST rate of 0, 5, 12, 18 or 28%.")
         row.gst_rate = rate
     if "color" in data:
         color = (data.get("color") or "").strip()
         if not HEX_COLOR.match(color):
-            raise fm.FmError("Colour must look like #0E7C66")
+            raise fm.FmError("Please enter the colour in the format #0E7C66.")
         row.color = color
     if "active" in data:
         row.active = bool(data["active"])
@@ -108,27 +108,28 @@ def _discount(subtotal, data, admin):
     raw = data.get("discount") or {}
     value = raw.get("value") or 0
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        raise fm.FmError("Discount must be a positive number")
+        raise fm.FmError("Please enter the discount as a positive number.")
     if not value:
         return 0.0, None
     kind = raw.get("type") or "percent"
     if kind == "percent":
         if value > 100:
-            raise fm.FmError("A percentage discount can't be more than 100%")
+            raise fm.FmError("A percentage discount cannot be more than 100%. Please enter a lower percentage.")
         amount = round(subtotal * float(value) / 100, 2)
     elif kind == "amount":
         amount = round(float(value), 2)
     else:
-        raise fm.FmError("Discount type must be percent or amount")
+        raise fm.FmError("Please choose whether the discount is a percentage or an amount.")
     if amount > subtotal:
-        raise fm.FmError("The discount can't be more than the bill")
+        raise fm.FmError("The discount cannot be more than the bill. Please enter a smaller discount.")
     reason = (raw.get("reason") or "").strip()[:120]
     if not reason:
-        raise fm.FmError("Give a reason for the discount")
+        raise fm.FmError("Please enter a reason for the discount.")
     if admin.role not in fm.MANAGERS:
         limit = fm.get_settings(admin.firm_id or g.firm_id).staff_discount_limit_percent
         if subtotal and amount / subtotal * 100 > limit + 1e-9:
-            raise fm.FmError(f"Reception can give up to {limit}% off. Ask a manager for more.", 403)
+            raise fm.FmError(f"Reception can give a discount of up to {limit}%. "
+                             "Please ask a manager for a larger discount.", 403)
     return amount, reason
 
 
@@ -153,20 +154,22 @@ def sell(firm, admin, data):
     try:
         type_id = int(data.get("ticketTypeId"))
     except (TypeError, ValueError):
-        raise fm.FmError("Choose a pass")
+        raise fm.FmError("Please choose a pass.")
     ticket_type = TicketType.query.filter_by(firm_id=firm.id, id=type_id, active=True).first()
     if ticket_type is None:
-        raise fm.FmError("That pass is not on sale", 404)
+        raise fm.FmError("This pass is not on sale. Please refresh the page and choose another pass.", 404)
     method = (data.get("paymentMethod") or "").strip().lower()
     if method not in SELL_METHODS:
-        raise fm.FmError("Payment method must be cash, UPI or card")
+        raise fm.FmError("Please choose a payment method: cash, UPI or card.")
     kids = data.get("kids") or []
     if not isinstance(kids, list) or not kids:
-        raise fm.FmError("Add at least one kid")
+        raise fm.FmError("Please add at least one child.")
     if len(kids) > MAX_KIDS_PER_ORDER:
-        raise fm.FmError(f"Up to {MAX_KIDS_PER_ORDER} kids per sale")
+        raise fm.FmError(f"A single sale can include up to {MAX_KIDS_PER_ORDER} children. "
+                         "Please sell the remaining tickets in a second sale.")
     if len(kids) < ticket_type.min_kids:
-        raise fm.FmError(f"{ticket_type.name} needs at least {ticket_type.min_kids} kids")
+        raise fm.FmError(f"{ticket_type.name} needs at least {ticket_type.min_kids} children. "
+                         "Please add more children or choose another pass.")
     phone = (data.get("phone") or "").strip()
     parent_name = (data.get("parentName") or "").strip()
     email = (data.get("email") or "").strip()
@@ -180,7 +183,8 @@ def sell(firm, admin, data):
         if waivers.active_version(firm.id) is not None and \
                 waivers.valid_signature(firm.id, phone=phone) is None:
             raise fm.FmError("This branch needs the waiver signed before the ticket is sold. "
-                             "Ask the parent to scan the waiver QR code, then sell.", 409)
+                             "Please ask the parent to scan the waiver QR code and sign, then complete the sale.",
+                             409)
     created = {}
 
     def assign():
@@ -191,19 +195,21 @@ def sell(firm, admin, data):
             if isinstance(kid, dict) and kid.get("childId"):
                 child = Child.query.filter_by(id=int(kid["childId"]), parent_id=customer.id).first()
                 if child is None:
-                    raise fm.FmError("A selected kid doesn't belong to this family")
+                    raise fm.FmError("One of the selected children is not on this family's record. "
+                                     "Please refresh the page and try again.")
             else:
                 name = kid.get("name") if isinstance(kid, dict) else kid
                 child = fm.find_or_create_child(customer, name, kid.get("age") if isinstance(kid, dict) else None)
             if child.id in seen:
-                raise fm.FmError(f"{child.name} is on the bill twice")
+                raise fm.FmError(f"{child.name} has been added to the bill twice. Please remove the duplicate.")
             seen.add(child.id)
             open_session = CheckinSession.query.filter_by(child_id=child.id, status="checked_in").first()
             if open_session:
                 unused = GateTicket.query.filter(GateTicket.checkin_id == open_session.id,
                                                  GateTicket.entered_at.is_(None)).first()
                 if unused is None:
-                    raise fm.FmError(f"{child.name} is already inside on another bill", 409)
+                    raise fm.FmError(f"{child.name} is already inside on another bill. "
+                                     "Please check them out before selling a new ticket.", 409)
                 # Sold earlier but never scanned in. Expired: its session is
                 # closed now and a new ticket can be sold. Still valid: a
                 # second sale would charge the family twice, so say which
@@ -211,8 +217,8 @@ def sell(firm, admin, data):
                 from .gate import refresh
                 if not refresh(unused, now):
                     raise fm.FmError(
-                        f"{child.name} already has an unused ticket ({unused.ticket_number}) — scan it at the "
-                        f"gate, or void it to sell a new one", 409)
+                        f"{child.name} already has an unused ticket ({unused.ticket_number}). Please scan it at "
+                        f"the gate, or void it before selling a new one.", 409)
             children.append(child)
 
         order = TicketOrder(
@@ -303,7 +309,7 @@ def new_band_code():
         code = "FM-" + fm.short_code(5)
         if not Wristband.query.filter_by(band_code=code).first():
             return code
-    raise fm.FmError("Could not allocate a wristband code, please retry", 503)
+    raise fm.FmError("A wristband code could not be created. Please try again.", 503)
 
 
 def wristband_for(ticket_id):
@@ -323,7 +329,8 @@ def record_print(ticket, admin, template, reason=None, replace=False):
     reason = (reason or "").strip()[:200]
     if band.print_count > 0:
         if admin.role not in fm.MANAGERS and not reason:
-            raise fm.FmError("This band was already printed. A reprint needs a reason or a manager.", 403)
+            raise fm.FmError("This wristband has already been printed. Please enter a reason for the reprint, "
+                             "or ask a manager to reprint it.", 403)
         if replace:
             band.status = "void"
             band = Wristband(firm_id=ticket.firm_id, ticket_id=ticket.id, band_code=new_band_code())

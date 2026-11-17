@@ -332,7 +332,7 @@ async function apiGet(url) {
         return await res.json();
     } catch (e) {
         console.warn('GET failed:', url, e);
-        if (e.name === 'AbortError') showToast('Could not reach the server — try again.');
+        if (e.name === 'AbortError') showToast('Could not reach the server. Please check your connection and try again.');
         return null;
     } finally {
         clear();
@@ -359,8 +359,8 @@ async function apiSend(url, method, body) {
         return { ok: res.ok, status: res.status, data };
     } catch (e) {
         const timedOut = e.name === 'AbortError';
-        if (timedOut) showToast('Could not reach the server — try again.');
-        return { ok: false, status: 0, data: { error: timedOut ? 'Request timed out.' : 'Could not reach the server.' } };
+        if (timedOut) showToast('Could not reach the server. Please check your connection and try again.');
+        return { ok: false, status: 0, data: { error: timedOut ? 'The request timed out. Please try again.' : 'Could not reach the server. Please check your connection and try again.' } };
     } finally {
         clear();
     }
@@ -383,7 +383,7 @@ async function fetchAndOpenReceipt(path, w) {
         if (res.status === 401) {
             if (w) w.close();
             handleUnauthorized();
-            showToast('Could not load this receipt.');
+            showToast('The receipt could not be loaded. Please try again.');
             return;
         }
         if (!res.ok) {
@@ -392,10 +392,10 @@ async function fetchAndOpenReceipt(path, w) {
             // The server's own wording is used so a cancelled session says it
             // was cancelled instead of pointing at a Check-Out list it can
             // never appear in.
-            let msg = 'Could not load this receipt.';
+            let msg = 'The receipt could not be loaded. Please try again.';
             if (res.status === 409) {
                 const body = await res.json().catch(() => null);
-                msg = (body && body.error) || 'The receipt is generated at check-out.';
+                msg = (body && body.error) || 'The receipt will be available after check-out.';
             }
             if (w) w.close();
             showToast(msg);
@@ -406,7 +406,7 @@ async function fetchAndOpenReceipt(path, w) {
         if (w) w.location = url; else window.open(url, '_blank');
     } catch (e) {
         if (w) w.close();
-        showToast(e.name === 'AbortError' ? 'Request timed out.' : 'Could not reach the server.');
+        showToast(e.name === 'AbortError' ? 'The request timed out. Please try again.' : 'Could not reach the server. Please check your connection and try again.');
     } finally {
         clear();
     }
@@ -438,22 +438,22 @@ function openRefundSlipPdf(checkinId) {
 async function revertCancellation(checkinId, childName, onSuccess) {
     if (!checkinId) return;
     const nameLabel = childName ? ` for "${childName}"` : '';
-    const confirmed = window.confirm(`Are you sure you want to revert the cancellation${nameLabel}?\n\nThis will restore the kid to active checked-in play and remove this cancellation record.`);
+    const confirmed = window.confirm(`Are you sure you want to revert the cancellation${nameLabel}?\n\nThis will restore the child to active play and remove this cancellation record.`);
     if (!confirmed) return;
 
     try {
         const { ok, data } = await apiSend(`/api/checkins/${encodeURIComponent(checkinId)}/revert`, 'POST', {});
         if (ok) {
-            showToast('Cancellation reverted successfully. Session restored.');
+            showToast('The cancellation has been reverted and the session has been restored.');
             if (typeof onSuccess === 'function') {
                 onSuccess(data);
             }
         } else {
-            alert(data && data.error ? data.error : 'Failed to revert cancellation.');
+            alert(data && data.error ? data.error : 'The cancellation could not be reverted. Please try again.');
         }
     } catch (err) {
         console.error(err);
-        alert('An error occurred while reverting the cancellation.');
+        alert('Something went wrong while reverting the cancellation. Please try again.');
     }
 }
 
@@ -960,8 +960,8 @@ function giftStockProblem(value, unchangedName) {
     if (!n) return null;
     if (unchangedName && normalizeGiftName(unchangedName) === n) return null;
     const hit = GIFT_CATALOG.find((g) => normalizeGiftName(g.name) === n);
-    if (!hit) return `${String(value).trim()} is not in Inventory. Add it in Inventory first.`;
-    if ((hit.stockQuantity || 0) <= 0) return `${hit.name} is out of stock. Restock it in Inventory first.`;
+    if (!hit) return `${String(value).trim()} is not in Inventory. Please add it in Inventory first.`;
+    if ((hit.stockQuantity || 0) <= 0) return `${hit.name} is out of stock. Please restock it in Inventory first.`;
     return null;
 }
 
@@ -1178,7 +1178,7 @@ function dobValidationError(value) {
     const text = (value || '').trim();
     if (!text) return null;
     const parsed = parseTypedDate(text);
-    if (!parsed) return 'Enter the date of birth as DD/MM/YYYY.';
+    if (!parsed) return 'Please enter the date of birth as DD/MM/YYYY.';
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     if (parsed > today) return 'Date of birth cannot be in the future.';
@@ -1200,10 +1200,10 @@ function dobValidationError(value) {
 // lookup too would strand the very records this stops anyone from adding more of.
 function mobileNumberValidationError(value, forLookup) {
     const text = (value || '').trim();
-    if (!text) return 'Enter a mobile number.';
-    if (!/^[0-9]+$/.test(text)) return 'Mobile number must contain digits only.';
-    if (text.length !== 10) return 'Enter a valid 10-digit mobile number.';
-    if (!forLookup && !/^[6-9]/.test(text)) return 'A mobile number starts with 6, 7, 8 or 9.';
+    if (!text) return 'Please enter a mobile number.';
+    if (!/^[0-9]+$/.test(text)) return 'The mobile number must contain digits only.';
+    if (text.length !== 10) return 'Please enter a valid 10-digit mobile number.';
+    if (!forLookup && !/^[6-9]/.test(text)) return 'A mobile number must start with 6, 7, 8 or 9.';
     return null;
 }
 
@@ -1264,7 +1264,7 @@ function socksInStock() {
 
 function socksStockNote(left) {
     if (left == null) return '';
-    if (left <= 0) return 'Socks are out of stock. Restock them in Inventory first.';
+    if (left <= 0) return 'Socks are out of stock. Please restock them in Inventory first.';
     return `${left} ${left === 1 ? 'pair' : 'pairs'} left in stock.`;
 }
 
@@ -1282,7 +1282,8 @@ function packageHoursNumber(minutes) {
 }
 
 function formatPackageHours(minutes) {
-    return `${packageHoursNumber(minutes)} h`;
+    const hours = packageHoursNumber(minutes);
+    return `${hours} ${hours === '1' ? 'hour' : 'hours'}`;
 }
 
 function formatPackageDate(iso) {
@@ -1492,10 +1493,10 @@ function mountPaymentPicker(groupEl, total) {
         // '' when the payment can be sent; otherwise what to tell reception.
         error() {
             if (picker.method() !== 'split' || amountDue <= 0) return '';
-            if (cashIn.value === '' || upiIn.value === '') return 'Enter how much was paid in cash and how much by UPI.';
+            if (cashIn.value === '' || upiIn.value === '') return 'Please enter how much was paid in cash and how much by UPI.';
             const cash = Number(cashIn.value);
             const upi = Number(upiIn.value);
-            if (!(cash > 0) || !(upi > 0)) return 'For Cash + UPI, both parts must be more than ₹0 — otherwise choose Cash or UPI.';
+            if (!(cash > 0) || !(upi > 0)) return 'For Cash + UPI, both parts must be more than ₹0. Otherwise, please choose Cash or UPI.';
             if (Math.abs(cash + upi - amountDue) > 0.005) return `Cash and UPI must add up to ${formatRupees(amountDue)}.`;
             return '';
         },
@@ -1596,7 +1597,7 @@ function initAccountsPage(role) {
                 pendingDeleteAccount = user;
                 // textContent, not innerHTML — name/email are admin-editable.
                 document.getElementById('deleteAcctMessage').textContent =
-                    `Delete ${roleLabel.toLowerCase()} account "${user.name || user.email}"? This cannot be undone.`;
+                    `Are you sure you want to delete the ${roleLabel.toLowerCase()} account "${user.name || user.email}"? This cannot be undone.`;
                 new bootstrap.Modal(document.getElementById('deleteAccountModal')).show();
             });
         });
@@ -1613,7 +1614,7 @@ function initAccountsPage(role) {
                 if (!ok) {
                     input.checked = !nextActive;
                     input.disabled = false;
-                    alert(data.error || 'Could not update this account.');
+                    alert(data.error || 'This account could not be updated. Please try again.');
                     return;
                 }
                 loadAccounts();
@@ -1667,7 +1668,7 @@ function initAccountsPage(role) {
             };
             const { ok, data } = await apiSend('/api/auth/users', 'POST', payload);
             if (!ok) {
-                alert(data.error || 'Could not create this account.');
+                alert(data.error || 'The account could not be created. Please try again.');
                 return;
             }
             bootstrap.Modal.getInstance(document.getElementById('addAccountModal')).hide();
@@ -1690,7 +1691,7 @@ function initAccountsPage(role) {
 
             const { ok, data } = await apiSend(`/api/auth/users/${id}`, 'PATCH', payload);
             if (!ok) {
-                alert(data.error || 'Could not update this account.');
+                alert(data.error || 'This account could not be updated. Please try again.');
                 return;
             }
             bootstrap.Modal.getInstance(document.getElementById('editAccountModal')).hide();
@@ -1707,7 +1708,7 @@ function initAccountsPage(role) {
             confirmDeleteBtn.disabled = false;
             bootstrap.Modal.getInstance(document.getElementById('deleteAccountModal')).hide();
             if (!ok) {
-                alert(data.error || 'Could not delete this account.');
+                alert(data.error || 'This account could not be deleted. Please try again.');
                 return;
             }
             pendingDeleteAccount = null;
@@ -1764,7 +1765,7 @@ function setupNameAndPhoneValidation() {
     document.querySelectorAll('input[type="text"][id*="Name"], input[type="text"][id*="name"]').forEach((input) => {
         if (NON_PERSON_NAME_FIELD_IDS.includes(input.id)) return;
         input.setAttribute('pattern', "\\p{L}[\\p{L}\\p{M} '.\\u2019\\-]*");
-        input.setAttribute('title', 'Only letters, spaces, apostrophes and hyphens are allowed');
+        input.setAttribute('title', 'Please use only letters, spaces, apostrophes and hyphens.');
         if (!input.hasAttribute('maxlength')) input.setAttribute('maxlength', '60');
 
         const validate = () => {
@@ -1791,8 +1792,8 @@ function setupNameAndPhoneValidation() {
         input.setAttribute('maxlength', '10');
         input.setAttribute('inputmode', 'numeric');
         input.setAttribute('title', forLookup
-            ? 'Enter a valid 10-digit mobile number'
-            : 'Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9');
+            ? 'Please enter a valid 10-digit mobile number.'
+            : 'Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.');
 
         input.addEventListener('input', () => {
             input.value = input.value.replace(/[^0-9]/g, '').slice(0, 10);
@@ -1904,8 +1905,8 @@ document.addEventListener('submit', async (event) => {
     const err = document.getElementById('cpError');
     const fail = (message) => { err.textContent = message; err.hidden = false; };
 
-    if (!current) return fail('Enter your current password.');
-    if (next.length < 6) return fail('The new password must be at least 6 characters.');
+    if (!current) return fail('Please enter your current password.');
+    if (next.length < 6) return fail('The new password must be at least 6 characters long.');
     if (next !== confirm) return fail('The new password and its confirmation do not match.');
     if (next === current) return fail('The new password must be different from the current one.');
 
@@ -1918,9 +1919,9 @@ document.addEventListener('submit', async (event) => {
     } finally {
         btn.disabled = false;
     }
-    if (!result.ok) return fail(result.data.error || 'Could not change the password.');
+    if (!result.ok) return fail(result.data.error || 'The password could not be changed. Please try again.');
     bootstrap.Modal.getOrCreateInstance(document.getElementById('changePasswordModal')).hide();
-    showToast('Password changed. Use the new password next time you sign in.');
+    showToast('Your password has been changed. Please use the new password the next time you sign in.');
 });
 
 
@@ -2088,7 +2089,7 @@ function extraGiftText(item) {
 
 function autoCheckoutBadgeHtml(item) {
     return item && item.autoCheckedOut
-        ? ' <span class="adm-status-pill adm-pill-sm adm-pill-auto" title="Checked out automatically after play time and the grace period ended">Auto</span>'
+        ? ' <span class="adm-status-pill adm-pill-sm adm-pill-auto" title="Checked out automatically after the play time and grace period ended.">Auto</span>'
         : '';
 }
 

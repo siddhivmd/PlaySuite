@@ -18,7 +18,7 @@
         <div class="fm-panel">
           <form class="gt-input-row" id="scanForm" autocomplete="off">
             <label class="fm-visually-hidden" for="scanInput">Scanned code</label>
-            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan now — or type a ticket / band code" autocomplete="off" spellcheck="false" autocapitalize="characters">
+            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan now, or type a ticket or band code" autocomplete="off" spellcheck="false" autocapitalize="characters">
             <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg"><i class="bi bi-arrow-return-left"></i> Check</button>
           </form>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px">
@@ -105,7 +105,7 @@ async function submitScan(code) {
   lastCode = code; lastAt = now; busy = true;
   try {
     const res = await apiSend('/api/gate/scan', 'POST', { code, direction });
-    if (!res.ok) throw new Error((res.data && res.data.error) || 'Scan failed');
+    if (!res.ok) throw new Error((res.data && res.data.error) || 'The scan could not be completed. Please try again.');
     showResult(res.data);
     loadStats();
   } catch (err) {
@@ -125,13 +125,13 @@ function showResult(r) {
     meta = `<div class="gt-result-who">${escapeHtml(t.childName)}</div>
       <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
   }
-  const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> Unpaid café tab ${fmMoney(r.tab.amount)} — collect at the café counter</div>` : '';
+  const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> There is an unpaid café tab of ${fmMoney(r.tab.amount)}. Please collect it at the café counter.</div>` : '';
   // No waiver for this kid: the parent can scan this to sign it, already
   // filled in with the family and this kid.
   const waiver = r.result === 'no_waiver' && r.waiverUrl
     ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
         <img src="/qr.svg?s=150&path=${encodeURIComponent(r.waiverUrl)}" alt="QR code for the parent to sign the waiver" style="width:120px;height:120px;background:#fff;border-radius:8px;padding:4px">
-        <span style="max-width:220px;text-align:left">Parent scans this to sign the waiver, then scan the ticket again.</span></div>` : '';
+        <span style="max-width:220px;text-align:left">Please ask the parent to scan this QR code and sign the waiver, then scan the ticket again.</span></div>` : '';
   const box = $('resultBox');
   box.className = `gt-result is-${r.result}`;
   box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
@@ -174,20 +174,20 @@ let heldCode = '', heldSeenAt = 0;
 $('btnCamera').addEventListener('click', async () => {
   if (stream) return stopCamera();
   if (!('BarcodeDetector' in window)) {
-    $('cameraNote').textContent = "This browser can't read QR codes from the camera. Camera scanning works on an Android phone or tablet, a Mac or a Chromebook (Chrome or Edge) — not on Windows. A USB scanner or a typed code always works.";
+    $('cameraNote').textContent = 'This browser cannot read QR codes from the camera. Camera scanning works in Chrome or Edge on an Android phone or tablet, a Mac or a Chromebook, but not on Windows. A USB scanner or a typed code always works.';
     return;
   }
   try {
     detector = new BarcodeDetector({ formats: ['qr_code', 'code_128'] });
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
   } catch (err) {
-    $('cameraNote').textContent = 'Could not open the camera: ' + (err.message || 'permission denied') + '. Use the scanner or type the code.';
+    $('cameraNote').textContent = 'The camera could not be opened (' + (err.message || 'permission denied') + '). Please use the scanner or type the code.';
     stream = null; return;
   }
   const video = $('cameraVideo');
   video.srcObject = stream; await video.play();
   $('cameraBox').hidden = false; $('cameraLabel').textContent = 'Stop camera';
-  $('cameraNote').textContent = 'Hold the QR code inside the frame.';
+  $('cameraNote').textContent = 'Please hold the QR code inside the frame.';
   heldCode = '';
   scanTimer = setInterval(async () => {
     if (busy || video.readyState < 2) return;

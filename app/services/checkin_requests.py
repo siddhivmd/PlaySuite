@@ -46,25 +46,25 @@ def parse_submission(data):
     phone = (data.get("phone") or "").strip() if isinstance(data.get("phone"), (str, type(None))) else ""
     alt_phone = (data.get("altPhone") or "").strip() if isinstance(data.get("altPhone"), (str, type(None))) else ""
     if not name or not is_full_name(name):
-        raise RequestError("Please enter your name")
+        raise RequestError("Please enter your name.")
     if not is_valid_phone(phone):
-        raise RequestError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9")
+        raise RequestError("Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.")
     error = alt_phone_error(alt_phone, phone)
     if error:
         raise RequestError(error)
     raw_kids = data.get("kids")
     if not isinstance(raw_kids, list) or not raw_kids:
-        raise RequestError("Add at least one kid")
+        raise RequestError("Please add at least one child.")
     if len(raw_kids) > MAX_KIDS:
-        raise RequestError(f"At most {MAX_KIDS} kids on one request")
+        raise RequestError(f"Please add no more than {MAX_KIDS} children to one request.")
     kids = []
     for raw in raw_kids:
         if not isinstance(raw, dict):
-            raise RequestError("Each kid must be an object")
+            raise RequestError("The details for each child are not in the right format.")
         kid_name = raw.get("name")
         kid_name = kid_name.strip() if isinstance(kid_name, str) else ""
         if not is_full_name(kid_name) or has_markup_chars(kid_name):
-            raise RequestError("Please enter each kid's name")
+            raise RequestError("Please enter each child's name.")
         gender = raw.get("gender") if isinstance(raw.get("gender"), str) else ""
         dob = raw.get("dob") if isinstance(raw.get("dob"), str) else ""
         gender, dob_date, error = parse_optional_kid_details(gender, dob)
@@ -72,7 +72,7 @@ def parse_submission(data):
             raise RequestError(error)
         plan = raw.get("plannedDuration")
         if isinstance(plan, bool) or plan not in (30, 60):
-            raise RequestError("Choose 30 or 60 minutes for each kid")
+            raise RequestError("Please choose 30 or 60 minutes for each child.")
         kids.append({
             "name": kid_name,
             "dob": dob_date.isoformat() if dob_date else None,
@@ -80,7 +80,7 @@ def parse_submission(data):
             "plannedDuration": plan,
         })
     if len({normalize_name(k["name"]) for k in kids}) != len(kids):
-        raise RequestError("Two kids have the same name")
+        raise RequestError("Two children have the same name. Please check the names and try again.")
     return name, phone, alt_phone or None, kids
 
 
@@ -176,7 +176,7 @@ def approve(request_row, admin, *, payment_method, upi_amount, expected_amount=N
     db.session.commit()
     if not claimed:
         db.session.refresh(request_row)
-        raise RequestError(f"This request was already {request_row.status}", status=409)
+        raise RequestError(f"This request has already been {request_row.status}.", status=409)
 
     participants_state = {}
 
@@ -221,7 +221,7 @@ def approve(request_row, admin, *, payment_method, upi_amount, expected_amount=N
 def reject(request_row, admin, reason):
     reason = (reason or "").strip()[:200]
     if has_markup_chars(reason):
-        raise RequestError("Reason cannot contain < or >")
+        raise RequestError("Reason cannot contain < or >.")
     claimed = CheckinRequest.query.filter_by(id=request_row.id, status="pending").update(
         {
             "status": "rejected", "decided_at": datetime.utcnow(),
@@ -232,7 +232,7 @@ def reject(request_row, admin, reason):
     db.session.commit()
     db.session.refresh(request_row)
     if not claimed:
-        raise RequestError(f"This request was already {request_row.status}", status=409)
+        raise RequestError(f"This request has already been {request_row.status}.", status=409)
     return request_row
 
 

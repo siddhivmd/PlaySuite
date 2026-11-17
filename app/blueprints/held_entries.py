@@ -62,10 +62,10 @@ def hold():
     data = request.get_json(silent=True) or {}
     form = data.get("form")
     if not isinstance(form, dict):
-        return jsonify({"error": "form is required"}), 400
+        return jsonify({"error": "The registration details are missing. Please try again."}), 400
     form_json = json.dumps(form)
     if len(form_json) > FORM_MAX_LENGTH:
-        return jsonify({"error": "This registration is too large to hold"}), 400
+        return jsonify({"error": "This registration is too large to hold. Please check it in instead."}), 400
 
     phone = form.get("phone") if isinstance(form.get("phone"), str) else ""
     parent_name = form.get("parentName") if isinstance(form.get("parentName"), str) else ""
@@ -74,8 +74,8 @@ def hold():
         k["name"].strip() for k in kids if isinstance(k, dict) and isinstance(k.get("name"), str) and k["name"].strip()
     )
     if not phone.strip() and not kid_names:
-        return jsonify({"error": "Enter the mobile number or a kid's name before holding"}), 400
-    for label, value in (("Parent name", parent_name), ("Kid name", kid_names)):
+        return jsonify({"error": "Please enter the mobile number or a child's name before holding."}), 400
+    for label, value in (("Parent name", parent_name), ("Child name", kid_names)):
         if has_markup_chars(value):
             return jsonify({"error": markup_chars_error(label)}), 400
 
@@ -91,7 +91,7 @@ def hold():
         if _hold_key(existing.phone, existing.kid_names) == wanted:
             db.session.rollback()
             return jsonify({
-                "error": "This registration is already in Held Entries. Pick it up from there.",
+                "error": "This registration is already in Held Entries. Please open it from there.",
                 "heldEntryId": existing.id,
             }), 409
     entry = HeldEntry(

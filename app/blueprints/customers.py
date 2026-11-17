@@ -70,7 +70,7 @@ def list_customers():
     # looks up one phone number at a time on the Register Kid screen.
     admin = g.current_admin
     if admin.role not in ("super_admin", "manager"):
-        return jsonify({"error": "Forbidden"}), 403
+        return jsonify({"error": "You do not have permission to perform this action."}), 403
 
     # The directory is per zone even though the customer records are shared:
     # a manager's "Customers" list means the families who have actually been
@@ -104,16 +104,16 @@ def create_customer():
     # only a number is complete. Anything actually typed still has to look
     # like a name rather than a stray digit or symbol.
     if name and not is_full_name(name):
-        return jsonify({"error": "Please enter a valid parent's name"}), 400
+        return jsonify({"error": "Please enter a valid parent's name."}), 400
     if not is_valid_phone(phone):
-        return jsonify({"error": "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9"}), 400
+        return jsonify({"error": "Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9."}), 400
     if email and not is_valid_email(email):
-        return jsonify({"error": "Please enter a valid email address"}), 400
+        return jsonify({"error": "Please enter a valid email address."}), 400
     error = alt_phone_error(alt_phone, phone)
     if error:
         return jsonify({"error": error}), 400
     if Customer.query.filter_by(phone=phone).first():
-        return jsonify({"error": "A customer with this phone number already exists"}), 409
+        return jsonify({"error": "A customer with this mobile number already exists."}), 409
 
     customer = Customer(name=name, phone=phone, alt_phone=alt_phone or None, email=email, address=address)
     db.session.add(customer)
@@ -130,12 +130,12 @@ def update_customer(customer_id):
     removes it."""
     customer = db.session.get(Customer, customer_id)
     if not customer:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This customer could not be found. Please search for the family again."}), 404
     data = request.get_json(silent=True) or {}
     if "name" in data:
         name = (data.get("name") or "").strip()
         if name and not is_full_name(name):
-            return jsonify({"error": "Please enter a valid parent's name"}), 400
+            return jsonify({"error": "Please enter a valid parent's name."}), 400
         customer.name = name
     if "altPhone" in data:
         alt_phone = (data.get("altPhone") or "").strip()

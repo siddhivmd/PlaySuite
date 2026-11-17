@@ -31,12 +31,12 @@
               <div><label class="adm-form-label" for="tcEmail">Email <span class="adm-text-secondary">(optional, for the e-ticket)</span></label><input type="email" class="adm-form-control" id="tcEmail" maxlength="200"></div>
             </div>
             <div>
-              <div class="adm-form-label">Kids on this ticket</div>
+              <div class="adm-form-label">Children on this ticket</div>
               <div class="tc-kids" id="kidList"></div>
               <form class="tc-add-kid adm-mt" id="addKidForm" autocomplete="off">
-                <label class="fm-visually-hidden" for="newKidName">New kid's name</label>
-                <input type="text" class="adm-form-control" id="newKidName" placeholder="Add a kid's name" maxlength="80">
-                <button type="submit" class="adm-btn adm-btn-secondary"><i class="bi bi-plus-lg"></i> Add kid</button>
+                <label class="fm-visually-hidden" for="newKidName">New child's name</label>
+                <input type="text" class="adm-form-control" id="newKidName" placeholder="Add a child's name" maxlength="80">
+                <button type="submit" class="adm-btn adm-btn-secondary"><i class="bi bi-plus-lg"></i> Add child</button>
               </form>
             </div>
             <div class="tc-waiver" id="waiverBox"></div>
@@ -61,7 +61,7 @@
                 <input type="number" class="adm-form-control" id="discountValue" min="0" step="1" placeholder="0" inputmode="decimal">
               </div>
             </div>
-            <div><label class="adm-form-label" for="discountReason">Reason for discount</label><input type="text" class="adm-form-control" id="discountReason" maxlength="120" placeholder="e.g. Birthday kid, loyalty"></div>
+            <div><label class="adm-form-label" for="discountReason">Reason for discount</label><input type="text" class="adm-form-control" id="discountReason" maxlength="120" placeholder="e.g. Birthday child, loyalty"></div>
           </div>
           <div class="adm-mt"><div class="adm-form-label">Paid via</div><div id="payMethod"></div></div>
         </div>
@@ -69,7 +69,7 @@
 
       <aside class="fm-panel tc-summary" aria-labelledby="sumTitle">
         <div class="fm-panel-head"><h2 class="fm-panel-title" id="sumTitle"><i class="bi bi-receipt"></i> Order summary</h2></div>
-        <ul class="tc-lines" id="sumLines"><li class="tc-sub"><span>Find a family and choose a pass</span></li></ul>
+        <ul class="tc-lines" id="sumLines"><li class="tc-sub"><span>Please find a family and choose a pass.</span></li></ul>
         <div class="fm-error" id="sellError" role="alert"></div>
         <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnSell" style="width:100%;margin-top:12px" disabled>
           <i class="bi bi-ticket-perforated"></i> <span id="sellLabel">Take payment &amp; issue tickets</span>
@@ -98,7 +98,7 @@
       <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-clock-history"></i> Today's ticket sales</h2></div>
       <div class="adm-table-wrap">
         <table class="adm-table">
-          <thead><tr><th>Time</th><th>Order</th><th>Family</th><th>Pass</th><th>Kids</th><th>Total</th><th>Paid via</th><th>By</th><th class="adm-col-action">Print</th></tr></thead>
+          <thead><tr><th>Time</th><th>Order</th><th>Family</th><th>Pass</th><th>Children</th><th>Total</th><th>Paid via</th><th>By</th><th class="adm-col-action">Print</th></tr></thead>
           <tbody id="salesBody"><tr><td colspan="9" class="adm-table-empty">No sales yet today.</td></tr></tbody>
         </table>
       </div>
@@ -163,15 +163,15 @@ async function init() {
 }
 
 function renderPasses() {
-  if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">No passes on sale. A manager can add them in Passes &amp; Waivers.</div>'; return; }
+  if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">There are no passes on sale. A manager can add them in Passes &amp; Waivers.</div>'; return; }
   const n = selectedKids().length || 1;
   $('passList').innerHTML = passes.map((p) => {
     const tooFew = n < p.minKids;
     return `<button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}">
       <span class="tc-pass-name">${escapeHtml(p.name)}</span>
-      <span class="tc-pass-price">${fmMoney(p.price)}<span class="tc-pass-meta"> / kid</span></span>
-      <span class="tc-pass-meta">${escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} kids` : ''}</span>
-      ${tooFew ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Needs ${p.minKids}+ kids</span>` : ''}
+      <span class="tc-pass-price">${fmMoney(p.price)}<span class="tc-pass-meta"> / child</span></span>
+      <span class="tc-pass-meta">${escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} children` : ''}</span>
+      ${tooFew ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Needs ${p.minKids}+ children</span>` : ''}
     </button>`;
   }).join('');
 }
@@ -188,7 +188,7 @@ $('phoneForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const phone = $('tcPhone').value.trim();
   $('phoneError').textContent = '';
-  if (!/^[6-9]\d{9}$/.test(phone)) { $('phoneError').textContent = 'Enter a valid 10-digit mobile number starting with 6–9.'; return; }
+  if (!/^[6-9]\d{9}$/.test(phone)) { $('phoneError').textContent = 'Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.'; return; }
   try {
     family = await fmGet(`/api/tickets/family?phone=${phone}`);
   } catch (err) { $('phoneError').textContent = err.message; return; }
@@ -206,11 +206,11 @@ $('phoneForm').addEventListener('submit', async (e) => {
 function renderKids() {
   renderWaiver();  // which of the selected kids the waiver covers
   if (!kids.length) {
-    $('kidList').innerHTML = `<span class="adm-text-secondary">${family && family.found ? 'No kids on file yet' : 'New family'} — add each kid's name below.</span>`;
+    $('kidList').innerHTML = `<span class="adm-text-secondary">${family && family.found ? 'There are no children on file yet' : 'This is a new family'}. Please add each child's name below.</span>`;
     return;
   }
   $('kidList').innerHTML = kids.map((k, i) => `
-    <label class="tc-kid ${k.on && !k.blocked ? 'is-on' : ''} ${k.blocked ? 'is-blocked' : ''}" title="${k.blocked ? 'Already has an open ticket today' : ''}">
+    <label class="tc-kid ${k.on && !k.blocked ? 'is-on' : ''} ${k.blocked ? 'is-blocked' : ''}" title="${k.blocked ? 'This child already has an open ticket today.' : ''}">
       <input type="checkbox" data-i="${i}" ${k.on && !k.blocked ? 'checked' : ''} ${k.blocked ? 'disabled' : ''}>
       ${escapeHtml(k.name)}${k.blocked ? ' <span class="fm-tag fm-tag-yellow">has ticket</span>' : ''}
       ${!k.childId ? `<button type="button" class="tc-kid-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(k.name)}">×</button>` : ''}
@@ -232,7 +232,7 @@ $('kidList').addEventListener('click', (e) => {
 $('addKidForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('newKidName').value.trim().replace(/\s+/g, ' ');
-  if (!isFullName(name)) { $('phoneError').textContent = "Please enter the kid's name (letters only)."; return; }
+  if (!isFullName(name)) { $('phoneError').textContent = "Please enter the child's name using letters only."; return; }
   if (kids.some((k) => k.name.toLowerCase() === name.toLowerCase())) { $('phoneError').textContent = `${name} is already on the list.`; return; }
   $('phoneError').textContent = '';
   kids.push({ name, on: true, blocked: false });
@@ -288,22 +288,22 @@ function renderWaiver() {
     : `<span class="fm-tag fm-tag-red"><i class="bi bi-x-lg"></i> ${escapeHtml(k.name)} not on waiver</span>`).join('')}</div>` : '';
   if (!chosen.length) {
     box.className = 'tc-waiver';
-    box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Select the kids to see whether their waiver is signed.</div>';
+    box.innerHTML = '<i class="bi bi-shield tc-waiver-icon"></i><div class="tc-waiver-text">Please select the children to see whether their waiver is signed.</div>';
     return;
   }
   if (!missing.length) {
     const s = w.signature;
     box.className = 'tc-waiver is-ok';
     box.innerHTML = `<i class="bi bi-shield-fill-check tc-waiver-icon" style="color:var(--adm-green)"></i>
-      <div class="tc-waiver-text"><strong>Waiver signed for every kid selected</strong>${s ? `<div class="adm-text-secondary" style="font-size:.85rem">By ${escapeHtml(s.parentName)} (v${s.versionNumber}), valid until ${fmDate(s.expiresAt)}</div>` : ''}${kidLine}</div>`;
+      <div class="tc-waiver-text"><strong>Waiver signed for every selected child</strong>${s ? `<div class="adm-text-secondary" style="font-size:.85rem">By ${escapeHtml(s.parentName)} (v${s.versionNumber}), valid until ${fmDate(s.expiresAt)}</div>` : ''}${kidLine}</div>`;
     return;
   }
   const resign = w.needsResign && !w.valid
-    ? `<div style="font-size:.9rem;color:var(--adm-yellow)"><i class="bi bi-arrow-repeat"></i> The waiver text was updated (now v${w.activeVersion}; this family signed v${w.olderVersion}). They need to sign the new version.</div>` : '';
+    ? `<div style="font-size:.9rem;color:var(--adm-yellow)"><i class="bi bi-arrow-repeat"></i> The waiver text was updated to v${w.activeVersion}, and this family signed v${w.olderVersion}. The parent needs to sign the new version.</div>` : '';
   box.className = 'tc-waiver is-missing';
   box.innerHTML = `<div class="tc-waiver-qr" id="waiverQr" style="display:grid;place-items:center;font-size:.8rem" aria-live="polite">Preparing QR…</div>
-    <div class="tc-waiver-text"><strong>${w.valid ? 'Add kids to the waiver' : 'Waiver needed before entry'}</strong>${kidLine}${resign}
-      <div style="font-size:.9rem;margin-top:4px">Ask the parent to scan this QR and sign. It opens the waiver already filled in with this family and the kids marked ✗. You can still sell now: the gate checks each kid at entry.</div>
+    <div class="tc-waiver-text"><strong>${w.valid ? 'Add children to the waiver' : 'Waiver needed before entry'}</strong>${kidLine}${resign}
+      <div style="font-size:.9rem;margin-top:4px">Please ask the parent to scan this QR code and sign. It opens the waiver already filled in with this family and the children marked ✗. You can still complete the sale now, as the gate checks each child at entry.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter" disabled><i class="bi bi-pen"></i> Sign at counter</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRecheck"><i class="bi bi-arrow-repeat"></i> Check again</button>
@@ -317,7 +317,7 @@ function renderWaiver() {
     $('btnSignCounter').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
   }).catch((err) => {
     if (seq !== waiverLinkSeq || !$('waiverLinkError')) return;
-    $('waiverQr').textContent = 'No QR';
+    $('waiverQr').textContent = 'QR code unavailable';
     $('waiverLinkError').textContent = err.message;
   });
 }
@@ -333,7 +333,7 @@ async function recheckWaiver() {
     if (k) k.childId = wk.childId;
   });
   renderWaiver();
-  if (before && !missingKids().length) showToast('Waiver received ✓');
+  if (before && !missingKids().length) showToast('The waiver has been received.');
 }
 // The link carries the parent's name and email: a fresh one after they change.
 ['tcParent', 'tcEmail'].forEach((id) => $(id).addEventListener('change', renderWaiver));
@@ -360,7 +360,7 @@ function renderSummary() {
   const q = pricing();
   $('sellError').textContent = '';
   if (!q) {
-    $('sumLines').innerHTML = `<li class="tc-sub"><span>${!family ? 'Find a family first' : !selectedKids().length ? 'Select at least one kid' : 'Choose a pass'}</span></li>`;
+    $('sumLines').innerHTML = `<li class="tc-sub"><span>${!family ? 'Please find a family first.' : !selectedKids().length ? 'Please select at least one child.' : 'Please choose a pass.'}</span></li>`;
     $('btnSell').disabled = true;
     $('sellLabel').textContent = SELL_LABEL;  // never the last sale's amount and method
     return;
@@ -377,7 +377,7 @@ function renderSummary() {
     <li class="tc-sub"><span>${selectedKids().map((k) => escapeHtml(k.name)).join(', ')}</span><span>${fmMethod(payMethod)}</span></li>`;
   const tooFew = q.n < q.p.minKids;
   $('btnSell').disabled = tooFew;
-  if (tooFew) $('sellError').textContent = `${q.p.name} needs at least ${q.p.minKids} kids.`;
+  if (tooFew) $('sellError').textContent = `${q.p.name} needs at least ${q.p.minKids} children. Please add more children or choose another pass.`;
   $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
 }
 ['discountValue', 'discountReason'].forEach((id) => $(id).addEventListener('input', renderSummary));

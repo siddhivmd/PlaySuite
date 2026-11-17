@@ -146,7 +146,7 @@ def next_number(model, column, prefix, firm=None):
         number = f"{prefix}-{firm.code}-{day}-{short_code()}"
         if not model.query.filter(column == number).first():
             return number
-    raise FmError("Could not allocate a document number, please retry", 503)
+    raise FmError("A document number could not be created. Please try again.", 503)
 
 
 # ── Request context ────────────────────────────────────────────────────────
@@ -204,10 +204,10 @@ def record_payment(firm, *, source_type, source_id, customer_id, method, amount,
     from ..fm_models import FM_PAYMENT_METHODS
 
     if method not in FM_PAYMENT_METHODS:
-        raise FmError("Payment method must be cash, UPI, card or online")
+        raise FmError("Please choose a payment method: cash, UPI, card or online.")
     amount = money(amount)
     if amount <= 0:
-        raise FmError("Amount must be more than zero")
+        raise FmError("The amount must be more than zero.")
     row = Payment(
         firm_id=firm.id,
         payment_number=next_number(Payment, Payment.payment_number,
@@ -244,15 +244,16 @@ def find_or_create_customer(phone, name="", email=""):
     treats them. Does not commit."""
     phone = (phone or "").strip()
     if not is_valid_phone(phone):
-        raise FmError("Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9", field="phone")
+        raise FmError("Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.", field="phone")
     name = tidy_name(name)
     if name and not is_full_name(name):
-        raise FmError("Please enter a valid parent's name", field="parentName")
+        raise FmError("Please enter a valid parent's name.", field="parentName")
     if len(name) > NAME_MAX_LENGTH:
-        raise FmError(f"The parent's name is too long (up to {NAME_MAX_LENGTH} characters)", field="parentName")
+        raise FmError(f"The parent's name is too long. Please use up to {NAME_MAX_LENGTH} characters.",
+                      field="parentName")
     email = (email or "").strip()
     if email and not is_valid_email(email):
-        raise FmError("Please enter a valid email address", field="email")
+        raise FmError("Please enter a valid email address.", field="email")
     customer = Customer.query.filter_by(phone=phone).first()
     if customer is None:
         customer = Customer(name=name, phone=phone, email=email, address="")
@@ -280,7 +281,7 @@ def kid_age(age):
     elif isinstance(age, float) and age.is_integer():
         age = int(age)
     if isinstance(age, bool) or not isinstance(age, int) or not 0 <= age <= KID_MAX_AGE:
-        raise FmError(f"A kid's age must be a whole number from 0 to {KID_MAX_AGE}")
+        raise FmError(f"A child's age must be a whole number from 0 to {KID_MAX_AGE}.")
     return age
 
 
@@ -291,9 +292,10 @@ def find_or_create_child(customer, name, age=None):
     "ZOË" would not have matched "Zoë"."""
     name = tidy_name(name if isinstance(name, str) else "")
     if not is_full_name(name):
-        raise FmError("Please enter each kid's name", field="children")
+        raise FmError("Please enter each child's name.", field="children")
     if len(name) > NAME_MAX_LENGTH:
-        raise FmError(f"A kid's name is too long (up to {NAME_MAX_LENGTH} characters)", field="children")
+        raise FmError(f"A child's name is too long. Please use up to {NAME_MAX_LENGTH} characters.",
+                      field="children")
     age = kid_age(age)
     key = normalize_name(name)
     child = next((c for c in Child.query.filter_by(parent_id=customer.id).order_by(Child.id)
@@ -323,9 +325,9 @@ def parse_ist_day(value, default=None):
     except ValueError:
         day = None
     if day is None:
-        raise FmError("date must be YYYY-MM-DD")
+        raise FmError("Please enter the date in the format YYYY-MM-DD.")
     if not FIRST_DAY <= day <= LAST_DAY:
-        raise FmError(f"Choose a date between {FIRST_DAY.year} and {LAST_DAY.year}")
+        raise FmError(f"Please choose a date between {FIRST_DAY.year} and {LAST_DAY.year}.")
     return day
 
 

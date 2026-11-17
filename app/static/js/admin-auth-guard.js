@@ -527,8 +527,8 @@ function runAdminSessionCheck(attempt) {
                     dispatchSessionReady(admin);
                     console.error('Branch selection is not sticking on the server.');
                     alert(
-                        'Could not settle on a branch. Please sign out and sign in again, ' +
-                        'and tell your developer if it keeps happening.'
+                        'The selected branch could not be confirmed. Please sign out and sign in again, ' +
+                        'and contact technical support if this keeps happening.'
                     );
                     return;
                 }

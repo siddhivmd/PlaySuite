@@ -52,11 +52,11 @@ EMAIL_MAX_LENGTH = 255  # admin_users.email
 def _password_problem(password):
     """Why ``password`` can't be used for a staff account, or None."""
     if not isinstance(password, str):
-        return "Passwords must be text"
+        return "The password must be sent as text."
     if len(password) < MIN_PASSWORD_LENGTH:
-        return f"The password must be at least {MIN_PASSWORD_LENGTH} characters"
+        return f"The password must be at least {MIN_PASSWORD_LENGTH} characters long."
     if password.strip() != password:
-        return "The password cannot start or end with a space"
+        return "The password cannot start or end with a space."
     return None
 
 
@@ -81,23 +81,23 @@ def login():
     email = data.get("email") or ""
     password = data.get("password") or ""
     if not isinstance(email, str) or not isinstance(password, str):
-        return jsonify({"error": "Invalid email or password"}), 401
+        return jsonify({"error": "The email or password is incorrect. Please try again."}), 401
     email = email.strip().lower()[:255]
     ip = ratelimit.client_ip()
 
     if login_blocked(email, ip):
         minutes = int(LOGIN_WINDOW.total_seconds() // 60)
-        return jsonify({"error": f"Too many wrong passwords. Wait {minutes} minutes and try again."}), 429
+        return jsonify({"error": f"Too many incorrect password attempts. Please wait {minutes} minutes and try again."}), 429
 
     admin = AdminUser.query.filter_by(email=email).first()
     if not admin or not check_password_hash(admin.password_hash, password):
         ratelimit.record("login_ip", ip)
         ratelimit.record("login_email_ip", f"{email}|{ip}")
         db.session.commit()
-        return jsonify({"error": "Invalid email or password"}), 401
+        return jsonify({"error": "The email or password is incorrect. Please try again."}), 401
     ratelimit.clear("login_email_ip", f"{email}|{ip}")
     if not admin.active:
-        return jsonify({"error": "This account has been deactivated"}), 403
+        return jsonify({"error": "This account has been deactivated. Please contact your manager or the Admin."}), 403
 
     token = issue_jwt(admin)
     result = admin.to_dict()
@@ -149,7 +149,7 @@ def _with_active_firm(admin):
 def me():
     admin = get_current_admin()
     if not admin:
-        return jsonify({"error": "Authentication required"}), 401
+        return jsonify({"error": "Please sign in to continue."}), 401
     return jsonify(_with_active_firm(admin))
 
 
@@ -164,7 +164,7 @@ def set_active_firm():
     """
     data = request.get_json(silent=True) or {}
     if "firmId" not in data:
-        return jsonify({"error": "firmId is required"}), 400
+        return jsonify({"error": "Please choose a branch."}), 400
     try:
         set_session_firm(data.get("firmId"))
     except FirmScopeError as exc:
@@ -209,12 +209,12 @@ def _resolve_target_firm(raw_firm_id):
     exactly one of which is None."""
     firm_id = _parse_firm_id(raw_firm_id)
     if firm_id is None:
-        return None, (jsonify({"error": "Select which branch this account is for"}), 400)
+        return None, (jsonify({"error": "Please choose which branch this account is for."}), 400)
     firm = db.session.get(Firm, firm_id)
     if not firm:
-        return None, (jsonify({"error": "Branch not found"}), 404)
+        return None, (jsonify({"error": "This branch could not be found. Please refresh the page and try again."}), 404)
     if not firm.active:
-        return None, (jsonify({"error": "This branch is no longer active"}), 400)
+        return None, (jsonify({"error": "This branch is no longer active. Please choose another branch."}), 400)
     return firm, None
 
 
@@ -243,26 +243,26 @@ def create_admin_user():
     data = request.get_json(silent=True) or {}
     email, password, name, role = (data.get(k) or "" for k in ("email", "password", "name", "role"))
     if not all(isinstance(v, str) for v in (email, password, name, role)):
-        return jsonify({"error": "Name, email, password and role must be text"}), 400
+        return jsonify({"error": "The name, email, password and role must be sent as text."}), 400
     email = email.strip().lower()
     name = name.strip()
     role = role.strip()
 
     if not email or not password or not name:
-        return jsonify({"error": "name, email and password are required"}), 400
+        return jsonify({"error": "Please enter a name, email address and password."}), 400
     if has_markup_chars(name):
         return jsonify({"error": markup_chars_error("Name")}), 400
     if len(email) > EMAIL_MAX_LENGTH or not STAFF_EMAIL_RE.match(email):
-        return jsonify({"error": "Enter a valid email address, like name@example.com"}), 400
+        return jsonify({"error": "Please enter a valid email address, such as name@example.com."}), 400
     problem = _password_problem(password)
     if problem:
         return jsonify({"error": problem}), 400
     if role not in ASSIGNABLE_ROLES:
-        return jsonify({"error": "role must be one of: " + ", ".join(ASSIGNABLE_ROLES)}), 400
+        return jsonify({"error": "Please choose a valid role (one of: " + ", ".join(ASSIGNABLE_ROLES) + ")."}), 400
     if g.current_admin.role == "manager" and role not in MANAGER_CREATABLE_ROLES:
-        return jsonify({"error": "Forbidden"}), 403
+        return jsonify({"error": "You do not have permission to perform this action."}), 403
     if AdminUser.query.filter_by(email=email).first():
-        return jsonify({"error": "An account with this email already exists"}), 409
+        return jsonify({"error": "An account with this email address already exists. Please use a different email address."}), 409
 
     # Which branch this manager/staff member works at. Taken from the body
     # rather than from g.firm_id: creating an account is exactly the moment the
@@ -284,9 +284,9 @@ def create_admin_user():
     if g.current_admin.role == "manager":
         requested = _parse_firm_id(raw_firm_id)
         if requested is None:
-            return jsonify({"error": "Select which branch this account is for"}), 400
+            return jsonify({"error": "Please choose which branch this account is for."}), 400
         if requested != g.firm_id:
-            return jsonify({"error": "Forbidden"}), 403
+            return jsonify({"error": "You do not have permission to perform this action."}), 403
     firm, error = _resolve_target_firm(raw_firm_id)
     if error:
         return error
@@ -312,24 +312,24 @@ def update_admin_user(user_id):
         return refusal
     user = db.session.get(AdminUser, user_id)
     if not user:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
     if user.role == "super_admin":
-        return jsonify({"error": "Admin accounts cannot be edited here"}), 403
+        return jsonify({"error": "Admin accounts cannot be edited here."}), 403
     # A zone-scoped admin session can only touch its own zone's accounts. Same
     # reasoning as security.get_scoped: answer 404 rather than confirming that
     # the account exists somewhere they can't see.
     if g.firm_id is not None and user.firm_id != g.firm_id:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
     # Same "answer 404, not 403" reasoning for a manager reaching a fellow
     # manager's account: it exists, just not somewhere this login can see it.
     if g.current_admin.role == "manager" and user.role not in MANAGER_CREATABLE_ROLES:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
 
     data = request.get_json(silent=True) or {}
     # Before anything is changed, so a refused rename leaves the rest of the
     # edit unapplied too.
     if data.get("name") is not None and not isinstance(data.get("name"), str):
-        return jsonify({"error": "Name must be text"}), 400
+        return jsonify({"error": "The name must be sent as text."}), 400
     if has_markup_chars(data.get("name")):
         return jsonify({"error": markup_chars_error("Name")}), 400
     # A reset is held to the same rule as a password chosen by its owner. A
@@ -346,9 +346,9 @@ def update_admin_user(user_id):
     sign_out_everywhere = bool(new_password)
     if "role" in data:
         if g.current_admin.role == "manager":
-            return jsonify({"error": "Forbidden"}), 403
+            return jsonify({"error": "You do not have permission to perform this action."}), 403
         if data["role"] not in ASSIGNABLE_ROLES:
-            return jsonify({"error": "role must be one of: " + ", ".join(ASSIGNABLE_ROLES)}), 400
+            return jsonify({"error": "Please choose a valid role (one of: " + ", ".join(ASSIGNABLE_ROLES) + ")."}), 400
         user.role = data["role"]
     if "active" in data:
         next_active = bool(data["active"])
@@ -364,7 +364,8 @@ def update_admin_user(user_id):
             ).first()
             if still_playing:
                 return jsonify({
-                    "error": f"Kid under this {user.role} is currently playing and cannot be disabled."
+                    "error": "A child checked in by this account is currently playing, so the account cannot be "
+                         "disabled yet. Please check the child out first."
                 }), 409
         if next_active != user.active:
             sign_out_everywhere = True
@@ -391,7 +392,7 @@ def update_admin_user(user_id):
     # alone would reject those outright the moment a client serialised it.
     if data.get("firmId") is not None:
         if g.current_admin.role == "manager":
-            return jsonify({"error": "Forbidden"}), 403
+            return jsonify({"error": "You do not have permission to perform this action."}), 403
         firm, error = _resolve_target_firm(data.get("firmId"))
         if error:
             return error
@@ -418,23 +419,23 @@ def delete_admin_user(user_id):
         return refusal
     user = db.session.get(AdminUser, user_id)
     if not user:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
     if user.role == "super_admin":
-        return jsonify({"error": "Admin accounts cannot be deleted here"}), 403
+        return jsonify({"error": "Admin accounts cannot be deleted here."}), 403
     if g.firm_id is not None and user.firm_id != g.firm_id:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
     if g.current_admin.role == "manager" and user.role not in MANAGER_CREATABLE_ROLES:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This account could not be found. Please refresh the page and try again."}), 404
     if not new_features_enabled(user.firm_id):
         return jsonify({"error": NOT_ENABLED}), 403
 
     if CheckinSession.query.filter_by(created_by_id=user.id).first():
         return jsonify({
-            "error": "This account has checked kids in and cannot be deleted — deactivate it instead."
+            "error": "This account has checked children in, so it cannot be deleted. Please deactivate it instead."
         }), 409
     if Cancellation.query.filter_by(manager_id=user.id).first():
         return jsonify({
-            "error": "This account has processed a cancellation and cannot be deleted — deactivate it instead."
+            "error": "This account has processed a cancellation, so it cannot be deleted. Please deactivate it instead."
         }), 409
 
     AuthToken.query.filter_by(admin_id=user.id).delete()
@@ -469,15 +470,15 @@ def change_own_password():
     admin = g.current_admin
 
     if not isinstance(current, str) or not isinstance(new, str):
-        return jsonify({"error": "Passwords must be text"}), 400
+        return jsonify({"error": "The passwords must be sent as text."}), 400
     if not current or not check_password_hash(admin.password_hash, current):
-        return jsonify({"error": "Your current password is not correct"}), 400
+        return jsonify({"error": "Your current password is not correct. Please try again."}), 400
     if len(new) < MIN_PASSWORD_LENGTH:
-        return jsonify({"error": f"The new password must be at least {MIN_PASSWORD_LENGTH} characters"}), 400
+        return jsonify({"error": f"The new password must be at least {MIN_PASSWORD_LENGTH} characters long."}), 400
     if new.strip() != new:
-        return jsonify({"error": "The new password cannot start or end with a space"}), 400
+        return jsonify({"error": "The new password cannot start or end with a space."}), 400
     if new == current:
-        return jsonify({"error": "The new password must be different from the current one"}), 400
+        return jsonify({"error": "The new password must be different from the current one."}), 400
 
     admin.password_hash = generate_password_hash(new)
     this_login = getattr(g, "auth_token", None)

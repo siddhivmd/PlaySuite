@@ -96,7 +96,7 @@ def test_a_sale_must_name_one_of_the_familys_kids(client, auth):
         headers=auth,
     )
     assert missing.status_code == 400
-    assert "kid" in missing.get_json()["error"]
+    assert "child" in missing.get_json()["error"]
     assert wrong_family.status_code == 400
 
 
@@ -491,7 +491,7 @@ def test_the_refund_slip_says_how_many_package_hours_went_back(client, auth):
     slip = client.get(f"/api/checkins/{session['id']}/refund-slip.pdf", headers=auth)
 
     assert slip.status_code == 200
-    assert "0.5 h of 1 h used" in receipt_text(slip.data)
+    assert "0.5 hours of 1 hour used" in receipt_text(slip.data)
 
 
 # ------------------------------------------------------------ what people see

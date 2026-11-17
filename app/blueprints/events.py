@@ -26,7 +26,7 @@ def list_birthdays():
     """``?month=1..12`` for one month; no month for View All Birthdays."""
     month = request.args.get("month", type=int)
     if month is not None and not 1 <= month <= 12:
-        return jsonify({"error": "month must be 1 to 12"}), 400
+        return jsonify({"error": "Please choose a month between 1 and 12."}), 400
     return jsonify(birthdays.birthday_rows(g.firm_id, month=month))
 
 
@@ -50,33 +50,35 @@ def _read_event(data, event=None):
     if event.id is None or "category" in data:
         category = (data.get("category") or "other").strip().lower()
         if category not in CATEGORIES:
-            return None, "category must be birthday_party, school_picnic or other"
+            return None, "This booking category is not recognised. Please choose Birthday Party, School Picnic or Others."
         event.category = category
     if event.id is None or "title" in data:
         title = (data.get("title") or "").strip()
         if not title:
-            return None, "Enter a title"
+            return None, "Please enter a title for this booking."
         if len(title) > 120:
-            return None, "Title must be 120 characters or fewer"
+            return None, "Please keep the title to 120 characters or fewer."
         event.title = title
     if event.id is None or "date" in data:
         try:
             event.event_date = datetime.strptime((data.get("date") or "").strip(), "%Y-%m-%d").date()
         except ValueError:
-            return None, "Choose a date"
-    for key, attr, limit in (
-        ("contactName", "contact_name", 120), ("contactPhone", "contact_phone", 30), ("notes", "notes", 1000),
+            return None, "Please choose a valid date for this booking."
+    for key, attr, limit, label in (
+        ("contactName", "contact_name", 120, "the contact name"),
+        ("contactPhone", "contact_phone", 30, "the contact number"),
+        ("notes", "notes", 1000, "the notes"),
     ):
         if key in data:
             value = (data.get(key) or "").strip()
             if len(value) > limit:
-                return None, f"{key} must be {limit} characters or fewer"
+                return None, f"Please keep {label} to {limit} characters or fewer."
             setattr(event, attr, value)
     # The money: how much, and how it was paid. Asked on every booking.
     if event.id is None or "amount" in data:
         amount = data.get("amount")
         if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount < 0:
-            return None, "Enter the amount (0 or more)"
+            return None, "Please enter the amount (0 or more)."
         event.amount = amount
     if event.id is None or "paymentMethod" in data:
         method = (data.get("paymentMethod") or "").strip().lower()
@@ -130,7 +132,7 @@ def send_receipt_on_whatsapp(event):
     the error worded for reception. Does not commit."""
     phone = (event.contact_phone or "").strip()
     if not phone:
-        return False, "Add the contact number to send the receipt on WhatsApp"
+        return False, "Please add the contact number to send the receipt on WhatsApp."
     if not whatsapp_budget.can_send():
         return False, whatsapp_budget.LIMIT_REACHED_ERROR
     if not event.receipt_number:
@@ -141,7 +143,7 @@ def send_receipt_on_whatsapp(event):
         booking=event.title, receipt_number=event.receipt_number, amount=float(event.amount or 0),
     )
     if not message_id:
-        return False, "Could not send on WhatsApp. Please try again, or share the receipt another way."
+        return False, "The receipt could not be sent on WhatsApp. Please try again, or share the receipt another way."
     event.receipt_whatsapp_message_id = message_id
     event.receipt_sent = True
     event.receipt_sent_at = datetime.utcnow()
@@ -168,7 +170,7 @@ def send_receipt(event_id):
     arrive."""
     event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
     if not event:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This booking could not be found. Please refresh the page and try again."}), 404
     ok, error = send_receipt_on_whatsapp(event)
     if not ok:
         db.session.rollback()
@@ -192,7 +194,7 @@ def _next_receipt_number(firm):
 def event_receipt_pdf(event_id):
     event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
     if not event:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This booking could not be found. Please refresh the page and try again."}), 404
     if not event.receipt_number:
         event.receipt_number = _next_receipt_number(db.session.get(Firm, g.firm_id))
         db.session.commit()
@@ -207,7 +209,7 @@ def event_receipt_pdf(event_id):
 def update_event(event_id):
     event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
     if not event:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This booking could not be found. Please refresh the page and try again."}), 404
     event, error = _read_event(request.get_json(silent=True) or {}, event)
     if error:
         db.session.rollback()

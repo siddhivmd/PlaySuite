@@ -264,9 +264,9 @@ def test_settings_input_is_checked_strictly_with_screen_labels(client, setup, bo
     for raw in ('{"playCapacity": NaN}', '{"playCapacity": Infinity}', '{"playCapacity": 5.5}'):
         response = send(raw)
         assert response.status_code == 400 and response.get_json()["error"] == \
-            "Play arena capacity must be a whole number"
+            "Play arena capacity must be a whole number."
     too_big = send('{"playCapacity": 99999}')
-    assert too_big.get_json()["error"] == "Play arena capacity must be between 1 and 5000 kids"
+    assert too_big.get_json()["error"] == "Play arena capacity must be between 1 and 5000 children."
     for raw in ('{"waiverRequired": "false"}', '{"waiverRequired": 0}', '{"posAllowTab": null}'):
         response = send(raw)
         assert response.status_code == 400 and "must be true or false" in response.get_json()["error"]

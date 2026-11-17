@@ -86,6 +86,8 @@
   }
 
   const escText = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // A reason from the gateway may lack a full stop; end it with one before adding a sentence.
+  const sentence = (t) => { const s = String(t || '').trim(); return /[.!?]$/.test(s) ? s : s + '.'; };
 
   async function load() {
     try {
@@ -93,20 +95,20 @@
       // browser Back used to redraw the Pay button from the cache (QA-32).
       const res = await fetch(`/api/payments/orders/${encodeURIComponent(ref)}`, { cache: 'no-store' });
       order = await res.json();
-      if (!res.ok) throw new Error(order.error || 'Payment not found');
+      if (!res.ok) throw new Error(order.error || 'This payment could not be found. Please check the link and try again.');
     } catch (e) {
       $('coLoading').innerHTML = `<p class="fm-error">${escText(e.message)}</p>`;
       return;
     }
     $('coLoading').classList.add('fm-hidden');
     if (order.status === 'paid') {
-      showDone(true, 'Already paid', 'This payment has already been completed — nothing more was taken.', order.returnUrl);
+      showDone(true, 'Already paid', 'This payment has already been completed. No further payment is needed, and nothing more has been taken.', order.returnUrl);
       return;
     }
     if (order.status === 'expired') {
       // Withdrawn: the hold lapsed, the booking was cancelled or paid another
       // way, or a newer payment request replaced this one. Say which.
-      showDone(false, 'This payment can no longer be made', escText(order.failureReason || 'This payment link has expired. Please start again.'), order.returnUrl);
+      showDone(false, 'This payment can no longer be made', escText(order.failureReason || 'This payment link has expired. No money was taken. Please open your booking to start the payment again.'), order.returnUrl);
       return;
     }
     $('coForm').classList.remove('fm-hidden');
@@ -114,7 +116,7 @@
     $('coDesc').textContent = order.description || '';
     $('coRef').textContent = `Order ${order.orderRef}`;
     $('coPay').textContent = `Pay ${inr(order.amount)}`;
-    if (order.status === 'failed' && order.failureReason) $('coError').textContent = order.failureReason + ' — you can try again.';
+    if (order.status === 'failed' && order.failureReason) $('coError').textContent = sentence(order.failureReason) + ' No money was taken. Please try again.';
     setMethod('upi');
   }
 
@@ -138,14 +140,14 @@
         // current state, which says which — not "try again".
         await load();
         if (!$('coForm').classList.contains('fm-hidden')) {
-          $('coError').textContent = sim.error || 'This payment can no longer be made.';
+          $('coError').textContent = sim.error || 'This payment can no longer be made. No money was taken.';
           btn.textContent = label;
           $('coPay').disabled = $('coFail').disabled = false;
         }
         return;
       }
       if (!sim.ok) {
-        const declined = new Error((sim.error || 'Payment failed') + ' — no money was taken. You can try again.');
+        const declined = new Error(sentence(sim.error || 'The payment failed') + ' No money was taken. Please try again.');
         throw declined;
       }
       // 2. Hand the signed result to our server, which verifies it.
@@ -154,8 +156,8 @@
         body: JSON.stringify({ orderRef: sim.orderRef, paymentId: sim.paymentId, signature: sim.signature }),
       });
       const ver = await verRes.json();
-      if (!verRes.ok) throw new Error(ver.error || 'Payment could not be verified');
-      showDone(true, 'Payment successful', `Payment ID ${sim.paymentId}. Taking you to your booking…`, ver.returnUrl);
+      if (!verRes.ok) throw new Error(ver.error || 'This payment could not be verified. Please try again, or contact us if any money was deducted.');
+      showDone(true, 'Payment successful', `Thank you. We have received your payment (payment ID ${sim.paymentId}) and are taking you to your booking…`, ver.returnUrl);
       setTimeout(() => { window.location.href = ver.returnUrl; }, 1600);
     } catch (e) {
       $('coError').textContent = e.message;

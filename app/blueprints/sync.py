@@ -182,7 +182,7 @@ def _find_action(client_id):
 
 def _replay(row, action_type):
     if row.firm_id != g.firm_id or row.action_type != action_type:
-        return _error(409, "This clientId was already used for a different action", code="CLIENT_ID_REUSED")
+        return _error(409, "This clientId has already been used for a different action.", code="CLIENT_ID_REUSED")
     body = json.loads(row.response_json or "{}")
     body["replayed"] = True
     return jsonify(body), row.status_code
@@ -192,25 +192,25 @@ def _replay(row, action_type):
 
 def _uuid(value, field):
     if not isinstance(value, str) or not value.strip() or len(value.strip()) > 64:
-        raise _BadRequest(f"{field} must be a UUID string")
+        raise _BadRequest(f"The {field} must be a UUID string.")
     try:
         return str(uuid.UUID(value.strip()))
     except ValueError:
-        raise _BadRequest(f"{field} must be a UUID string")
+        raise _BadRequest(f"The {field} must be a UUID string.")
 
 
 def _parse_time(value):
     """ISO-8601 in UTC: ``2026-10-09T10:15:00Z``, with or without fractional
     seconds, or with an explicit offset (converted to UTC). Naive UTC back."""
     if not isinstance(value, str) or not value.strip():
-        raise _BadRequest("happenedAt is required (ISO-8601, UTC)")
+        raise _BadRequest("The happenedAt time is required (ISO-8601, UTC).")
     text = value.strip()
     if text.endswith("Z") or text.endswith("z"):
         text = text[:-1] + "+00:00"
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
-        raise _BadRequest("happenedAt must be an ISO-8601 date-time in UTC")
+        raise _BadRequest("The happenedAt time must be an ISO-8601 date-time in UTC.")
     if parsed.tzinfo is not None:
         parsed = (parsed - parsed.utcoffset()).replace(tzinfo=None)
     return parsed
@@ -220,15 +220,15 @@ def _number(value, field, required=True):
     if value is None and not required:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise _BadRequest(f"{field} must be a number")
+        raise _BadRequest(f"The {field} must be a number.")
     if value < 0:
-        raise _BadRequest(f"{field} cannot be negative")
+        raise _BadRequest(f"The {field} cannot be negative.")
     return float(value)
 
 
 def _int(value, field):
     if isinstance(value, bool) or not isinstance(value, int):
-        raise _BadRequest(f"{field} must be a whole number")
+        raise _BadRequest(f"The {field} must be a whole number.")
     return value
 
 
@@ -236,7 +236,7 @@ def _dict(value, field, required=True):
     if value is None and not required:
         return None
     if not isinstance(value, dict):
-        raise _BadRequest(f"{field} must be an object")
+        raise _BadRequest(f"The {field} must be an object.")
     return value
 
 
@@ -244,7 +244,7 @@ def _list(value, field):
     if value is None:
         return []
     if not isinstance(value, list):
-        raise _BadRequest(f"{field} must be a list")
+        raise _BadRequest(f"The {field} must be a list.")
     return value
 
 
@@ -272,7 +272,7 @@ def _late_note(action_type, at, now):
     if now - at <= LATE_AFTER:
         return None
     late_hours = int((now - at).total_seconds() // 3600)
-    return f"{LABELS[action_type]} synced {late_hours} h after it happened"
+    return f"{LABELS[action_type]} synced {late_hours} hours after it happened"
 
 
 # ---------------------------------------------------------------- the endpoint
@@ -288,19 +288,19 @@ def sync_action():
     data = request.get_json(silent=True)
     try:
         if not isinstance(data, dict):
-            raise _BadRequest("The body must be a JSON object")
+            raise _BadRequest("The request body must be a JSON object.")
         client_id = _uuid(data.get("clientId"), "clientId")
         action_type = data.get("type")
         if action_type not in ACTION_TYPES:
-            raise _BadRequest(f"type must be one of {', '.join(ACTION_TYPES)}")
+            raise _BadRequest(f"The type must be one of: {', '.join(ACTION_TYPES)}.")
         at = _parse_time(data.get("happenedAt"))
         offline = data.get("offline", False)
         if not isinstance(offline, bool):
-            raise _BadRequest("offline must be true or false")
+            raise _BadRequest("The offline flag must be true or false.")
         payload = _dict(data.get("payload"), "payload")
         device_id = (request.headers.get(DEVICE_HEADER) or "").strip() or None
         if device_id and len(device_id) > DEVICE_ID_MAX_LENGTH:
-            raise _BadRequest(f"{DEVICE_HEADER} must be {DEVICE_ID_MAX_LENGTH} characters or fewer")
+            raise _BadRequest(f"The {DEVICE_HEADER} header must be {DEVICE_ID_MAX_LENGTH} characters or fewer.")
     except _BadRequest as exc:
         return _error(exc.status, exc.message, code=exc.code)
 
@@ -310,15 +310,15 @@ def sync_action():
 
     now = datetime.utcnow()
     if at > now + FUTURE_TOLERANCE:
-        return _error(400, "happenedAt is in the future", code="HAPPENED_IN_FUTURE",
-                      serverTime=to_iso_utc(now))
+        return _error(400, "This action is dated in the future. Please check the phone's date and time.",
+                      code="HAPPENED_IN_FUTURE", serverTime=to_iso_utc(now))
     if at < now - MAX_AGE:
-        return _error(400, "happenedAt is more than 7 days ago", code="TOO_OLD",
+        return _error(400, "This action happened more than 7 days ago, so it can no longer be synced.", code="TOO_OLD",
                       serverTime=to_iso_utc(now))
     if not offline and at < now - LIVE_WINDOW:
         return _error(
-            400, "An online action must happen within 10 minutes of the server's time; "
-                 "send it as offline", code="NOT_LIVE", serverTime=to_iso_utc(now),
+            400, "An online action must be within 10 minutes of the server's time. "
+                 "Please send it as an offline action.", code="NOT_LIVE", serverTime=to_iso_utc(now),
         )
 
     sync = SyncStamp(now=now, offline=offline, device_id=device_id,
@@ -346,7 +346,7 @@ def sync_action():
         winner = _find_action(client_id)
         if winner is not None and winner.status_code is not None:
             return _replay(winner, action_type)
-        return _error(409, "This action is already being processed. Send it again shortly.", code="IN_PROGRESS")
+        return _error(409, "This action is already being processed. Please send it again shortly.", code="IN_PROGRESS")
     return jsonify(body), status
 
 
@@ -360,14 +360,14 @@ def _ok_body(client_id, action_type, sync, **fields):
 def _parse_checkin_common(payload, offline):
     planned_duration = payload.get("plannedDuration")
     if isinstance(planned_duration, bool) or planned_duration not in (30, 60):
-        raise _BadRequest("plannedDuration must be 30 or 60")
+        raise _BadRequest("Please choose a play time of 30 or 60 minutes.")
     payment_method = _payment_method(payload, "cash")
     notes = payload.get("notes") or ""
     if not isinstance(notes, str):
-        raise _BadRequest("notes must be text")
+        raise _BadRequest("The notes must be text.")
     notes = notes.strip()
     if len(notes) > NOTES_MAX_LENGTH:
-        raise _BadRequest(f"notes must be {NOTES_MAX_LENGTH} characters or fewer")
+        raise _BadRequest(f"The notes must be {NOTES_MAX_LENGTH} characters or fewer.")
     if has_markup_chars(notes):
         raise _BadRequest(markup_chars_error("Note"))
     socks_quantity, socks_error = parse_socks_quantity(payload.get("socksQuantity"))
@@ -396,7 +396,7 @@ def _kid_plan(kid, field):
     if plan is None:
         return None
     if isinstance(plan, bool) or plan not in (30, 60):
-        raise _BadRequest(f"{field} must be 30 or 60")
+        raise _BadRequest(f"The {field} must be 30 or 60 minutes.")
     return plan
 
 
@@ -406,7 +406,7 @@ def _kid_lines(visit_client_ids, common, offline, plans=None):
     and the total the server must match online. ``plans`` is each kid's own
     plannedDuration (None for the booking's), in the same order."""
     if len(set(visit_client_ids)) != len(visit_client_ids):
-        raise _BadRequest("Each kid needs its own visitClientId")
+        raise _BadRequest("Each child needs their own visitClientId.")
     collected = common["collected"]
     plans = [p or common["planned_duration"] for p in (plans or [None] * len(visit_client_ids))]
     lines = [KidLine(visit_client_id=v, planned_duration=p) for v, p in zip(visit_client_ids, plans)]
@@ -423,23 +423,23 @@ def _kid_lines(visit_client_ids, common, offline, plans=None):
         entry = _dict(entry, "collected.perKid[]")
         vcid = _uuid(entry.get("visitClientId"), "collected.perKid[].visitClientId")
         if vcid in by_id:
-            raise _BadRequest("collected.perKid lists a visitClientId twice")
+            raise _BadRequest("The collected.perKid list has the same visitClientId twice.")
         fee = _number(entry.get("fee"), "collected.perKid[].fee")
         minutes = entry.get("packageMinutes", 0)
         minutes = _int(minutes if minutes is not None else 0, "collected.perKid[].packageMinutes")
         if minutes < 0 or minutes % packages.BLOCK_MINUTES or minutes > planned.get(vcid, 60):
-            raise _BadRequest("collected.perKid[].packageMinutes must be 0, 30 or 60, and no more than plannedDuration")
+            raise _BadRequest("The collected.perKid[].packageMinutes must be 0, 30 or 60, and no more than the plannedDuration.")
         by_id[vcid] = (fee, minutes)
     if set(by_id) != set(visit_client_ids):
-        raise _BadRequest("collected.perKid must list every kid being checked in, by visitClientId")
+        raise _BadRequest("The collected.perKid list must include every child being checked in, by visitClientId.")
     for line in lines:
         line.fee, line.package_minutes = by_id[line.visit_client_id]
 
     socks_amount = _number(collected.get("socksAmount", 0) or 0, "collected.socksAmount")
     if not common["socks_quantity"] and socks_amount:
-        raise _BadRequest("collected.socksAmount must be 0 when socksQuantity is 0")
+        raise _BadRequest("The collected.socksAmount must be 0 when the socksQuantity is 0.")
     if abs(sum(line.fee for line in lines) + socks_amount - total) > 0.005:
-        raise _BadRequest("collected.total must equal the perKid fees plus socksAmount")
+        raise _BadRequest("The collected.total must equal the perKid fees plus the socksAmount.")
     return lines, socks_amount, total
 
 
@@ -447,7 +447,7 @@ def _check_visit_client_ids_free(visit_client_ids):
     taken = CheckinSession.query.filter(CheckinSession.client_id.in_(visit_client_ids)).first()
     if taken is not None:
         raise VisitError(
-            409, "A visitClientId in this check-in was already used for another visit",
+            409, "A visitClientId in this check-in has already been used for another visit.",
             code="VISIT_CLIENT_ID_REUSED", checkinId=taken.id if taken.firm_id == g.firm_id else None,
         )
 
@@ -463,7 +463,7 @@ def _run_checkin(client_id, action_type, at, sync, common, lines, socks_collecte
                  participants, extra_fields=lambda: {}):
     firm = db.session.get(Firm, g.firm_id)
     if not firm:
-        raise VisitError(404, "Branch not found", code="FIRM_NOT_FOUND")
+        raise VisitError(404, "This branch could not be found. Please select a branch and try again.", code="FIRM_NOT_FOUND")
     _check_visit_client_ids_free([line.visit_client_id for line in lines])
 
     def render(created):
@@ -502,26 +502,26 @@ def _handle_checkin(client_id, action_type, at, payload, sync):
     common = _parse_checkin_common(payload, sync.offline)
     customer_id = payload.get("customerId")
     if isinstance(customer_id, bool) or not isinstance(customer_id, int):
-        raise _BadRequest("customerId is required")
+        raise _BadRequest("The customerId is required.")
     kids = [_dict(k, "kids[]") for k in _list(payload.get("kids"), "kids")]
     if not kids:
-        raise _BadRequest("kids must list at least one kid")
+        raise _BadRequest("The kids list must include at least one child.")
     child_ids = [_int(k.get("childId"), "kids[].childId") for k in kids]
     if len(set(child_ids)) != len(child_ids):
-        raise _BadRequest("A kid is listed twice")
+        raise _BadRequest("The same child is listed twice.")
     vcids = [_uuid(k.get("visitClientId"), "kids[].visitClientId") for k in kids]
     plans = [_kid_plan(k, "kids[].plannedDuration") for k in kids]
     lines, socks_collected, total = _kid_lines(vcids, common, sync.offline, plans)
 
     customer = db.session.get(Customer, customer_id)
     if not customer:
-        raise VisitError(400, "customerId does not match an existing customer", code="CUSTOMER_NOT_FOUND")
+        raise VisitError(400, "The customerId does not match an existing family.", code="CUSTOMER_NOT_FOUND")
     firm = db.session.get(Firm, g.firm_id)
     children = []
     for child_id in child_ids:
         child = db.session.get(Child, child_id)
         if not child or child.parent_id != customer.id:
-            raise VisitError(400, "One of the selected kids could not be found", code="KID_NOT_FOUND")
+            raise VisitError(400, "One of the selected children could not be found.", code="KID_NOT_FOUND")
         conflict = visits.open_session_error(child, firm)
         if conflict:
             raise conflict
@@ -544,7 +544,7 @@ def _parse_new_kid(kid):
     dob = dob.strip() if isinstance(dob, str) else ""
     # The same checks and messages as POST /api/children.
     if not is_full_name(name):
-        raise _BadRequest("Please enter the kid's name")
+        raise _BadRequest("Please enter the child's name.")
     gender, dob_date, error = parse_optional_kid_details(gender, dob)
     if error:
         raise _BadRequest(error)
@@ -552,7 +552,7 @@ def _parse_new_kid(kid):
     vcid = _uuid(vcid, "newKids[].visitClientId") if vcid is not None else None
     local_id = kid.get("localId")
     if local_id is not None and (not isinstance(local_id, str) or len(local_id) > 64):
-        raise _BadRequest("newKids[].localId must be a string of 64 characters or fewer")
+        raise _BadRequest("The newKids[].localId must be text of 64 characters or fewer.")
     return {
         "name": name, "gender": gender, "dob": dob_date, "visit_client_id": vcid, "local_id": local_id,
         "planned_duration": _kid_plan(kid, "newKids[].plannedDuration"),
@@ -579,7 +579,8 @@ def _find_or_create_kid(customer, kid, firm_id):
         names = [c.name for c in Child.query.filter_by(parent_id=customer.id).all()]
         if any(normalize_name(n) == normalize_name(kid["name"]) for n in names):
             raise VisitError(
-                409, f'A kid named "{kid["name"]}" is already registered at this branch',
+                409, f'A child named "{kid["name"]}" is already registered at this branch. '
+                     'Please select the existing child instead.',
                 code="KID_NAME_CLASH",
             )
     child = Child(parent_id=customer.id, name=kid["name"], dob=kid["dob"], gender=kid["gender"])
@@ -595,18 +596,18 @@ def _handle_register_and_checkin(client_id, action_type, at, payload, sync):
     name = phone = alt_phone = ""
     if existing_id is not None:
         if isinstance(existing_id, bool) or not isinstance(existing_id, int):
-            raise _BadRequest("customer.existingId must be a customer id")
+            raise _BadRequest("The customer.existingId must be a customer id.")
         if not db.session.get(Customer, existing_id):
-            raise VisitError(400, "customer.existingId does not match an existing customer",
+            raise VisitError(400, "The customer.existingId does not match an existing family.",
                              code="CUSTOMER_NOT_FOUND")
     else:
         name = customer_in.get("name") or ""
         phone = customer_in.get("phone") or ""
         alt_phone = customer_in.get("altPhone") or ""
         if not isinstance(name, str) or not isinstance(phone, str) or not isinstance(alt_phone, str):
-            raise _BadRequest("customer.name, customer.phone and customer.altPhone must be text")
+            raise _BadRequest("The customer.name, customer.phone and customer.altPhone must be text.")
         name, phone, alt_phone = name.strip(), phone.strip(), alt_phone.strip()
-        bad_phone = "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9"
+        bad_phone = "Please enter a valid 10-digit mobile number starting with 6, 7, 8 or 9."
         # Never matched blank or malformed: an empty phone would find whichever
         # customer happens to have none on file.
         if not is_lookup_phone(phone):
@@ -615,7 +616,7 @@ def _handle_register_and_checkin(client_id, action_type, at, payload, sync):
         # the stricter rule; a new customer needs a valid mobile number.
         if not Customer.query.filter_by(phone=phone).first():
             if name and not is_full_name(name):
-                raise _BadRequest("Please enter a valid parent's name")
+                raise _BadRequest("Please enter a valid parent's name.")
             if not is_valid_phone(phone):
                 raise _BadRequest(bad_phone)
             error = alt_phone_error(alt_phone, phone)
@@ -625,18 +626,18 @@ def _handle_register_and_checkin(client_id, action_type, at, payload, sync):
     new_kids = [_parse_new_kid(_dict(k, "newKids[]")) for k in _list(payload.get("newKids"), "newKids")]
     names = [normalize_name(k["name"]) for k in new_kids]
     if len(set(names)) != len(names):
-        raise _BadRequest("Two new kids have the same name")
+        raise _BadRequest("Two new children have the same name. Please check the names and try again.")
     existing_kids = [_dict(k, "existingKids[]") for k in _list(payload.get("existingKids"), "existingKids")]
     existing_child_ids = [_int(k.get("childId"), "existingKids[].childId") for k in existing_kids]
     if len(set(existing_child_ids)) != len(existing_child_ids):
-        raise _BadRequest("A kid is listed twice")
+        raise _BadRequest("The same child is listed twice.")
     existing_vcids = [_uuid(k.get("visitClientId"), "existingKids[].visitClientId") for k in existing_kids]
 
     # Checked in, in this order: the new kids that have a visitClientId, then
     # the existing ones.
     vcids = [k["visit_client_id"] for k in new_kids if k["visit_client_id"]] + existing_vcids
     if not vcids:
-        raise _BadRequest("At least one kid must be checked in (a visitClientId on a new kid, or an existing kid)")
+        raise _BadRequest("At least one child must be checked in (a visitClientId on a new child, or an existing child).")
     plans = (
         [k["planned_duration"] for k in new_kids if k["visit_client_id"]]
         + [_kid_plan(k, "existingKids[].plannedDuration") for k in existing_kids]
@@ -676,10 +677,10 @@ def _handle_register_and_checkin(client_id, action_type, at, payload, sync):
         for child_id in existing_child_ids:
             child = db.session.get(Child, child_id)
             if not child or child.parent_id != customer.id:
-                raise VisitError(400, "One of the selected kids could not be found", code="KID_NOT_FOUND")
+                raise VisitError(400, "One of the selected children could not be found.", code="KID_NOT_FOUND")
             to_check_in.append(child)
         if len({c.id for c in to_check_in}) != len(to_check_in):
-            raise VisitError(400, "A kid is listed twice", code="INVALID_REQUEST")
+            raise VisitError(400, "The same child is listed twice.", code="INVALID_REQUEST")
         for child in to_check_in:
             conflict = visits.open_session_error(child, firm)
             if conflict:
@@ -711,24 +712,25 @@ def _resolve_visit(payload):
         checkin = CheckinSession.query.filter_by(client_id=vcid).first()
         if checkin is None or checkin.firm_id != g.firm_id:
             raise VisitError(
-                409, "This depends on an action that was not accepted (the visit is not on the server)",
+                409, "This action depends on an earlier action that was not accepted, so the visit is not on the server.",
                 code="DEPENDENCY_NOT_ACCEPTED",
             )
         return checkin
     checkin_id = payload.get("checkinId")
     if checkin_id is None:
-        raise _BadRequest("visitClientId or checkinId is required")
+        raise _BadRequest("A visitClientId or checkinId is required.")
     checkin_id = _int(checkin_id, "checkinId")
     checkin = get_scoped(CheckinSession, checkin_id)
     if checkin is None:
-        raise VisitError(404, "Visit not found", code="VISIT_NOT_FOUND")
+        raise VisitError(404, "This visit could not be found.", code="VISIT_NOT_FOUND")
     return checkin
 
 
 def _not_before_checkin(checkin, at):
     if at < checkin.check_in_time - BEFORE_CHECKIN_TOLERANCE:
         raise VisitError(
-            400, "happenedAt is before the visit's check-in", code="HAPPENED_BEFORE_CHECKIN",
+            400, "This action is dated before the visit's check-in. Please check the phone's date and time.",
+            code="HAPPENED_BEFORE_CHECKIN",
             checkInTime=to_iso_utc(checkin.check_in_time),
         )
     return max(at, checkin.check_in_time)
@@ -755,7 +757,7 @@ def _handle_add_socks(client_id, action_type, at, payload, sync):
     if error:
         raise _BadRequest(error.replace("socksQuantity", "quantity"))
     if quantity < 1:
-        raise _BadRequest("quantity must be at least 1")
+        raise _BadRequest("Please add at least one pair of socks.")
     sizes, error = parse_socks_sizes(payload.get("sizes"), quantity)
     if error:
         raise _BadRequest(error.replace("socksSizes", "sizes"))
@@ -793,22 +795,22 @@ def _handle_checkout(client_id, action_type, at, payload, sync):
     # Same rules as PATCH /api/checkins/<id>.
     return_gift = payload.get("returnGift")
     if return_gift is not None and not isinstance(return_gift, bool):
-        raise _BadRequest("returnGift must be true or false")
+        raise _BadRequest("Please answer Yes or No for the return gift.")
     raw_name = payload.get("returnGiftName")
     if raw_name is not None and not isinstance(raw_name, str):
-        raise _BadRequest("returnGiftName must be text")
+        raise _BadRequest("The return gift name must be text.")
     return_gift_name = (raw_name or "").strip() or None
     if return_gift_name and len(return_gift_name) > 120:
-        raise _BadRequest("returnGiftName must be 120 characters or fewer")
+        raise _BadRequest("The return gift name must be 120 characters or fewer.")
     if has_markup_chars(return_gift_name):
         raise _BadRequest(markup_chars_error("Return gift name"))
     if not return_gift:
         return_gift_name = None
     elif not return_gift_name and "returnGiftName" in payload:
-        raise _BadRequest("returnGiftName is required when a gift is given")
+        raise _BadRequest("Please enter the name of the return gift that was given.")
     socks_taken = payload.get("socksTaken")
     if socks_taken is not None and not isinstance(socks_taken, bool):
-        raise _BadRequest("socksTaken must be true or false")
+        raise _BadRequest("Please answer Yes or No for whether the socks were taken.")
     extra_gift = visits.parse_extra_gift(payload.get("extraGift"))
     if auto:
         return _later_action(client_id, action_type, sync, lambda ledger: visits.amend_auto_checkout(

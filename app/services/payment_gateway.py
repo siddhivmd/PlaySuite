@@ -97,7 +97,7 @@ def create_order(firm, *, source_type, source_id, amount, purpose, return_url,
     _require_gateway()
     amount = money(amount)
     if amount <= 0:
-        raise FmError("Nothing to pay")
+        raise FmError("There is nothing to pay.")
     order = GatewayOrder(
         firm_id=firm.id, gateway=SIMULATED, order_ref="order_SIM" + secrets.token_hex(8),
         source_type=source_type, source_id=source_id, amount=amount, purpose=purpose,
@@ -132,14 +132,13 @@ def checkout_payload(order):
     }
 
 
-
 def get_order(order_ref, lock=False):
     query = GatewayOrder.query.filter_by(order_ref=order_ref)
     if lock:
         query = query.with_for_update()
     order = query.first()
     if order is None:
-        raise FmError("Payment not found", 404)
+        raise FmError("This payment could not be found. Please check the link and try again.", 404)
     return order
 
 
@@ -151,10 +150,11 @@ def simulate_checkout(order_ref, outcome, method="upi"):
     _require_gateway()
     order = get_order(order_ref)
     if order.status == "paid":
-        raise FmError("This payment has already been completed — you've already paid, and nothing more was taken.",
-                      409)
+        raise FmError("This payment has already been completed. No further payment is needed, and nothing more "
+                      "has been taken.", 409)
     if order.status == "expired":
-        raise FmError(order.failure_reason or "This payment link has expired. Please start again.", 410)
+        raise FmError(order.failure_reason or "This payment link has expired. No money was taken. Please open "
+                      "your booking to start the payment again.", 410)
     check = _PAYABLE_CHECKS.get(order.source_type)
     problem = check(order) if check else None
     if problem:
@@ -166,7 +166,7 @@ def simulate_checkout(order_ref, outcome, method="upi"):
     order.attempts += 1
     if outcome != "success":
         order.status = "failed"
-        order.failure_reason = "Payment declined by the bank (simulated)"
+        order.failure_reason = "The payment was declined by the bank (simulated)."
         db.session.commit()
         return {"ok": False, "error": order.failure_reason}
     payment_id = "pay_SIM" + secrets.token_hex(8)
@@ -186,7 +186,8 @@ def verify_and_capture(order_ref, payment_id, signature):
     order = get_order(order_ref, lock=True)
     expected = sign(order.order_ref, payment_id or "")
     if not signature or not hmac.compare_digest(expected, signature):
-        raise FmError("Payment verification failed", 400)
+        raise FmError("This payment could not be verified. Please try again, or contact us if any money was "
+                      "deducted.", 400)
     return _capture(order, payment_id)
 
 
@@ -194,14 +195,15 @@ def _capture(order, payment_id):
     if order.status == "paid":
         if order.gateway_payment_id == payment_id:
             return order  # the same payment reported twice: nothing more to do
-        raise FmError("This order was already paid by another payment", 409)
+        raise FmError("This order has already been paid by another payment. No further payment is needed.", 409)
     # An expired (withdrawn) order is still captured: a valid signature means
     # the bank took the money before it was withdrawn, so it is recorded and
     # the handler flags whatever is wrong (slot gone, booking cancelled,
     # paid twice) for staff to refund.
     handler = _CAPTURE_HANDLERS.get(order.source_type)
     if handler is None:
-        raise FmError("Nothing is registered to receive this payment", 500)
+        raise FmError("This payment could not be applied because of a system error. Please contact us for help.",
+                      500)
     order.status = "paid"
     order.gateway_payment_id = payment_id
     order.paid_at = datetime.utcnow()
@@ -230,7 +232,7 @@ def handle_webhook(raw_body, signature_header):
         return {"status": "captured", "orderRef": order_ref}
     if event.get("event") == "payment.failed" and order.status != "paid":
         order.status = "failed"
-        order.failure_reason = (entity.get("error_description") or "Payment failed")[:200]
+        order.failure_reason = (entity.get("error_description") or "The payment failed.")[:200]
         db.session.commit()
         return {"status": "failed", "orderRef": order_ref}
     return {"status": "ignored"}

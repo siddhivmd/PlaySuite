@@ -28,7 +28,7 @@
       <div class="fm-toolbar">
         <input type="search" class="adm-form-control fm-grow" id="prodSearch" placeholder="Search name, SKU or barcode">
         <select class="adm-form-select" id="prodCat"><option value="">All categories</option></select>
-        <select class="adm-form-select" id="prodStatus"><option value="">Active &amp; inactive</option><option value="active" selected>Active</option><option value="inactive">Inactive</option></select>
+        <select class="adm-form-select" id="prodStatus"><option value="">Active and inactive</option><option value="active" selected>Active</option><option value="inactive">Inactive</option></select>
       </div>
       <div class="adm-table-wrap">
         <table class="adm-table adm-table-simple">
@@ -130,8 +130,8 @@
       <div class="prod-form-grid" style="margin-top:12px;">
         <div><label class="adm-form-label" for="sQty" id="sQtyLabel">Quantity received</label><input type="number" class="adm-form-control" id="sQty" step="1"></div>
         <div id="sCostWrap"><label class="adm-form-label" for="sCost">Unit cost (₹)</label><input type="number" class="adm-form-control" id="sCost" min="0" step="0.01">
-          <div class="adm-text-secondary" id="sCostNote" style="font-size:.8rem;margin-top:4px;" hidden>Kept with this entry. Only a manager's entry changes the product's cost price.</div></div>
-        <div class="full" id="sRefWrap"><label class="adm-form-label" for="sRef">Supplier bill no. <span class="adm-text-secondary">(optional)</span></label><input class="adm-form-control" id="sRef" maxlength="60"></div>
+          <div class="adm-text-secondary" id="sCostNote" style="font-size:.8rem;margin-top:4px;" hidden>This cost is saved with the entry. Only a manager's entry changes the product's cost price.</div></div>
+        <div class="full" id="sRefWrap"><label class="adm-form-label" for="sRef">Supplier bill number <span class="adm-text-secondary">(optional)</span></label><input class="adm-form-control" id="sRef" maxlength="60"></div>
         <div class="full"><label class="adm-form-label" for="sNote" id="sNoteLabel">Note <span class="adm-text-secondary">(optional)</span></label><input class="adm-form-control" id="sNote" maxlength="200"></div>
       </div>
       <div class="adm-text-secondary" id="sCurrent" style="margin-top:6px;"></div>
@@ -227,7 +227,7 @@
         ${canStock(p) ? `<button class="adm-btn adm-btn-secondary adm-btn-sm" data-stock="${p.id}" title="Stock in" aria-label="Stock in ${escapeHtml(p.name)}"><i class="bi bi-box-arrow-in-down"></i></button>` : ''}
         ${isAdmin ? `<button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${p.id}"><i class="bi bi-pencil"></i> Edit</button>
         <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${p.id}">${p.active ? 'Deactivate' : 'Activate'}</button>` : ''}
-      </td></tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No products match.</td></tr>';
+      </td></tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No products match these filters.</td></tr>';
   }
 
   function renderLow() {
@@ -265,7 +265,7 @@
       return `<tr><td class="adm-nowrap">${fmDateTime(r.createdAt)}</td><td>${escapeHtml(r.productName)}</td><td><span class="fm-tag ${c}">${l}</span></td>
         <td class="fm-num ${r.delta < 0 ? 'fm-neg' : 'fm-pos'}">${r.delta > 0 ? '+' : ''}${r.delta}</td><td class="fm-num">${r.stockAfter}</td>
         <td>${escapeHtml(r.reference || '')}${r.note ? `<div class="adm-text-secondary" style="font-size:.85rem;">${escapeHtml(r.note)}</div>` : ''}</td><td>${escapeHtml(r.byName || '')}</td></tr>`;
-    }).join('') : '<tr><td colspan="7" class="adm-table-empty">No stock movements yet.</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="adm-table-empty">There are no stock movements yet.</td></tr>';
   }
 
   // Tabs
@@ -302,7 +302,7 @@
     if (!editing) body.stockQty = Number($('pOpening').value || 0);
     try {
       await fmSend(editing ? `/api/pos/products/${editing.id}` : '/api/pos/products', editing ? 'PATCH' : 'POST', body);
-      fmCloseModal('prodModal'); showToast(editing ? 'Product updated' : 'Product added'); loadAll();
+      fmCloseModal('prodModal'); showToast(editing ? 'The product has been updated.' : 'The product has been added.'); loadAll();
     } catch (e) { $('prodError').textContent = e.message; }
   };
 
@@ -335,7 +335,7 @@
     if (type === 'purchase') { body.unitCost = $('sCost').value === '' ? null : Number($('sCost').value); body.reference = $('sRef').value; }
     try {
       const res = await fmSend('/api/pos/stock', 'POST', body);
-      fmCloseModal('stockModal'); showToast(`${res.product.name}: ${res.product.stockQty} in stock`); loadAll();
+      fmCloseModal('stockModal'); showToast(`The stock entry has been saved. ${res.product.name} now has ${res.product.stockQty} in stock.`); loadAll();
     } catch (e) { $('stockError').textContent = e.message; }
   };
 

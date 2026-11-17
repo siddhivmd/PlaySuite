@@ -35,12 +35,12 @@
   <div class="fm-page-head">
     <span class="fm-eyebrow">Before you play</span>
     <h1 style="font-size:clamp(1.7rem,5vw,2.4rem)">Safety waiver &amp; parental consent</h1>
-    <p class="fm-lead" style="margin:0">Takes about a minute. Sign once and it's valid for every visit <span id="validityNote">this year</span>.</p>
+    <p class="fm-lead" style="margin:0">It takes about a minute. Sign once and it is valid for every visit <span id="validityNote">this year</span>.</p>
   </div>
 
   <div class="fm-sheet" style="margin:18px 0 40px">
     <form id="waiverForm" novalidate>
-      <div class="fm-alert fm-hidden" id="counterNote" style="margin-bottom:14px">You're signing at the Funkey Monkey counter. Please hand the device back to reception when you're done.</div>
+      <div class="fm-alert fm-hidden" id="counterNote" style="margin-bottom:14px">You are signing at the Funkey Monkey counter. Please hand the device back to reception when you have finished.</div>
       <div class="fm-alert fm-hidden" id="linkNote" style="margin-bottom:14px"></div>
 
       <section>
@@ -49,7 +49,7 @@
           <div class="fm-field"><label class="fm-label" for="wName">Full name</label><input class="fm-input" id="wName" autocomplete="name" maxlength="120" required></div>
           <div class="fm-field"><label class="fm-label" for="wPhone">Mobile number</label><input class="fm-input" id="wPhone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel-national" required></div>
         </div>
-        <div class="fm-field"><label class="fm-label" for="wEmail">Email <span class="fm-optional">(optional — we'll send a copy)</span></label><input class="fm-input" id="wEmail" type="email" autocomplete="email" maxlength="200"></div>
+        <div class="fm-field"><label class="fm-label" for="wEmail">Email <span class="fm-optional">(optional — we will send you a copy)</span></label><input class="fm-input" id="wEmail" type="email" autocomplete="email" maxlength="200"></div>
       </section>
 
       <section class="wv-section">
@@ -103,7 +103,7 @@
 
     <div class="wv-done fm-hidden" id="done">
       <div class="wv-done-icon">✓</div>
-      <h2>Thank you, <span id="dName"></span>!</h2>
+      <h2>Thank you, <span id="dName"></span>.</h2>
       <p class="fm-lead" id="dText"></p>
       <p class="fm-muted" id="dMeta"></p>
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
@@ -156,7 +156,7 @@
     if (p.email) $('wEmail').value = p.email;
     $('wPhone').value = p.phone;
     $('wPhone').readOnly = true;
-    $('wPhone').title = 'From reception — this waiver is for this mobile number';
+    $('wPhone').title = 'Reception has set this waiver up for this mobile number.';
     const kids = p.kids || [], others = p.otherKids || [];
     if (kids.length || others.length) {
       $('kidPicks').classList.remove('fm-hidden');
@@ -281,7 +281,7 @@
         ? `<span>✓ ${esc(s.typed)} will be added as a new child.</span>`
         : `<span>✓ ${esc(s.typed)} → ${esc(s.name)}.</span>`;
       if (suggestions.every((x) => nameChoice[norm(x.typed)])) {
-        $('wError').textContent = 'Thanks — press Sign waiver again.';
+        $('wError').textContent = 'Thank you. Please press Sign waiver again.';
       }
     }));
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -293,12 +293,12 @@
     clearFieldError();
     const children = childrenPayload();
     if ($('wName').value.trim().length < 2) return fail("Please enter your full name.", $('wName'));
-    if (!/^[6-9]\d{9}$/.test($('wPhone').value.trim())) return fail('Enter a valid 10-digit mobile number.', $('wPhone'));
-    if (!children.length) return fail('Tick or add at least one child.', $('kids').querySelector('input'));
-    if (!$('wEName').value.trim()) return fail('Add an emergency contact name.', $('wEName'));
-    if (!/^[6-9]\d{9}$/.test($('wEPhone').value.trim())) return fail("Enter the emergency contact's 10-digit mobile number.", $('wEPhone'));
+    if (!/^[6-9]\d{9}$/.test($('wPhone').value.trim())) return fail('Please enter a valid 10-digit mobile number.', $('wPhone'));
+    if (!children.length) return fail('Please tick or add at least one child.', $('kids').querySelector('input'));
+    if (!$('wEName').value.trim()) return fail('Please enter the name of an emergency contact.', $('wEName'));
+    if (!/^[6-9]\d{9}$/.test($('wEPhone').value.trim())) return fail("Please enter the emergency contact's 10-digit mobile number.", $('wEPhone'));
     if (!$('wSafety').checked || !$('wTerms').checked) return fail('Please tick both boxes to accept the waiver.', $('wSafety').checked ? $('wTerms') : $('wSafety'));
-    if (!signed) return fail('Please sign in the signature box.', $('padWrap'));
+    if (!signed) return fail('Please add your signature in the signature box.', $('padWrap'));
     $('wSubmit').disabled = true;
     $('wSubmit').innerHTML = '<span class="fm-spinner"></span> Signing…';
     try {
@@ -318,7 +318,7 @@
         throw new Error('Please answer the question about your child\'s name below, then sign again.');
       }
       if (!res.ok) {
-        const err = new Error(data.error || 'Could not save the waiver. Please try again.');
+        const err = new Error(data.error || 'The waiver could not be saved. Please try again.');
         err.field = data.field;
         throw err;
       }
@@ -327,7 +327,7 @@
       if (token) $('signMore').classList.remove('fm-hidden');
       $('done').classList.remove('fm-hidden');
       $('dName').textContent = data.parentName.split(' ')[0];
-      $('dText').textContent = `The waiver for ${data.children.join(', ')} is signed. Show your ticket at the gate and have fun!`;
+      $('dText').textContent = `The waiver for ${data.children.join(', ')} has been signed. Please show your ticket at the gate. We hope you enjoy your visit.`;
       $('dMeta').textContent = `Version ${data.versionNumber} · valid until ${new Date(data.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {

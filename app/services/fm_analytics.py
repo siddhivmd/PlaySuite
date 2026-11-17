@@ -136,34 +136,40 @@ def alerts(firm_id, inside=None, capacity=None):
     if inside is not None and capacity:
         pct = inside / capacity * 100
         if pct >= 90:
-            out.append({"level": "red", "text": f"Play floor at {pct:.0f}% capacity ({inside}/{capacity})."})
+            out.append({"level": "red", "text": f"The play floor is at {pct:.0f}% capacity ({inside} of {capacity})."})
         elif pct >= 75:
-            out.append({"level": "yellow", "text": f"Play floor filling up: {inside}/{capacity}."})
+            out.append({"level": "yellow", "text": f"The play floor is filling up ({inside} of {capacity})."})
     now = datetime.utcnow()
     over = GateTicket.query.filter(GateTicket.firm_id == firm_id, GateTicket.status == "active",
                                    GateTicket.play_ends_at.isnot(None), GateTicket.play_ends_at < now).count()
     if over:
-        out.append({"level": "red", "text": f"{over} kid{'s' if over != 1 else ''} past their play time and still inside."})
+        out.append({"level": "red", "text": f"{over} {'child is' if over == 1 else 'children are'} past their "
+                                            "play time and still inside."})
     low = Product.query.filter(Product.firm_id == firm_id, Product.active.is_(True), Product.track_stock.is_(True),
                                Product.stock_qty <= Product.low_stock_level).all()
     if low:
-        names = ", ".join(p.name for p in low[:3]) + (f" +{len(low) - 3} more" if len(low) > 3 else "")
-        out.append({"level": "yellow", "text": f"Low stock: {names}.", "link": "/admin/products"})
+        names = ", ".join(p.name for p in low[:3]) + (f" and {len(low) - 3} more" if len(low) > 3 else "")
+        out.append({"level": "yellow", "text": f"These products are running low on stock: {names}.",
+                    "link": "/admin/products"})
     tabs = open_tabs(firm_id)
     if tabs["count"]:
-        out.append({"level": "yellow", "text": f"{tabs['count']} open café tab{'s' if tabs['count'] != 1 else ''} worth ₹{tabs['total']:,.0f} to collect.",
+        one = tabs["count"] == 1
+        out.append({"level": "yellow", "text": f"{tabs['count']} open café {'tab' if one else 'tabs'} worth "
+                                               f"₹{tabs['total']:,.0f} {'is' if one else 'are'} still to be collected.",
                     "link": "/admin/pos"})
     holds = PartyBooking.query.filter_by(firm_id=firm_id, status="pending").count()
     if holds:
-        out.append({"level": "yellow", "text": f"{holds} party booking{'s' if holds != 1 else ''} awaiting payment.",
+        out.append({"level": "yellow", "text": f"{holds} party {'booking is' if holds == 1 else 'bookings are'} "
+                                               "awaiting payment.",
                     "link": "/admin/parties"})
     failed = NotificationLog.query.filter(NotificationLog.firm_id == firm_id, NotificationLog.status == "failed",
                                           NotificationLog.created_at >= now - timedelta(days=1)).count()
     if failed:
-        out.append({"level": "red", "text": f"{failed} customer message{'s' if failed != 1 else ''} failed in the last day.",
+        out.append({"level": "red", "text": f"{failed} customer {'message' if failed == 1 else 'messages'} could not "
+                                            "be sent in the last 24 hours.",
                     "link": "/admin/messages"})
     if not out:
-        out.append({"level": "ok", "text": "All clear — nothing needs attention."})
+        out.append({"level": "ok", "text": "All clear. Nothing needs attention right now."})
     return out
 
 

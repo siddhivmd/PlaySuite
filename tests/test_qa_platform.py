@@ -277,7 +277,7 @@ def test_a_manager_sending_their_own_branch_as_text_still_works(client, manager,
 def test_a_body_that_is_not_an_object_is_refused(client, path, body):
     response = client.post(path, data=body, content_type="application/json")
     assert response.status_code == 400
-    assert response.get_json() == {"error": "Send the details as a JSON object"}
+    assert response.get_json() == {"error": "The details must be sent as a JSON object."}
 
 
 def test_wrong_typed_fields_are_a_400(client, admin, fkm):
@@ -304,7 +304,7 @@ def test_an_api_type_error_is_answered_as_json(app, client):
     app.add_url_rule("/api/test-qa-boom", "qa_boom", boom)
     response = client.get("/api/test-qa-boom")
     assert response.status_code == 400
-    assert response.get_json() == {"error": "Some of the details sent are not in the right format"}
+    assert response.get_json() == {"error": "Some of the details are not in the correct format. Please check them and try again."}
 
 
 def test_any_other_api_failure_is_a_json_500_but_pages_keep_their_own(app, client):
@@ -317,7 +317,7 @@ def test_any_other_api_failure_is_a_json_500_but_pages_keep_their_own(app, clien
 
     response = client.get("/api/test-qa-crash")
     assert response.status_code == 500
-    assert response.get_json() == {"error": "Something went wrong — please try again"}
+    assert response.get_json() == {"error": "Something went wrong. Please try again."}
 
     page = client.get("/test-qa-page-crash")
     assert page.status_code == 500 and not page.is_json

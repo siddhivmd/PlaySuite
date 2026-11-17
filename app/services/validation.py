@@ -127,16 +127,16 @@ def parse_optional_kid_details(gender, dob):
     gender = (gender or "").strip()
     dob = (dob or "").strip()
     if gender and not is_valid_gender(gender):
-        return "", None, "Please select the kid's gender"
+        return "", None, "Please select the child's gender."
     if not dob:
         return gender, None, None
     dob_date = parse_dob(dob)
     if dob_date is None:
-        return gender, None, "Date of birth must be DD/MM/YYYY"
+        return gender, None, "Please enter the date of birth as DD/MM/YYYY."
     if dob_date > datetime.utcnow().date():
-        return gender, None, "Date of birth cannot be in the future"
+        return gender, None, "The date of birth cannot be in the future."
     if dob_date.year < 2000:
-        return gender, None, "Date of birth must be in the year 2000 or later"
+        return gender, None, "The date of birth must be in the year 2000 or later."
     return gender, dob_date, None
 
 
@@ -146,7 +146,7 @@ def alt_phone_error(alt_phone, phone):
     if not alt_phone:
         return None
     if not is_valid_phone(alt_phone):
-        return "Enter a valid 10-digit alternate mobile number starting with 6, 7, 8 or 9"
+        return "Please enter a valid 10-digit alternate mobile number starting with 6, 7, 8 or 9."
     if alt_phone == (phone or "").strip():
-        return "The alternate mobile number must be different from the mobile number"
+        return "The alternate mobile number must be different from the mobile number."
     return None

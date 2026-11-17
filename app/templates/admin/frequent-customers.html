@@ -16,7 +16,7 @@
       <table class="adm-table adm-table-simple" id="frequentTable">
         <thead>
           <tr>
-            <th>Kid Name</th>
+            <th>Child Name</th>
             <th>Mobile Number</th>
             <th>Total Visits</th>
             <th>Last Visit</th>
@@ -40,7 +40,7 @@ async function loadFrequentCustomers() {
   tbody.innerHTML = '';
 
   if (rows.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">No visit history yet.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" class="adm-table-empty">There is no visit history yet.</td></tr>';
     return;
   }
 
@@ -65,7 +65,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     r.lastVisit ? formatDateCsv(parseUTCDate(r.lastVisit).toLocaleDateString()) : '-',
     r.totalSpending,
   ]);
-  downloadCsv('frequent-customers.csv', ['Kid Name', 'Mobile Number', 'Total Visits', 'Last Visit', 'Total Spending'], rows);
+  downloadCsv('frequent-customers.csv', ['Child Name', 'Mobile Number', 'Total Visits', 'Last Visit', 'Total Spending'], rows);
 });
 
 document.addEventListener('DOMContentLoaded', loadFrequentCustomers);

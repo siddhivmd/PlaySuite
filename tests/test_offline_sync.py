@@ -456,8 +456,8 @@ def test_an_action_over_a_day_old_is_accepted_and_flagged(client, staff):
     vcid = uid()
     response = act(client, staff, "checkin", checkin_payload(customer, [(child, vcid)], minutes=30),
                    at=ago(hours=30), expect=201)
-    assert "Check-in synced 30 h after it happened" in response.get_json()["flags"]
-    assert "synced 30 h after" in visit(vcid).sync_note
+    assert "Check-in synced 30 hours after it happened" in response.get_json()["flags"]
+    assert "synced 30 hours after" in visit(vcid).sync_note
 
     act(client, staff, "checkout", {"visitClientId": vcid}, at=ago(hours=29), expect=200)
     row = visit(vcid)
@@ -618,7 +618,7 @@ def test_a_package_spent_on_another_phone_keeps_the_visit_and_flags_a_shortfall(
     assert float(row.paid_amount) == 0
     assert row.package_minutes == 30
     assert row.package_shortfall_minutes == 30
-    assert "Package shortfall: 0.5 h for Aarav" in row.sync_note
+    assert "Package shortfall: 0.5 hours for Aarav" in row.sync_note
     assert response.get_json()["checkins"][0]["packageShortfallMinutes"] == 30
     assert minutes_used(purchase.id) == 60
 
@@ -639,7 +639,7 @@ def test_a_package_used_up_entirely_spends_nothing_and_flags_it_all(client, staf
     row = visit(vcid)
     assert row.package_minutes == 0 and row.package_purchase_id is None
     assert row.package_shortfall_minutes == 60
-    assert "Package shortfall: 1 h" in row.sync_note
+    assert "Package shortfall: 1 hour" in row.sync_note
     assert minutes_used(purchase.id) == 60
 
 
@@ -676,7 +676,7 @@ def test_an_offline_extension_the_package_no_longer_covers_is_flagged(client, st
     assert row.extended and row.package_minutes == 30
     assert row.package_shortfall_minutes == 30
     assert float(row.paid_amount) == 0
-    assert "Package shortfall: 0.5 h on the extension" in response.get_json()["flags"][0]
+    assert "Package shortfall: 0.5 hours on the extension" in response.get_json()["flags"][0]
 
 
 def test_online_package_checkin_quote_is_strict(client, staff, firms):
@@ -770,10 +770,10 @@ def test_a_new_kid_for_a_known_family_with_existing_kids(client, staff):
 def test_new_family_validation_matches_the_registration_screens(client, staff):
     bad_phone = new_family_payload("1234567890", [("Ira", "12/04/2019", "Female", uid(), "x")])
     assert act(client, staff, "register_and_checkin", bad_phone, expect=400).get_json()["error"].startswith(
-        "Enter a valid 10-digit mobile number")
+        "Please enter a valid 10-digit mobile number")
     bad_dob = new_family_payload("9811111111", [("Ira", "31/02/2019", "Female", uid(), "x")])
     assert act(client, staff, "register_and_checkin", bad_dob, expect=400).get_json()["error"] == \
-        "Date of birth must be DD/MM/YYYY"
+        "Please enter the date of birth as DD/MM/YYYY."
     bad_gender = new_family_payload("9811111111", [("Ira", "12/04/2019", "Other", uid(), "x")])
     act(client, staff, "register_and_checkin", bad_gender, expect=400)
     assert Customer.query.count() == 0
@@ -801,7 +801,7 @@ def test_a_kid_already_inside_is_refused(client, staff):
     response = act(client, staff, "checkin", checkin_payload(customer, [(child, uid())]), expect=409)
     body = response.get_json()
     assert body["code"] == "KID_ALREADY_INSIDE"
-    assert body["error"] == "Aarav is already inside the play zone"
+    assert body["error"] == "Aarav is already inside the play zone."
     assert body["checkinId"] == CheckinSession.query.one().id
 
 
@@ -881,13 +881,13 @@ def test_the_ordinary_endpoints_answer_as_before(client, staff):
         "customerId": customer.id, "childIds": [child.id], "plannedDuration": 30, "paymentMethod": "cash",
     }, headers=staff)
     assert again.status_code == 409
-    assert again.get_json() == {"error": "Aarav is already inside the play zone"}
+    assert again.get_json() == {"error": "Aarav is already inside the play zone."}
     extend = client.patch(f"/api/checkins/{session['id']}/extend", json={"paymentMethod": "cash"}, headers=staff)
     assert extend.status_code == 200 and extend.get_json()["paidAmount"] == 300
     out = client.patch(f"/api/checkins/{session['id']}", json={"returnGift": False}, headers=staff)
     assert out.status_code == 200 and out.get_json()["totalAmount"] == 300
     twice = client.patch(f"/api/checkins/{session['id']}", json={}, headers=staff)
-    assert twice.get_json() == {"error": "Already checked out"}
+    assert twice.get_json() == {"error": "This session has already been checked out."}
     assert ClientAction.query.count() == 0
 
 
@@ -1135,7 +1135,7 @@ def test_a_new_family_needs_a_real_phone_number(client, staff):
     for phone in ("", "   ", "98765"):
         response = act(client, staff, "register_and_checkin", new_family_raw_phone(phone), expect=400)
         assert response.get_json()["code"] == "INVALID_REQUEST"
-        assert response.get_json()["error"].startswith("Enter a valid 10-digit mobile number")
+        assert response.get_json()["error"].startswith("Please enter a valid 10-digit mobile number")
     del_phone = new_family_raw_phone("x")
     del del_phone["customer"]["phone"]
     act(client, staff, "register_and_checkin", del_phone, expect=400)

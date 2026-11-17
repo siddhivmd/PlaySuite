@@ -21,7 +21,7 @@ def list_children():
 
     admin = g.current_admin
     if admin.role not in ("super_admin", "manager"):
-        return jsonify({"error": "Forbidden"}), 403
+        return jsonify({"error": "You do not have permission to perform this action."}), 403
 
     # The bulk list backs the Customers screen's age/DOB column, so it is
     # scoped to match that list exactly (§ blueprints.customers.list_customers)
@@ -50,16 +50,16 @@ def create_child():
     gender = (data.get("gender") or "").strip()
 
     if not parent_id:
-        return jsonify({"error": "parentId is required"}), 400
+        return jsonify({"error": "Please select a parent before adding a child."}), 400
     if not is_full_name(name):
-        return jsonify({"error": "Please enter the kid's name"}), 400
+        return jsonify({"error": "Please enter the child's name."}), 400
     # Gender and DOB are optional (Oct 2026): reception may skip either, but
     # whatever is typed must still be real.
     gender, dob_date, error = parse_optional_kid_details(gender, dob)
     if error:
         return jsonify({"error": error}), 400
     if not db.session.get(Customer, parent_id):
-        return jsonify({"error": "parentId does not match an existing customer"}), 400
+        return jsonify({"error": "This parent could not be found. Please search for the parent again."}), 400
 
     # Same name + DOB + gender under the same mobile number is the same kid
     # registered twice, not two kids — a family is identified by phone across
@@ -74,7 +74,7 @@ def create_child():
         Child.gender == gender,
     ).first()
     if duplicate:
-        return jsonify({"error": "This kid is already registered under this number"}), 409
+        return jsonify({"error": "This child is already registered under this mobile number."}), 409
 
     # This firm's own name-clash problem, distinct from the check above: two
     # different DOB/gender combinations can still be a staff typo for the same
@@ -92,7 +92,8 @@ def create_child():
         existing_names = [c.name for c in Child.query.filter_by(parent_id=parent_id).all()]
         if any(normalize_name(existing) == normalize_name(name) for existing in existing_names):
             return jsonify({
-                "error": f'A kid named "{name}" is already registered at this branch'
+                "error": f'A child named "{name}" is already registered at this branch. '
+                         'Please select the existing child instead.'
             }), 409
 
     child = Child(parent_id=parent_id, name=name, dob=dob_date, gender=gender)

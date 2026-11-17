@@ -71,13 +71,13 @@ document.addEventListener('click', async (e) => {
   if (!e.target.closest('.kiosk-link-copy')) return;
   try {
     await navigator.clipboard.writeText(KIOSK_URL);
-    showToast('Tablet link copied.');
+    showToast('The tablet link has been copied.');
   } catch (_) {
     // No clipboard access (plain http, an old browser): select it to copy by hand.
     const field = e.target.closest('.adm-search-row, .adm-form-group').querySelector('.kiosk-link-field');
     field.focus();
     field.select();
-    showToast('Press Ctrl+C to copy the link.');
+    showToast('Please press Ctrl+C to copy the link.');
   }
 });
 

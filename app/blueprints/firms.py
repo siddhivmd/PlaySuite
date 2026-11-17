@@ -44,13 +44,13 @@ def update_firm(firm_id):
     checkins._next_bill_number), so changing it would orphan them."""
     firm = db.session.get(Firm, firm_id)
     if not firm:
-        return jsonify({"error": "Branch not found"}), 404
+        return jsonify({"error": "This branch could not be found. Please refresh the page and try again."}), 404
 
     data = request.get_json(silent=True) or {}
     if "name" in data:
         name = (data.get("name") or "").strip()
         if not name:
-            return jsonify({"error": "Branch name is required"}), 400
+            return jsonify({"error": "Please enter a branch name."}), 400
         firm.name = name
     for field in ("address", "phone", "gstin"):
         if field in data:

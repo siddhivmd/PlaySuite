@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Self Check-in | Funkey Monkey</title>
-  <meta name="description" content="Register your kids and ask to be checked in.">
+  <meta name="description" content="Register your children and request a check-in.">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
@@ -51,14 +51,14 @@
 
   <!-- 1. The parent's details and each kid's. -->
   <div class="adm-card" id="screenForm" hidden>
-    <div class="adm-card-title"><i class="bi bi-person-plus-fill"></i> Welcome! Register for play time</div>
+    <div class="adm-card-title"><i class="bi bi-person-plus-fill"></i> Welcome. Please register for play time</div>
     <div class="adm-form-stack" id="parentForm">
       <div><label class="adm-form-label" for="fName">Parent's Name</label><input type="text" class="adm-form-control" id="fName" maxlength="200" autocomplete="off" autocapitalize="words"></div>
       <div><label class="adm-form-label" for="fPhone">Mobile Number</label><input type="tel" class="adm-form-control" id="fPhone" maxlength="10" inputmode="numeric" autocomplete="off"></div>
       <div><label class="adm-form-label" for="fAlt">Alternate Mobile Number <span class="adm-text-secondary">(optional)</span></label><input type="tel" class="adm-form-control" id="fAlt" maxlength="10" inputmode="numeric" autocomplete="off"></div>
     </div>
     <div id="kidsBox"></div>
-    <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKid"><i class="bi bi-plus-circle"></i> Add Another Kid</button>
+    <button type="button" class="adm-btn adm-btn-accent adm-btn-lg adm-mt" id="btnAddKid"><i class="bi bi-plus-circle"></i> Add Another Child</button>
     <div class="kiosk-error" id="formError"></div>
     <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnReview">Review <i class="bi bi-arrow-right"></i></button>
   </div>
@@ -76,8 +76,8 @@
   <!-- 3. Done; back to an empty form for the next family. -->
   <div class="adm-card kiosk-done" id="screenDone" hidden>
     <i class="bi bi-check-circle-fill"></i>
-    <h2 class="adm-mt">Thank you!</h2>
-    <p style="font-size:1.2rem;">Your request has been sent. Please pay at the counter &mdash; our staff will verify the payment and check your kids in.</p>
+    <h2 class="adm-mt">Thank you.</h2>
+    <p style="font-size:1.2rem;">Your request has been sent. Please pay at the counter, and our staff will confirm the payment and check your children in.</p>
     <button type="button" class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnNext">Next Family</button>
   </div>
 </div>
@@ -160,13 +160,13 @@ document.getElementById('btnSignIn').addEventListener('click', async () => {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    err.textContent = data.error || 'Sign-in failed.';
+    err.textContent = data.error || 'Sign-in failed. Please check the email and password and try again.';
     return;
   }
   if (data.role !== 'kiosk') {
     // A staff login would leave the portal open to every parent.
     fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${data.token}` } });
-    err.textContent = 'Use the tablet account here (Admin → Tablets), not a staff login.';
+    err.textContent = 'Please sign in with a tablet account (Admin → Tablets), not a staff login.';
     return;
   }
   store('set', data.token);
@@ -197,9 +197,9 @@ function addKid() {
   const div = document.createElement('div');
   div.className = 'kiosk-kid';
   div.innerHTML = `
-    <div class="kiosk-kid-head"><span>Kid ${n}</span>${n > 1 ? '<button type="button" class="adm-btn adm-btn-secondary k-remove"><i class="bi bi-trash3"></i> Remove</button>' : ''}</div>
+    <div class="kiosk-kid-head"><span>Child ${n}</span>${n > 1 ? '<button type="button" class="adm-btn adm-btn-secondary k-remove"><i class="bi bi-trash3"></i> Remove</button>' : ''}</div>
     <div class="adm-form-stack">
-      <div><label class="adm-form-label">Kid's Name</label><input type="text" class="adm-form-control k-name" maxlength="200" autocomplete="off" autocapitalize="words"></div>
+      <div><label class="adm-form-label">Child's Name</label><input type="text" class="adm-form-control k-name" maxlength="200" autocomplete="off" autocapitalize="words"></div>
       <div><label class="adm-form-label">Date of Birth <span class="adm-text-secondary">(optional, DD/MM/YYYY)</span></label><input type="text" class="adm-form-control k-dob" inputmode="numeric" maxlength="10" placeholder="DD/MM/YYYY" autocomplete="off"></div>
       <div><label class="adm-form-label">Gender <span class="adm-text-secondary">(optional)</span></label><div class="k-gender" data-optional="1"></div></div>
       <div><label class="adm-form-label">Play Time</label><div class="k-plan"></div></div>
@@ -248,12 +248,12 @@ document.addEventListener('keydown', (e) => {
 function parseDob(text) {
   if (!text) return { iso: null };
   const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
-  if (!m) return { error: 'Enter the date of birth as DD/MM/YYYY, or leave it empty.' };
+  if (!m) return { error: 'Please enter the date of birth as DD/MM/YYYY, or leave it empty.' };
   const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(y, mo - 1, d);
-  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return { error: 'That date of birth is not a real date.' };
-  if (date > new Date()) return { error: 'Date of birth cannot be in the future.' };
-  if (y < 2000) return { error: 'Date of birth must be in the year 2000 or later.' };
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return { error: 'That date of birth is not a valid date. Please check it.' };
+  if (date > new Date()) return { error: 'The date of birth cannot be in the future.' };
+  if (y < 2000) return { error: 'The date of birth must be in the year 2000 or later.' };
   return { iso: text };
 }
 
@@ -263,13 +263,13 @@ function readForm() {
   const phone = document.getElementById('fPhone').value.trim();
   const alt = document.getElementById('fAlt').value.trim();
   if (!/^\p{L}/u.test(name) || /[<>]/.test(name)) return { error: 'Please enter your name.' };
-  if (!/^[6-9][0-9]{9}$/.test(phone)) return { error: 'Enter a valid 10-digit mobile number.' };
-  if (alt && !/^[6-9][0-9]{9}$/.test(alt)) return { error: 'Enter a valid alternate mobile number, or leave it empty.' };
+  if (!/^[6-9][0-9]{9}$/.test(phone)) return { error: 'Please enter a valid 10-digit mobile number.' };
+  if (alt && !/^[6-9][0-9]{9}$/.test(alt)) return { error: 'Please enter a valid alternate mobile number, or leave it empty.' };
   if (alt && alt === phone) return { error: 'The alternate number must be different from the mobile number.' };
   const kids = [];
   for (const div of document.querySelectorAll('#kidsBox .kiosk-kid')) {
     const kidName = div.querySelector('.k-name').value.trim();
-    if (!/^\p{L}/u.test(kidName) || /[<>]/.test(kidName)) return { error: "Please enter each kid's name." };
+    if (!/^\p{L}/u.test(kidName) || /[<>]/.test(kidName)) return { error: "Please enter each child's name." };
     const dob = parseDob(div.querySelector('.k-dob').value.trim());
     if (dob.error) return { error: `${kidName}: ${dob.error}` };
     kids.push({
@@ -279,7 +279,7 @@ function readForm() {
       plannedDuration: Number(div.querySelector('.k-plan').dataset.value) || 30,
     });
   }
-  if (!kids.length) return { error: 'Add at least one kid.' };
+  if (!kids.length) return { error: 'Please add at least one child.' };
   return { request: { parentName: name, phone, altPhone: alt, kids } };
 }
 
@@ -296,7 +296,7 @@ document.getElementById('btnReview').addEventListener('click', () => {
   document.getElementById('reviewBox').innerHTML = `
     <div class="kiosk-review-row"><span>Parent</span><strong>${esc(request.parentName)}</strong></div>
     <div class="kiosk-review-row"><span>Mobile</span><strong>${esc(request.phone)}${request.altPhone ? ` / ${esc(request.altPhone)}` : ''}</strong></div>
-    ${request.kids.map((k) => `<div class="kiosk-review-row"><span>${esc(k.name)}${k.dob ? ` · ${esc(k.dob)}` : ''} · ${k.plannedDuration} min</span><strong>₹${esc(prices[k.plannedDuration])}</strong></div>`).join('')}`;
+    ${request.kids.map((k) => `<div class="kiosk-review-row"><span>${esc(k.name)}${k.dob ? ` · ${esc(k.dob)}` : ''} · ${k.plannedDuration} minutes</span><strong>₹${esc(prices[k.plannedDuration])}</strong></div>`).join('')}`;
   document.getElementById('reviewTotal').textContent = `₹${total}`;
   document.getElementById('submitError').textContent = '';
   show('screenReview');
@@ -313,14 +313,14 @@ document.getElementById('btnSubmit').addEventListener('click', async () => {
   try {
     const { ok, data } = await api('/api/kiosk/requests', 'POST', pending);
     if (!ok) {
-      document.getElementById('submitError').textContent = data.error || 'Could not send. Please ask our staff.';
+      document.getElementById('submitError').textContent = data.error || 'We could not send your request. Please ask our staff for help.';
       return;
     }
     pending = null;
     show('screenDone');
     doneTimer = setTimeout(resetForm, DONE_RESET_MS);
   } catch (_) {
-    document.getElementById('submitError').textContent = 'No connection. Please try again or ask our staff.';
+    document.getElementById('submitError').textContent = 'There is no internet connection. Please try again, or ask our staff for help.';
   } finally {
     btn.disabled = false;
   }

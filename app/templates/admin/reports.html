@@ -68,7 +68,7 @@ function table(headers, body, csvName, csvRows) {
   const id = 'csv' + Math.random().toString(36).slice(2);
   setTimeout(() => { const b = $(id); if (b) b.onclick = () => downloadCsv(csvName, headers.map((h) => h.replace(/<[^>]+>/g, '')), csvRows); });
   return `<div class="fm-panel" style="margin-bottom:16px"><div class="fm-panel-head"><span></span><button class="adm-btn adm-btn-secondary adm-btn-sm" id="${id}" type="button"><i class="bi bi-download"></i> CSV</button></div>
-    <div class="adm-table-wrap"><table class="adm-table adm-table-simple"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="adm-table-empty">No data for this period.</td></tr>`}</tbody></table></div></div>`;
+    <div class="adm-table-wrap"><table class="adm-table adm-table-simple"><thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="adm-table-empty">There is no data for this period.</td></tr>`}</tbody></table></div></div>`;
 }
 function chartPanel(title, id) { return `<div class="fm-panel" style="margin-bottom:16px"><div class="fm-panel-head"><h2 class="fm-panel-title">${title}</h2></div><div class="fm-chart"><canvas id="${id}"></canvas></div></div>`; }
 function destroyCharts() { [chart, chart2].forEach((c) => c && c.destroy()); chart = chart2 = null; }
@@ -95,13 +95,13 @@ function renderTab() {
     chart2 = new Chart($('c2'), { type: 'line', data: { labels: d.daily.map((r) => short(r.date)), datasets: [{ label: 'Tickets', data: d.daily.map((r) => r.tickets), borderColor: '#6d4ad6', backgroundColor: 'rgba(109,74,214,.12)', fill: true, tension: .3 }] }, options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
   } else if (tab === 'parties') {
     const p = d.parties;
-    body.innerHTML = `<div class="fm-kpis">${Object.entries(p.byStatus).map(([s, n]) => `<div class="fm-kpi"><div class="fm-kpi-label">${fmTag(s)}</div><div class="fm-kpi-value">${n}</div></div>`).join('') || '<div class="fm-page-sub">No parties in this period.</div>'}</div>`
+    body.innerHTML = `<div class="fm-kpis">${Object.entries(p.byStatus).map(([s, n]) => `<div class="fm-kpi"><div class="fm-kpi-label">${fmTag(s)}</div><div class="fm-kpi-value">${n}</div></div>`).join('') || '<div class="fm-page-sub">There are no parties in this period.</div>'}</div>`
       + table(['Package', 'Bookings', 'Booked value'], p.byPackage.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.count}</td><td class="fm-num">${money(r.value)}</td></tr>`).join(''), 'party-packages.csv', p.byPackage.map((r) => [r.name, r.count, r.value]))
       + `<div class="fm-grid fm-grid-2">` + table(['Theme', 'Bookings'], p.themes.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-themes.csv', p.themes)
       + table(['Add-on', 'Bookings'], p.addons.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-addons.csv', p.addons) + `</div>`;
   } else if (tab === 'pos') {
     body.innerHTML = `<div class="fm-kpis"><div class="fm-kpi fm-kpi-banana"><div class="fm-kpi-label">Café sales</div><div class="fm-kpi-value">${money(d.cafeSales)}</div></div><div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Retail sales</div><div class="fm-kpi-value">${money(d.retailSales)}</div></div></div>`
-      + table(['Product', 'Type', 'Qty sold', 'Sales'], d.products.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.kind === 'cafe' ? 'Café' : 'Retail'}</td><td>${r.qty}</td><td class="fm-num">${money(r.revenue)}</td></tr>`).join(''), 'top-products.csv', d.products.map((r) => [r.name, r.kind, r.qty, r.revenue]));
+      + table(['Product', 'Type', 'Quantity sold', 'Sales'], d.products.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.kind === 'cafe' ? 'Café' : 'Retail'}</td><td>${r.qty}</td><td class="fm-num">${money(r.revenue)}</td></tr>`).join(''), 'top-products.csv', d.products.map((r) => [r.name, r.kind, r.qty, r.revenue]));
   } else if (tab === 'inventory') {
     const cost = d.inventory.reduce((s, r) => s + r.costValue, 0), sell = d.inventory.reduce((s, r) => s + r.sellValue, 0);
     body.innerHTML = `<div class="fm-kpis"><div class="fm-kpi"><div class="fm-kpi-label">Stock at cost</div><div class="fm-kpi-value">${money(cost)}</div></div><div class="fm-kpi"><div class="fm-kpi-label">Stock at selling price</div><div class="fm-kpi-value">${money(sell)}</div></div><div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Low stock items</div><div class="fm-kpi-value">${d.inventory.filter((r) => r.low).length}</div></div></div>`
@@ -138,7 +138,7 @@ function showRangeError(message) {
   KPI_IDS.forEach((id) => { $(id).textContent = '—'; });
   $('rNetNote').textContent = '';
   $('rpCaption').textContent = '';
-  $('rpBody').innerHTML = '<div class="fm-panel adm-table-empty">Fix the dates above to see this report.</div>';
+  $('rpBody').innerHTML = '<div class="fm-panel adm-table-empty">Please correct the dates above to see this report.</div>';
   $('rpError').textContent = message;
   ['rpFrom', 'rpTo'].forEach((id) => $(id).setAttribute('aria-invalid', 'true'));
 }
@@ -150,7 +150,7 @@ function clearRangeError() {
 
 async function load() {
   const from = $('rpFrom').value, to = $('rpTo').value;
-  if (!from || !to) { showRangeError('Choose both a From and a To date.'); return; }
+  if (!from || !to) { showRangeError('Please choose both a From date and a To date.'); return; }
   if (from > to) { showRangeError('The From date must be on or before the To date.'); return; }
   const seq = ++loadSeq;
   let fresh;

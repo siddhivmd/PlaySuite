@@ -47,7 +47,7 @@ def _err(exc):
 def _public_firm():
     firm = fm.default_firm()
     if firm is None:
-        raise pb.PartyError("Online booking is not available right now", 503)
+        raise pb.PartyError("Online booking is not available at the moment. Please call us to book.", 503)
     return firm
 
 
@@ -87,9 +87,9 @@ def _month_arg():
     try:
         when = datetime.strptime(raw, "%Y-%m")
     except ValueError:
-        raise pb.PartyError("Choose a valid month, like 2026-12")
+        raise pb.PartyError("Please choose a valid month, for example 2026-12.")
     if abs(when.year - pb.now_ist().year) > 10:
-        raise pb.PartyError("Choose a month within the next few years")
+        raise pb.PartyError("Please choose a month within the next few years.")
     return when.year, when.month
 
 
@@ -133,12 +133,13 @@ def public_quote():
 def public_hold():
     data = request.get_json(silent=True) or {}
     if not data.get("acceptTerms"):
-        return jsonify({"error": "Please accept the booking terms to continue"}), 400
+        return jsonify({"error": "Please accept the booking terms to continue."}), 400
     ip = ratelimit.client_ip()
     phone = str(data.get("phone") or "").strip()[:30]
     if (ratelimit.too_many("party_hold_ip", ip, HOLDS_PER_IP_PER_HOUR, timedelta(hours=1))
             or ratelimit.too_many("party_hold_phone", phone, HOLDS_PER_PHONE_PER_DAY, timedelta(days=1))):
-        return jsonify({"error": "Too many booking attempts. Please try again later or call us to book."}), 429
+        return jsonify({"error": "There have been too many booking attempts. Please try again later, or call us "
+                                 "to book."}), 429
     ratelimit.record("party_hold_ip", ip)
     ratelimit.record("party_hold_phone", phone)
     db.session.commit()
@@ -156,7 +157,7 @@ def public_hold():
 def _by_token(token):
     booking = PartyBooking.query.filter_by(public_token=token).first()
     if booking is None:
-        raise pb.PartyError("Booking not found", 404)
+        raise pb.PartyError("This booking could not be found. Please check the link, or contact us for help.", 404)
     return booking
 
 
@@ -198,7 +199,7 @@ def public_ics(token):
 def _booking(booking_id):
     booking = PartyBooking.query.filter_by(id=booking_id, firm_id=g.firm_id).first()
     if booking is None:
-        raise pb.PartyError("Booking not found", 404)
+        raise pb.PartyError("This booking could not be found. Please refresh the page and try again.", 404)
     return booking
 
 
@@ -388,7 +389,7 @@ def staff_cancel(booking_id):
     data = request.get_json(silent=True) or {}
     method = (data.get("refundMethod") or "").strip().lower() or None
     if method and method not in ("cash", "upi", "card", "online"):
-        return jsonify({"error": "Refund method must be cash, UPI, card or online"}), 400
+        return jsonify({"error": "Please choose cash, UPI, card or online as the refund method."}), 400
     try:
         # "refunds": [{method, amount}] splits the refund across methods;
         # refundAmount + refundMethod (one method) still works.
@@ -460,15 +461,29 @@ def staff_resend(booking_id):
 
 # ───────────────────────────── setup CRUD ──────────────────────────────
 
+# How each setup field is named in error messages (a phrase that fits
+# "Please enter …" and, capitalised, starts a sentence).
+FIELD_LABELS = {
+    "name": "the name", "tagline": "the tagline", "price": "the price", "weekendPrice": "the weekend price",
+    "includedKids": "the number of children included", "maxKids": "the maximum number of children",
+    "extraKidPrice": "the price per extra child", "durationMinutes": "the duration in minutes",
+    "inclusions": "the inclusions", "gstRate": "the GST rate", "popular": "the most popular setting",
+    "active": "the active setting", "sortOrder": "the display order", "kind": "the type",
+    "description": "the description", "unit": "the charging unit", "emoji": "the emoji", "color": "the colour",
+    "maxGuests": "the maximum number of guests", "label": "the label", "startTime": "the start time",
+    "endTime": "the end time", "weekdays": "the weekdays",
+}
+
+
 def _f_str(limit, required=False):
     def parse(value, label):
         value = str(value or "").strip()
         if required and not value:
-            raise pb.PartyError(f"{label} is required")
+            raise pb.PartyError(f"Please enter {label}.")
         if len(value) > limit:
-            raise pb.PartyError(f"{label} must be {limit} characters or fewer")
+            raise pb.PartyError(f"{pb._cap(label)} must be {limit} characters or fewer. Please shorten it.")
         if has_markup_chars(value):
-            raise pb.PartyError(f"{label} can't contain < or > characters")
+            raise pb.PartyError(f"{pb._cap(label)} cannot contain < or > characters. Please remove them.")
         return value
     return parse
 
@@ -480,9 +495,9 @@ def _f_money(nullable=False):
         try:
             number = float(value)
         except (TypeError, ValueError):
-            raise pb.PartyError(f"{label} must be an amount")
+            raise pb.PartyError(f"Please enter a valid amount for {label}.")
         if number < 0 or number > 10_000_000:
-            raise pb.PartyError(f"{label} must be 0 or more")
+            raise pb.PartyError(f"Please enter an amount between 0 and 1,00,00,000 for {label}.")
         return round(number, 2)
     return parse
 
@@ -496,14 +511,14 @@ def _f_int(lo, hi):
 def _f_bool(value, label):
     # A real true/false only: bool("false") is True.
     if not isinstance(value, bool):
-        raise pb.PartyError(f"{label} must be true or false")
+        raise pb.PartyError(f"{pb._cap(label)} must be true or false. Please refresh the page and try again.")
     return value
 
 
 def _f_rate(value, label):
     rate = _f_money()(value, label)
     if rate not in (0, 5, 12, 18, 28):
-        raise pb.PartyError("GST rate must be 0, 5, 12, 18 or 28%")
+        raise pb.PartyError("Please choose a GST rate of 0, 5, 12, 18 or 28%.")
     return rate
 
 
@@ -514,14 +529,14 @@ def _f_time(value, label):
     try:
         parsed = datetime.strptime(value, "%H:%M")
     except ValueError:
-        raise pb.PartyError(f"{label} must be a time like 14:00")
+        raise pb.PartyError(f"Please enter {label} as a time, for example 14:00.")
     return parsed.strftime("%H:%M")
 
 
 def _f_choice(*choices):
     def parse(value, label):
         if value not in choices:
-            raise pb.PartyError(f"{label} must be one of {', '.join(choices)}")
+            raise pb.PartyError(f"Please choose a valid option for {label}.")
         return value
     return parse
 
@@ -535,14 +550,14 @@ def _f_lines(value, label):
 def _f_weekdays(value, label):
     digits = "".join(sorted(set(ch for ch in str(value or "") if ch in "0123456")))
     if not digits:
-        raise pb.PartyError("Choose at least one weekday")
+        raise pb.PartyError("Please choose at least one weekday.")
     return digits
 
 
 def _f_color(value, label):
     value = str(value or "").strip()
     if not (len(value) in (4, 7) and value.startswith("#")):
-        raise pb.PartyError(f"{label} must be a colour like #0E7C66")
+        raise pb.PartyError(f"Please enter {label} as a colour code, for example #0E7C66.")
     return value
 
 
@@ -582,11 +597,12 @@ PRICE_FIELDS = {"price", "weekend_price", "extra_kid_price", "gst_rate"}
 def _apply(model, fields, row, data, creating):
     changes = {}
     for key, (attr, parse, required) in fields.items():
+        label = FIELD_LABELS.get(key, key)
         if key not in data:
             if creating and required:
-                raise pb.PartyError(f"{key} is required")
+                raise pb.PartyError(f"Please enter {label}.")
             continue
-        value = parse(data.get(key), key[0].upper() + key[1:])
+        value = parse(data.get(key), label)
         old = getattr(row, attr)
         old = float(old) if isinstance(old, Decimal) else old
         if creating or old != value:
@@ -594,12 +610,14 @@ def _apply(model, fields, row, data, creating):
             setattr(row, attr, value)
     if model is PartyPackage and row.max_kids is not None and row.included_kids is not None \
             and row.max_kids < row.included_kids:
-        raise pb.PartyError("Maximum kids can't be less than the kids included")
+        raise pb.PartyError("The maximum number of children cannot be less than the number of children included. "
+                            "Please increase the maximum or reduce the number included.")
     if model is PartyRoom and row.max_guests is not None and row.max_kids is not None and row.max_guests < row.max_kids:
-        raise pb.PartyError("Total guests can't be less than the kids capacity")
+        raise pb.PartyError("The maximum number of guests cannot be less than the maximum number of children. "
+                            "Please increase the maximum number of guests.")
     if model is PartySlot and row.start_time and row.end_time:
         if pb._hm(row.end_time) <= pb._hm(row.start_time):
-            raise pb.PartyError("The slot must end after it starts")
+            raise pb.PartyError("The end time must be after the start time. Please check the slot times.")
         if row.active is not False:
             _refuse_overlap(row)
     return changes
@@ -618,7 +636,8 @@ def _refuse_overlap(slot):
         if shared and start < pb._hm(other.end_time) and pb._hm(other.start_time) < end:
             names = ", ".join(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[int(d)] for d in sorted(shared))
             raise pb.PartyError(f"This slot overlaps “{other.label}” ({other.start_time}–{other.end_time}) on "
-                                f"{names}. Change the times or the days so a room never has two parties at once.")
+                                f"{names}. Please change the times or the days so that a room never has two parties "
+                                f"at once.")
 
 
 @party_bp.route("/api/party/setup/<kind>", methods=["POST"])
@@ -626,7 +645,7 @@ def _refuse_overlap(slot):
 @firm_required
 def setup_create(kind):
     if kind not in SPECS:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This item could not be found. Please refresh the page and try again."}), 404
     model, fields = SPECS[kind]
     row = model(firm_id=g.firm_id)
     if model is PartySlot:
@@ -647,11 +666,11 @@ def setup_create(kind):
 @firm_required
 def setup_update(kind, row_id):
     if kind not in SPECS:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This item could not be found. Please refresh the page and try again."}), 404
     model, fields = SPECS[kind]
     row = model.query.filter_by(id=row_id, firm_id=g.firm_id).first()
     if row is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This item could not be found. Please refresh the page and try again."}), 404
     try:
         changes = _apply(model, fields, row, request.get_json(silent=True) or {}, False)
     except fm.FmError as exc:
@@ -671,18 +690,18 @@ def blackout_create():
     try:
         day = pb.parse_day(data.get("date"))
         if day < pb.now_ist().date():
-            raise pb.PartyError("That date has already passed")
+            raise pb.PartyError("This date has already passed. Please choose a future date.")
         room_id = data.get("roomId") or None
         if room_id is not None:
             room = pb._get(PartyRoom, g.firm_id, room_id, "room", active_only=False)
             room_id = room.id
-        reason = _f_str(120)(data.get("reason"), "Reason")
+        reason = _f_str(120)(data.get("reason"), "the reason")
         # Already closed: for every room, or for this room.
         closed = BlackoutDate.query.filter(BlackoutDate.firm_id == g.firm_id, BlackoutDate.date == day)
         closed = closed.filter(BlackoutDate.room_id.is_(None)) if room_id is None else \
             closed.filter(or_(BlackoutDate.room_id.is_(None), BlackoutDate.room_id == room_id))
         if closed.first() is not None:
-            raise pb.PartyError("That date is already closed" + ("" if room_id is None else " for this room"), 409)
+            raise pb.PartyError("This date is already closed" + ("" if room_id is None else " for this room") + ".", 409)
     except fm.FmError as exc:
         return _err(exc)
     clash = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,
@@ -706,7 +725,7 @@ def blackout_create():
 def blackout_delete(row_id):
     row = BlackoutDate.query.filter_by(id=row_id, firm_id=g.firm_id).first()
     if row is None:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This item could not be found. Please refresh the page and try again."}), 404
     fm.audit("party_setup.blackout.delete", "blackout_dates", row.id, date=row.date.isoformat())
     db.session.delete(row)
     db.session.commit()

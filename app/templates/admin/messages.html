@@ -4,7 +4,7 @@
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Customer messages <span class="fm-sim-badge" title="WhatsApp needs approved templates and email needs SMTP settings before messages go out for real"><i class="bi bi-cone-striped"></i> Demo: simulated delivery</span></div>
+    <div class="adm-topbar-title">Customer messages <span class="fm-sim-badge" title="WhatsApp needs approved templates, and email needs SMTP settings, before messages are actually delivered."><i class="bi bi-cone-striped"></i> Demo: simulated delivery</span></div>
   </header>
   <div class="adm-content">
     <div class="fm-toolbar">
@@ -33,7 +33,7 @@ function render() {
     <td class="adm-nowrap">${escapeHtml(m.recipient)}</td>
     <td><div class="adm-fw-600">${escapeHtml(m.subject)}</div><div class="fm-page-sub">${escapeHtml(m.body)}</div></td>
     <td>${fmTag(m.status)}${m.error ? `<div class="fm-page-sub">${escapeHtml(m.error)}</div>` : ''}</td></tr>`).join('')
-    : '<tr><td colspan="5" class="adm-table-empty">No messages yet. Ticket sales, waivers and party bookings send them automatically.</td></tr>';
+    : '<tr><td colspan="5" class="adm-table-empty">No messages have been sent yet. Ticket sales, waivers and party bookings send messages automatically.</td></tr>';
 }
 document.getElementById('msChannel').addEventListener('change', render);
 document.getElementById('msQ').addEventListener('input', render);

@@ -16,7 +16,7 @@ from flask import g, jsonify
 
 from ..models import SystemConfig
 
-NOT_ENABLED = "This feature is not enabled for this branch yet"
+NOT_ENABLED = "This feature is not enabled for this branch yet."
 
 
 def new_features_enabled(firm_id):

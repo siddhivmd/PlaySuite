@@ -92,10 +92,10 @@ def test_the_same_plan_name_is_fine_at_a_different_zone(client, firms, admin):
 
 
 @pytest.mark.parametrize("field,value,message_part", [
-    ("hours", 0, "Hours"),
-    ("hours", -5, "Hours"),
-    ("price", -10, "Price"),
-    ("validityDays", 0, "Validity"),
+    ("hours", 0, "hours"),
+    ("hours", -5, "hours"),
+    ("price", -10, "price"),
+    ("validityDays", 0, "validity"),
 ])
 def test_a_plan_rejects_invalid_numbers(client, firms, admin, field, value, message_part):
     auth = headers(admin, firms[0].id)

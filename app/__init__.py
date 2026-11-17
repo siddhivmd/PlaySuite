@@ -438,9 +438,9 @@ def _register_blueprints(app):
         app.register_blueprint(blueprint)
 
 
-NOT_A_JSON_OBJECT = "Send the details as a JSON object"
-BAD_FORMAT = "Some of the details sent are not in the right format"
-SOMETHING_WENT_WRONG = "Something went wrong — please try again"
+NOT_A_JSON_OBJECT = "The details must be sent as a JSON object."
+BAD_FORMAT = "Some of the details are not in the correct format. Please check them and try again."
+SOMETHING_WENT_WRONG = "Something went wrong. Please try again."
 # Errors that, escaping an API view, nearly always mean the request carried
 # a value of the wrong type or shape (a number where text was expected, a
 # list for an object, "abc" for an amount, a date out of range) rather than a

@@ -18,7 +18,7 @@
     <section class="fm-panel">
       <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-shield-lock"></i> What each role can do</h2></div>
       <div class="adm-table-wrap"><table class="adm-table adm-table-simple" id="tmMatrix"></table></div>
-      <p class="fm-page-sub" style="margin-top:8px">Access is enforced on the server for every action; the menu only shows what a role may open.</p>
+      <p class="fm-page-sub" style="margin-top:8px">Access is checked on the server for every action. The menu only shows the pages each role may open.</p>
     </section>
   </div>
 </main>
@@ -91,7 +91,7 @@ function render() {
       <td>${escapeHtml(u.createdAt || '—')}</td>
       <td class="adm-nowrap">${editable ? `<button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${u.id}" type="button">Edit</button>
         <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${u.id}" type="button">${u.active ? 'Disable' : 'Enable'}</button>` : ''}</td></tr>`;
-  }).join('') : '<tr><td colspan="6" class="adm-table-empty">No team members yet.</td></tr>';
+  }).join('') : '<tr><td colspan="6" class="adm-table-empty">No team members have been added yet.</td></tr>';
 }
 
 async function load() {
@@ -112,7 +112,7 @@ function openModal(user) {
   $('tmRole').value = user ? user.role : 'staff';
   $('tmRole').disabled = !!user && me !== 'super_admin';
   $('tmPassword').value = '';
-  $('tmPasswordLabel').textContent = user ? 'New password (leave blank to keep)' : 'Password';
+  $('tmPasswordLabel').textContent = user ? 'New password (leave blank to keep the current one)' : 'Password';
   $('tmError').textContent = '';
   fmOpenModal('tmModal');
   $('tmName').focus();
@@ -125,7 +125,7 @@ $('tmBody').addEventListener('click', async (e) => {
   if (edit) openModal(users.find((u) => u.id === Number(edit.dataset.edit)));
   if (toggle) {
     const u = users.find((x) => x.id === Number(toggle.dataset.toggle));
-    try { await fmSend(`/api/auth/users/${u.id}`, 'PATCH', { active: !u.active }); showToast(u.active ? 'Disabled' : 'Enabled'); load(); }
+    try { await fmSend(`/api/auth/users/${u.id}`, 'PATCH', { active: !u.active }); showToast(u.active ? 'The account has been disabled.' : 'The account has been enabled.'); load(); }
     catch (err) { showToast(err.message); }
   }
 });
@@ -138,11 +138,11 @@ $('tmSave').addEventListener('click', async () => {
       if (getAdminRole() === 'super_admin' && $('tmRole').value !== editing.role) body.role = $('tmRole').value;
       await fmSend(`/api/auth/users/${editing.id}`, 'PATCH', body);
     } else {
-      if (!body.password || body.password.length < 6) throw new Error('Choose a password of at least 6 characters');
+      if (!body.password || body.password.length < 6) throw new Error('Please choose a password of at least 6 characters.');
       await fmSend('/api/auth/users', 'POST', Object.assign(body, { email: $('tmEmail').value.trim(), role: $('tmRole').value }));
     }
     fmCloseModal('tmModal');
-    showToast('Saved');
+    showToast('The team member has been saved.');
     load();
   } catch (err) { $('tmError').textContent = err.message; }
 });

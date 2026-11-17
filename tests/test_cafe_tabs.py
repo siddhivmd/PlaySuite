@@ -279,7 +279,7 @@ def test_gate_lets_them_out_with_a_warning_when_the_setting_is_off(client, firm)
     scan(client, staff, ticket["qrPayload"])
     on_tab(client, staff, firm, gateTicketId=ticket["id"])
     out = scan(client, staff, ticket["qrPayload"], direction="out")
-    assert out["result"] == "exit" and "Unpaid café tab" in out["message"]
+    assert out["result"] == "exit" and "unpaid café tab of" in out["message"]
 
 
 # ── 4: write off ────────────────────────────────────────────────────────

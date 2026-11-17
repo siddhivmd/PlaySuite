@@ -40,6 +40,8 @@ HOLDS_PER_IP_PER_HOUR = 6     # unpaid holds started from one address in an hour
 # refund to the card/UPI it was paid from), then the desk methods.
 REFUND_ORDER = ("online", "upi", "card", "cash")
 REFUND_DUE = "Refund due:"
+# Shown on a checkout page left open for a booking that was then cancelled.
+CANCELLED_UNPAYABLE = "This booking has been cancelled, so it cannot be paid. No money was taken."
 
 
 class PartyError(fm.FmError):
@@ -56,7 +58,7 @@ def parse_day(value):
     try:
         return datetime.strptime(str(value or "").strip(), "%Y-%m-%d").date()
     except ValueError:
-        raise PartyError("Choose a valid date")
+        raise PartyError("Please choose a valid date.")
 
 
 def _hm(value):
@@ -163,9 +165,9 @@ def rules(settings):
 
 def cancellation_text(settings):
     days = settings.party_free_cancel_days
-    return (f"Free cancellation up to {days} day{'s' if days != 1 else ''} before the party — "
-            f"you get everything you paid back. After that the deposit is kept and anything paid "
-            f"above it is refunded. Date changes are free, subject to availability.")
+    return (f"Cancellation is free up to {days} day{'s' if days != 1 else ''} before the party, with a full "
+            f"refund of everything paid. After that, the deposit is retained and any amount paid above it "
+            f"is refunded. Date changes are free, subject to availability.")
 
 
 # ── Availability ───────────────────────────────────────────────────────────
@@ -324,37 +326,44 @@ def _whole(value):
     return None
 
 
+def _cap(text):
+    return text[:1].upper() + text[1:]
+
+
 def _int(value, label, lo=None, hi=None):
+    """``label`` is a phrase such as "the number of children"."""
     number = _whole(value)
     if number is None:
-        raise PartyError(f"{label} must be a whole number")
+        raise PartyError(f"Please enter a whole number for {label}.")
     if lo is not None and number < lo:
-        raise PartyError(f"{label} must be at least {lo}")
+        raise PartyError(f"{_cap(label)} must be at least {lo}. Please enter a larger number.")
     if hi is not None and number > hi:
-        raise PartyError(f"{label} can be at most {hi}")
+        raise PartyError(f"{_cap(label)} can be at most {hi}. Please enter a smaller number.")
     return number
 
 
 def _get(model, firm_id, row_id, label, active_only=True):
     if row_id in (None, ""):
-        raise PartyError(f"Choose a {label}")
+        raise PartyError(f"Please choose {'an' if label[:1] in 'aeiou' else 'a'} {label}.")
     number = _whole(row_id)
     row = db.session.get(model, number) if number and number > 0 else None
     if row is None or row.firm_id != firm_id or (active_only and not row.active):
-        raise PartyError(f"That {label} is not available")
+        raise PartyError(f"This {label} is not available. Please choose another {label}.")
     return row
 
 
 def price(firm_id, *, day, package, kids, adults, theme=None, services=(), room=None):
     """Priced lines and totals for a selection. Validates guest numbers."""
     settings = fm.get_settings(firm_id)
-    kids = _int(kids, "Number of kids", 1, package.max_kids)
-    adults = _int(adults or 0, "Number of adults", 0, 500)
+    kids = _int(kids, "the number of children", 1, package.max_kids)
+    adults = _int(adults or 0, "the number of adults", 0, 500)
     if room is not None:
         if kids > room.max_kids:
-            raise PartyError(f"The {room.name} fits up to {room.max_kids} kids")
+            raise PartyError(f"The {room.name} fits up to {room.max_kids} children. Please reduce the number of "
+                             f"children or choose another room.")
         if kids + adults > room.max_guests:
-            raise PartyError(f"The {room.name} fits up to {room.max_guests} guests in total")
+            raise PartyError(f"The {room.name} fits up to {room.max_guests} guests in total. Please reduce the "
+                             f"number of guests or choose another room.")
     weekend = day.weekday() >= 5
     base = package.weekend_price if weekend and package.weekend_price is not None else package.price
     pkg_rate = float(package.gst_rate)
@@ -363,7 +372,8 @@ def price(firm_id, *, day, package, kids, adults, theme=None, services=(), room=
     extra = max(0, kids - package.included_kids)
     if extra:
         lines.append({"kind": "extra_kids",
-                      "label": f"Extra kids · {extra} × {inr(package.extra_kid_price)}",
+                      "label": f"Extra {'child' if extra == 1 else 'children'} · {extra} × "
+                               f"{inr(package.extra_kid_price)}",
                       "amount": fm.money(extra * fm.money(package.extra_kid_price)), "gstRate": pkg_rate})
     snapshot = []
     if theme is not None:
@@ -398,13 +408,13 @@ def resolve_selection(firm_id, data, *, need_slot=True):
     if data.get("themeId") not in (None, ""):
         theme = _get(PartyAddon, firm_id, data.get("themeId"), "theme")
         if theme.kind != "theme":
-            raise PartyError("That theme is not available")
+            raise PartyError("This theme is not available. Please choose another theme.")
     services = []
     seen = set()
     for raw in _id_list(data.get("serviceIds")):
         svc = _get(PartyAddon, firm_id, raw, "extra service")
         if svc.kind != "service":
-            raise PartyError("That extra service is not available")
+            raise PartyError("This extra service is not available. Please choose another extra service.")
         if svc.id not in seen:
             seen.add(svc.id)
             services.append(svc)
@@ -417,7 +427,7 @@ def _id_list(value):
     if value in (None, ""):
         return []
     if not isinstance(value, list):
-        raise PartyError("Extra services must be sent as a list")
+        raise PartyError("The extra services must be sent as a list. Please refresh the page and try again.")
     return value
 
 
@@ -450,12 +460,12 @@ def _apply_pricing(booking, priced, package, theme):
 def _clean(data, key, label, limit, required=False):
     value = str(data.get(key) or "").strip()
     if required and not value:
-        raise PartyError(f"Please enter {label}")
+        raise PartyError(f"Please enter {label}.")
     if len(value) > limit:
-        raise PartyError(f"{label[0].upper() + label[1:]} must be {limit} characters or fewer")
+        raise PartyError(f"{_cap(label)} must be {limit} characters or fewer. Please shorten it.")
     from .validation import has_markup_chars
     if has_markup_chars(value):
-        raise PartyError(f"{label[0].upper() + label[1:]} can't contain < or > characters")
+        raise PartyError(f"{_cap(label)} cannot contain < or > characters. Please remove them.")
     return value
 
 
@@ -469,9 +479,9 @@ def hold_limit_problem(firm_id, phone, client_ip, settings, now=None):
         open_holds = unpaid.filter(PartyBooking.status == "pending", PartyBooking.phone == phone,
                                    PartyBooking.hold_expires_at > now).count()
         if open_holds >= HOLDS_PER_MOBILE:
-            return (f"This mobile number already has {open_holds} party slots on hold. Please finish paying for "
-                    f"one, or wait for a hold to lapse (holds last {settings.party_hold_minutes} minutes), "
-                    f"before holding another.")
+            return (f"This mobile number already has {open_holds} party slots on hold. Please complete the payment "
+                    f"for one of them, or wait for a hold to expire (holds last {settings.party_hold_minutes} "
+                    f"minutes), before holding another slot.")
     if client_ip:
         recent = unpaid.filter(PartyBooking.client_ip == client_ip,
                                PartyBooking.created_at >= now - timedelta(hours=1)).count()
@@ -495,7 +505,7 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
         if s["id"] == slot.id:
             cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
     if cell is None:
-        raise PartyError("That time slot is not offered on this day", 409)
+        raise PartyError("This time slot is not offered on this day. Please choose another slot.", 409)
     if cell["status"] != "available":
         # The same parent retrying their own unpaid hold gets it back.
         mine = PartyBooking.query.filter_by(slot_lock=lock_key(room.id, day, slot.id), status="pending").first()
@@ -504,17 +514,22 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
             mine.status, mine.slot_lock = "expired", None
             db.session.commit()
         else:
+            min_days = settings.party_min_days_ahead
             messages = {
-                "held": "Someone is completing a booking for this slot right now. Please pick another slot.",
-                "booked": "Sorry — this slot was just booked. Please pick another slot.",
-                "blackout": "We're closed for parties on this date.",
-                "past": "This slot has already started.",
-                "too_soon": f"Online bookings need at least {settings.party_min_days_ahead} day(s) notice.",
-                "too_far": (f"Bookings can be taken up to {staff_max_days_ahead(settings)} days ahead."
-                            if override else f"Bookings open {settings.party_max_days_ahead} days ahead."),
-                "closed": "That slot isn't offered on this day.",
+                "held": "Someone else is completing a booking for this slot right now. Please choose another slot.",
+                "booked": "This slot has just been booked by someone else. Please choose another slot.",
+                "blackout": "The venue is closed for parties on this date. Please choose another date.",
+                "past": "This slot has already started. Please choose a later slot.",
+                "too_soon": (f"Online bookings must be made at least {min_days} day{'s' if min_days != 1 else ''} "
+                             f"in advance. Please choose a later date, or call us to book sooner."),
+                "too_far": (f"Bookings can be taken up to {staff_max_days_ahead(settings)} days in advance. "
+                            f"Please choose an earlier date." if override else
+                            f"Online bookings open {settings.party_max_days_ahead} days in advance. "
+                            f"Please choose an earlier date."),
+                "closed": "This slot is not offered on this day. Please choose another slot.",
             }
-            raise PartyError(messages.get(cell["status"], "That slot is not available"), 409)
+            raise PartyError(messages.get(cell["status"], "This slot is not available. Please choose another slot."),
+                             409)
 
     if source == "online":
         problem = hold_limit_problem(firm.id, str(data.get("phone") or "").strip(), client_ip, settings)
@@ -525,9 +540,9 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
                    theme=theme, services=services, room=room)
     parent_name = _clean(data, "parentName", "the parent's name", 200, required=True)
     child = _clean(data, "childName", "the birthday child's name", 120, required=True)
-    notes = _clean(data, "notes", "notes", 1000)
+    notes = _clean(data, "notes", "the notes", 1000)
     age = data.get("childAge")
-    age = _int(age, "Age", 1, 17) if age not in (None, "") else None
+    age = _int(age, "the child's age", 1, 17) if age not in (None, "") else None
     customer = fm.find_or_create_customer(data.get("phone"), parent_name, data.get("email"))
 
     booking = PartyBooking(
@@ -550,14 +565,14 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
         db.session.flush()
     except IntegrityError:
         db.session.rollback()
-        raise PartyError("Sorry — this slot was just booked by someone else. Please pick another slot.", 409)
+        raise PartyError("This slot has just been booked by someone else. Please choose another slot.", 409)
     fm.audit("party.create", "party_booking", booking.id, firm_id=firm.id, number=booking.booking_number,
              source=source, total=fm.money(booking.total))
     try:
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        raise PartyError("Sorry — this slot was just booked by someone else. Please pick another slot.", 409)
+        raise PartyError("This slot has just been booked by someone else. Please choose another slot.", 409)
     return booking
 
 
@@ -602,8 +617,8 @@ def _flag_overpaid(booking):
     booking grows back."""
     over = fm.money(net_paid(booking) - fm.money(booking.total))
     if over > 0:
-        _add_attention(booking, f"{REFUND_DUE} {fm.rupees(over)} paid above the booking total of "
-                                f"{fm.rupees(booking.total)} — refund the difference to the customer.")
+        _add_attention(booking, f"{REFUND_DUE} {fm.rupees(over)} has been paid above the booking total of "
+                                f"{fm.rupees(booking.total)}. Please refund the difference to the customer.")
     elif booking.attention and booking.attention.startswith(REFUND_DUE):
         booking.attention = None
 
@@ -616,15 +631,16 @@ def _after_payment(booking, amount, first_payment):
             # never lost, never pretending the slot is held — the parent's page
             # says so (public_view "slotLost") and staff are flagged.
             booking.status = "pending"
-            _add_attention(booking, f"Payment of {fm.rupees(amount)} received after the slot was taken by another "
-                                    f"booking — reschedule or refund the customer.")
+            _add_attention(booking, f"A payment of {fm.rupees(amount)} was received after the slot was taken by "
+                                    f"another booking. Please reschedule the party or refund the customer.")
             return
         booking.status = "confirmed" if net_paid(booking) >= fm.money(booking.total) else "partially_paid"
         booking.hold_expires_at = None
         if booking.confirmed_at is None:
             booking.confirmed_at = datetime.utcnow()
     elif booking.status in ("cancelled", "refunded"):
-        _add_attention(booking, f"Payment of {fm.rupees(amount)} received for a cancelled booking — refund it.")
+        _add_attention(booking, f"A payment of {fm.rupees(amount)} was received for a cancelled booking. "
+                                f"Please refund it to the customer.")
     if booking.status not in ("cancelled", "refunded"):
         _flag_overpaid(booking)
     _notify_paid(booking, amount, first_payment)
@@ -634,11 +650,11 @@ def _notify_paid(booking, amount, first_payment):
     balance = max(booking.balance_due, 0)
     paid = fm.rupees(net_paid(booking))
     if balance > 0:
-        balance_line = (f"Paid {paid}, balance {fm.rupees(balance)} payable at the venue." if first_payment
-                        else f"Balance due: {fm.rupees(balance)}.")
+        balance_line = (f"Amount paid: {paid}. The balance of {fm.rupees(balance)} is payable at the venue."
+                        if first_payment else f"Balance due: {fm.rupees(balance)}.")
     else:
-        balance_line = (f"Paid {paid} — paid in full, nothing more to pay." if first_payment
-                        else "Your booking is now paid in full.")
+        balance_line = (f"Amount paid: {paid}. Your booking is paid in full, so there is nothing more to pay."
+                        if first_payment else "Your booking is now paid in full.")
     params = dict(name=booking.parent_name, child=booking.birthday_child, date=fmt_day(booking.party_date),
                   time=fmt_time(booking.start_time), room=booking.room_name, number=booking.booking_number,
                   paid=paid, balance=fm.rupees(balance), balance_line=balance_line,
@@ -652,7 +668,7 @@ def capture_online(order, payment_id):
     """payment_gateway capture handler. Must not commit."""
     booking = db.session.get(PartyBooking, order.source_id)
     if booking is None:
-        raise PartyError("Booking not found for this payment", 404)
+        raise PartyError("The booking for this payment could not be found. Please contact us for help.", 404)
     _lock(booking)
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
@@ -675,20 +691,20 @@ def payable_problem(order):
     cancelled one (QA-27). Each answer says plainly that nothing was taken."""
     booking = db.session.get(PartyBooking, order.source_id)
     if booking is None:
-        return "This booking no longer exists, so this payment was stopped. No money was taken."
+        return "This booking no longer exists, so the payment has been stopped. No money was taken."
     if booking.status in ("cancelled", "refunded"):
-        return "This booking has been cancelled, so it can't be paid. No money was taken."
+        return CANCELLED_UNPAYABLE
     lapsed = booking.status == "pending" and booking.hold_expires_at is not None \
         and booking.hold_expires_at < datetime.utcnow()
     if booking.status == "expired" or booking.slot_lock is None or lapsed:
-        return ("Your slot hold expired before payment, so this payment was stopped — no money was taken. "
-                "Open your booking to see if the slot is still free.")
+        return ("Your slot hold expired before the payment was made, so the payment has been stopped and no money "
+                "was taken. Please open your booking to check whether the slot is still free.")
     balance = booking.balance_due
     if balance <= 0:
-        return "This booking is already paid in full. No money was taken."
+        return "This booking is already paid in full, so no further payment is needed. No money was taken."
     if fm.money(order.amount) > balance + 0.001:
-        return (f"Only {inr(balance)} is left to pay on this booking, so this older payment request was stopped "
-                f"— no money was taken. Open your booking to pay the balance.")
+        return (f"Only {inr(balance)} is left to pay on this booking, so this older payment request has been "
+                f"stopped. No money was taken. Please open your booking to pay the balance.")
     return None
 
 
@@ -702,7 +718,7 @@ def start_online_payment(booking, option):
     order at a time, so two can never both be paid (QA-03)."""
     _lock(booking)
     if booking.status in ("cancelled", "refunded", "completed"):
-        raise PartyError("This booking can no longer be paid online", 409)
+        raise PartyError("This booking can no longer be paid online. Please contact us if you need help.", 409)
     if booking.status in ("pending", "expired"):
         if booking.hold_expires_at and booking.hold_expires_at < datetime.utcnow() and booking.status == "pending" \
                 and fm.money(booking.amount_paid) <= 0:
@@ -710,12 +726,13 @@ def start_online_payment(booking, option):
         if booking.slot_lock is None:
             if not _retake_lock(booking):
                 db.session.commit()
-                raise PartyError("Sorry — your hold expired and the slot has been booked. Please start a new booking.", 409)
+                raise PartyError("We are sorry, but your hold expired and the slot has since been booked by someone "
+                                 "else. Please start a new booking.", 409)
             settings = fm.get_settings(booking.firm_id)
             booking.hold_expires_at = datetime.utcnow() + timedelta(minutes=settings.party_hold_minutes)
     balance = booking.balance_due
     if balance <= 0:
-        raise PartyError("Nothing left to pay on this booking", 409)
+        raise PartyError("There is nothing left to pay on this booking.", 409)
     if fm.money(booking.amount_paid) <= 0:
         if option == "deposit" and fm.money(booking.deposit_due) > 0:
             amount, purpose = fm.money(booking.deposit_due), "deposit"
@@ -725,12 +742,13 @@ def start_online_payment(booking, option):
         amount, purpose = balance, "balance"
     firm = db.session.get(Firm, booking.firm_id)
     payment_gateway.withdraw_open_orders(
-        SOURCE, booking.id, "Replaced by a newer payment request for this booking — no money was taken. "
-                            "Please use the latest payment link.")
+        SOURCE, booking.id, "A newer payment request has replaced this one, so this link can no longer be used. "
+                            "No money was taken. Please use the latest payment link.")
+    purpose_label = {"deposit": "deposit", "full": "full payment", "balance": "balance payment"}.get(purpose, purpose)
     order = payment_gateway.create_order(
         firm, source_type=SOURCE, source_id=booking.id, amount=amount, purpose=purpose,
         return_url=f"/party/booking/{booking.public_token}",
-        description=f"Birthday party {booking.booking_number} · {purpose}",
+        description=f"Birthday party {booking.booking_number} · {purpose_label}",
         customer_name=booking.parent_name, customer_phone=booking.phone,
     )
     db.session.commit()
@@ -739,18 +757,19 @@ def start_online_payment(booking, option):
 
 def record_counter_payment(booking, method, amount, reference=""):
     if method not in ("cash", "upi", "card"):
-        raise PartyError("Payment method must be cash, UPI or card")
+        raise PartyError("Please choose cash, UPI or card as the payment method.")
     try:
         amount = fm.money(amount)
     except (TypeError, ValueError):
-        raise PartyError("Enter the amount received")
+        raise PartyError("Please enter the amount received.")
     if amount <= 0:
-        raise PartyError("Enter the amount received")
+        raise PartyError("Please enter the amount received.")
     _lock(booking)
     if booking.status in ("cancelled", "refunded"):
-        raise PartyError("This booking is cancelled", 409)
+        raise PartyError("This booking has been cancelled, so a payment cannot be recorded.", 409)
     if amount > booking.balance_due + 0.001:
-        raise PartyError(f"The balance due is only {fm.rupees(booking.balance_due)}")
+        raise PartyError(f"The balance due is only {fm.rupees(booking.balance_due)}. Please enter an amount no "
+                         f"higher than the balance due.")
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
     # A checkout the parent left open stays open: payable_problem() stops it
@@ -772,7 +791,8 @@ def record_counter_payment(booking, method, amount, reference=""):
 
 def _editable(booking):
     if booking.status not in ("pending", "partially_paid", "confirmed"):
-        raise PartyError("Only upcoming bookings can be changed", 409)
+        raise PartyError("This booking can no longer be changed. Only upcoming bookings can be rescheduled or "
+                         "modified.", 409)
 
 
 def reschedule(booking, data, override=True):
@@ -783,17 +803,18 @@ def reschedule(booking, data, override=True):
     slot = _get(PartySlot, firm_id, data.get("slotId"), "time slot")
     key = lock_key(room.id, day, slot.id)
     if key == booking.slot_lock:
-        raise PartyError("That is the booking's current slot")
+        raise PartyError("This is already the booking's current slot. Please choose a different date, room or time.")
     availability = day_availability(firm_id, day, override=override)
     cell = None
     for s in availability["slots"]:
         if s["id"] == slot.id:
             cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
     if cell is None or cell["status"] != "available":
-        raise PartyError("That slot is not free", 409)
+        raise PartyError("The selected slot is not free. Please choose another slot.", 409)
     package = db.session.get(PartyPackage, booking.package_id) if booking.package_id else None
     if package is None:
-        raise PartyError("This booking's package no longer exists; modify the booking first")
+        raise PartyError("This booking's package no longer exists. Please modify the booking to choose a current "
+                         "package first.")
     theme = db.session.get(PartyAddon, booking.theme_id) if booking.theme_id else None
     services = [s for s in (db.session.get(PartyAddon, a["id"]) for a in booking.addons) if s is not None]
     priced = price(firm_id, day=day, package=package, kids=booking.kids_count, adults=booking.adults_count,
@@ -814,7 +835,7 @@ def reschedule(booking, data, override=True):
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        raise PartyError("That slot was just taken. Please choose another.", 409)
+        raise PartyError("This slot has just been taken by another booking. Please choose another slot.", 409)
     return booking
 
 
@@ -827,21 +848,21 @@ def modify(booking, data):
     if theme_id not in (None, ""):
         theme = _get(PartyAddon, firm_id, theme_id, "theme", active_only=False)
         if theme.kind != "theme":  # same rule as a new booking (resolve_selection)
-            raise PartyError("That theme is not available")
+            raise PartyError("This theme is not available. Please choose another theme.")
     raw_services = data.get("serviceIds")
     raw_services = [a["id"] for a in booking.addons] if raw_services is None else _id_list(raw_services)
     services = []
     for raw in raw_services:
         svc = _get(PartyAddon, firm_id, raw, "extra service", active_only=False)
         if svc.kind != "service":
-            raise PartyError("That extra service is not available")
+            raise PartyError("This extra service is not available. Please choose another extra service.")
         if svc not in services:
             services.append(svc)
     if "email" in data:
         from .validation import is_valid_email
         email = str(data.get("email") or "").strip()
         if email and not is_valid_email(email):
-            raise PartyError("Please enter a valid email address")
+            raise PartyError("Please enter a valid email address.")
     room = db.session.get(PartyRoom, booking.room_id)
     priced = price(firm_id, day=booking.party_date, package=package, kids=data.get("kids", booking.kids_count),
                    adults=data.get("adults", booking.adults_count), theme=theme, services=services, room=room)
@@ -851,7 +872,8 @@ def modify(booking, data):
     _apply_pricing(booking, priced, package, theme)
     for key, attr, label, limit in (("parentName", "parent_name", "the parent's name", 200),
                                     ("childName", "birthday_child", "the child's name", 120),
-                                    ("notes", "notes", "notes", 1000), ("email", "email", "email", 255)):
+                                    ("notes", "notes", "the notes", 1000),
+                                    ("email", "email", "the email address", 255)):
         if key in data:
             setattr(booking, attr, _clean(data, key, label, limit, required=key in ("parentName", "childName")))
     _restatus(booking)
@@ -927,9 +949,9 @@ def _refund_amount(value):
         except ValueError:
             number = None
     if number is None or not math.isfinite(number):
-        raise PartyError("Refund amount must be a number")
+        raise PartyError("Please enter the refund amount as a number.")
     if number < 0:
-        raise PartyError("Refund amount can't be negative")
+        raise PartyError("The refund amount cannot be negative. Please enter 0 or more.")
     return fm.money(number)
 
 
@@ -939,14 +961,16 @@ def _parse_refunds(booking, refund_amount, refund_method, refunds):
     works, and with no method it goes back the way it was paid."""
     if refunds is not None:
         if not isinstance(refunds, list):
-            raise PartyError("Refunds must be a list of amounts by method")
+            raise PartyError("The refunds must be sent as a list of amounts by method. Please refresh the page "
+                             "and try again.")
         merged = {}
         for item in refunds:
             if not isinstance(item, dict):
-                raise PartyError("Refunds must be a list of amounts by method")
+                raise PartyError("The refunds must be sent as a list of amounts by method. Please refresh the page "
+                                 "and try again.")
             method = str(item.get("method") or "").strip().lower()
             if method not in REFUND_ORDER:
-                raise PartyError("Refund method must be cash, UPI, card or online")
+                raise PartyError("Please choose cash, UPI, card or online as the refund method.")
             merged[method] = fm.money(merged.get(method, 0) + _refund_amount(item.get("amount")))
         return [{"method": m, "amount": a} for m, a in merged.items() if a > 0]
     refund = _refund_amount(refund_amount)
@@ -960,21 +984,22 @@ def _parse_refunds(booking, refund_amount, refund_method, refunds):
 def cancel(booking, reason, refund_amount=0, refund_method=None, refunds=None):
     _lock(booking)
     if booking.status in ("cancelled", "refunded", "expired"):
-        raise PartyError("This booking is already cancelled", 409)
+        raise PartyError("This booking has already been cancelled.", 409)
     reason = str(reason or "").strip()
     if not reason:
-        raise PartyError("Give a reason for the cancellation")
+        raise PartyError("Please give a reason for the cancellation.")
     split = _parse_refunds(booking, refund_amount, refund_method, refunds)
     refund = fm.money(sum(r["amount"] for r in split))
     paid = net_paid(booking)
     if refund > paid + 0.001:
-        raise PartyError(f"Refund can be at most {fm.rupees(paid)} (what was paid)")
+        raise PartyError(f"The refund cannot be more than {fm.rupees(paid)}, the amount paid. Please enter a "
+                         f"smaller refund.")
     # The gateway can only send back what came through it.
     online_paid = paid_by_method(booking).get("online", 0.0)
     online_refund = fm.money(sum(r["amount"] for r in split if r["method"] == "online"))
     if online_refund > online_paid + 0.001:
-        raise PartyError(f"Only {fm.rupees(online_paid)} was paid online, so at most that can be refunded online "
-                         f"— refund the rest by cash, UPI or card.")
+        raise PartyError(f"Only {fm.rupees(online_paid)} was paid online, so no more than that can be refunded "
+                         f"online. Please refund the rest by cash, UPI or card.")
     firm = db.session.get(Firm, booking.firm_id)
     for part in split:
         fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
@@ -989,8 +1014,7 @@ def cancel(booking, reason, refund_amount=0, refund_method=None, refunds=None):
     booking.cancel_reason = reason[:200]
     booking.attention = None
     # A payment link left open must not take money for a cancelled party (QA-27).
-    payment_gateway.withdraw_open_orders(SOURCE, booking.id,
-                                         "This booking has been cancelled, so it can't be paid. No money was taken.")
+    payment_gateway.withdraw_open_orders(SOURCE, booking.id, CANCELLED_UNPAYABLE)
     fm.audit("party.cancel", "party_booking", booking.id, firm_id=booking.firm_id, reason=reason,
              refund=refund, method=refund_method, refunds=split)
     refund_line = (f"A refund of {fm.rupees(refund)} has been processed." if refund > 0
@@ -1017,9 +1041,9 @@ def check_can_complete(booking):
     """Raises if the booking cannot be marked completed yet (QA-39). Callers
     check this before asking staff anything else, e.g. about a café tab."""
     if booking.status not in ("partially_paid", "confirmed"):
-        raise PartyError("Only a confirmed booking can be marked completed", 409)
+        raise PartyError("This booking cannot be marked as completed because it is not confirmed.", 409)
     if booking.party_date > now_ist().date():
-        raise PartyError(f"This party is on {fmt_day(booking.party_date)} — it can be marked completed on or "
+        raise PartyError(f"This party is on {fmt_day(booking.party_date)}. It can be marked as completed on or "
                          f"after that day.", 409)
 
 
@@ -1033,7 +1057,7 @@ def complete(booking):
 
 def resend_confirmation(booking):
     if booking.status not in ("partially_paid", "confirmed", "completed"):
-        raise PartyError("Only a paid booking has a confirmation to send", 409)
+        raise PartyError("A confirmation can only be sent once the booking has been paid.", 409)
     _notify_paid(booking, 0, True)
     db.session.commit()
 

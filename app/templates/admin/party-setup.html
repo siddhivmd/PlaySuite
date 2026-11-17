@@ -49,17 +49,17 @@ const yes = (v) => v ? '<span class="fm-tag fm-tag-green">Active</span>' : '<spa
 const TABS = {
   packages: {
     label: 'Packages', icon: 'bi-gift', add: 'Add package', kind: 'packages', list: (c) => c.packages,
-    hint: 'Prices include GST. Weekend price applies on Saturdays and Sundays.',
-    cols: ['Package', 'Weekday', 'Weekend', 'Kids incl. / max', 'Extra kid', 'Duration', 'Status'],
+    hint: 'Prices include GST. The weekend price applies on Saturdays and Sundays.',
+    cols: ['Package', 'Weekday', 'Weekend', 'Children incl. / max', 'Extra child', 'Duration', 'Status'],
     row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
-    fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, blank = same)', 'money?'],
-      ['includedKids', 'Kids included', 'int'], ['maxKids', 'Maximum kids', 'int'], ['extraKidPrice', 'Price per extra kid (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
+    fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, leave blank for the weekday price)', 'money?'],
+      ['includedKids', 'Children included', 'int'], ['maxKids', 'Maximum children', 'int'], ['extraKidPrice', 'Price per extra child (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
       ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['inclusions', 'Inclusions (one per line)', 'lines'], ['popular', 'Mark as most popular', 'bool'], ['active', 'Active (shown online)', 'bool']],
     defaults: { gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false, inclusions: [] },
   },
   themes: {
     label: 'Themes', icon: 'bi-stars', add: 'Add theme', kind: 'addons', list: (c) => c.themes, fixed: { kind: 'theme', unit: 'flat' },
-    hint: 'Parents pick one theme. Inactive themes are hidden from the portal but kept on existing bookings.',
+    hint: 'Parents choose one theme. Inactive themes are hidden from the portal but kept on existing bookings.',
     cols: ['Theme', 'Price', 'GST', 'Status'],
     row: (a) => [`<span style="font-size:1.3rem">${escapeHtml(a.emoji)}</span> <strong>${escapeHtml(a.name)}</strong><div class="fm-page-sub">${escapeHtml(a.description)}</div>`, fmMoney(a.price), a.gstRate + '%', yes(a.active)],
     fields: [['name', 'Name', 'text'], ['emoji', 'Emoji', 'text'], ['price', 'Price (₹)', 'money'], ['gstRate', 'GST rate', 'gst'], ['description', 'Description', 'wide'], ['sortOrder', 'Display order', 'int'], ['active', 'Active', 'bool']],
@@ -67,18 +67,18 @@ const TABS = {
   },
   services: {
     label: 'Extras', icon: 'bi-plus-circle', add: 'Add extra', kind: 'addons', list: (c) => c.services, fixed: { kind: 'service' },
-    hint: 'Optional add-ons. "Per kid" items are multiplied by the number of kids.',
+    hint: 'Optional add-ons. "Per child" items are multiplied by the number of children.',
     cols: ['Extra', 'Price', 'Charged', 'GST', 'Status'],
-    row: (a) => [`<span style="font-size:1.3rem">${escapeHtml(a.emoji)}</span> <strong>${escapeHtml(a.name)}</strong><div class="fm-page-sub">${escapeHtml(a.description)}</div>`, fmMoney(a.price), a.unit === 'per_kid' ? 'Per kid' : 'Flat', a.gstRate + '%', yes(a.active)],
+    row: (a) => [`<span style="font-size:1.3rem">${escapeHtml(a.emoji)}</span> <strong>${escapeHtml(a.name)}</strong><div class="fm-page-sub">${escapeHtml(a.description)}</div>`, fmMoney(a.price), a.unit === 'per_kid' ? 'Per child' : 'Flat', a.gstRate + '%', yes(a.active)],
     fields: [['name', 'Name', 'text'], ['emoji', 'Emoji', 'text'], ['price', 'Price (₹)', 'money'], ['unit', 'Charged', 'unit'], ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['description', 'Description', 'wide'], ['active', 'Active', 'bool']],
     defaults: { emoji: '✨', unit: 'flat', gstRate: 18, sortOrder: 0, active: true },
   },
   rooms: {
     label: 'Rooms', icon: 'bi-door-open', add: 'Add room', kind: 'rooms', list: (c) => c.rooms,
-    hint: 'Each room hosts one party per slot. Capacity limits the guests a parent can choose.',
-    cols: ['Room', 'Max kids', 'Max guests', 'Status'],
+    hint: 'Each room hosts one party per slot. Its capacity limits the number of guests a parent can choose.',
+    cols: ['Room', 'Max children', 'Max guests', 'Status'],
     row: (r) => [`<span class="pa-room-name"><span class="pa-room-dot" style="background:${escapeHtml(r.color)}"></span><strong>${escapeHtml(r.name)}</strong></span><div class="fm-page-sub">${escapeHtml(r.description)}</div>`, r.maxKids, r.maxGuests, yes(r.active)],
-    fields: [['name', 'Name', 'text'], ['color', 'Colour', 'color'], ['maxKids', 'Maximum kids', 'int'], ['maxGuests', 'Maximum guests (kids + adults)', 'int'], ['description', 'Description', 'wide'], ['sortOrder', 'Display order', 'int'], ['active', 'Active', 'bool']],
+    fields: [['name', 'Name', 'text'], ['color', 'Colour', 'color'], ['maxKids', 'Maximum children', 'int'], ['maxGuests', 'Maximum guests (children and adults)', 'int'], ['description', 'Description', 'wide'], ['sortOrder', 'Display order', 'int'], ['active', 'Active', 'bool']],
     defaults: { color: '#0E7C66', maxKids: 20, maxGuests: 40, sortOrder: 0, active: true },
   },
   slots: {
@@ -91,7 +91,7 @@ const TABS = {
   },
   blackouts: {
     label: 'Closed dates', icon: 'bi-calendar-x', add: 'Close a date', list: (c) => c.blackouts,
-    hint: 'Holidays, maintenance or private events. Existing bookings on that date are not cancelled — you\'ll be told how many there are.',
+    hint: 'Use this for holidays, maintenance or private events. Existing bookings on that date are not cancelled; the number of existing bookings is shown when the date is closed.',
     cols: ['Date', 'Room', 'Reason', ''],
     row: (b) => [fmDate(b.date, { weekday: 'short' }), b.roomId ? escapeHtml((catalog.rooms.find((r) => r.id === b.roomId) || {}).name || 'Room') : 'All rooms', escapeHtml(b.reason || '—'), `<button class="adm-btn adm-btn-danger adm-btn-sm" data-del="${b.id}">Reopen</button>`],
     fields: [['date', 'Date', 'date'], ['roomId', 'Room', 'room'], ['reason', 'Reason', 'wide']],
@@ -125,14 +125,14 @@ function render() {
   $('thead').innerHTML = `<tr>${t.cols.map((c) => `<th>${c}</th>`).join('')}${tab !== 'blackouts' ? '<th></th>' : ''}</tr>`;
   const rows = t.list(catalog);
   $('tbody').innerHTML = rows.length ? rows.map((r) => `<tr class="${r.active === false ? 'pa-inactive' : ''}">${t.row(r).map((c) => `<td>${c}</td>`).join('')}${tab !== 'blackouts' ? `<td class="adm-nowrap"><button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${r.id}"><i class="bi bi-pencil"></i> Edit</button> <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${r.id}">${r.active ? 'Deactivate' : 'Activate'}</button></td>` : ''}</tr>`).join('')
-    : `<tr><td colspan="${t.cols.length + 1}"><div class="fm-empty"><i class="bi bi-inbox"></i>Nothing here yet.</div></td></tr>`;
+    : `<tr><td colspan="${t.cols.length + 1}"><div class="fm-empty"><i class="bi bi-inbox"></i>Nothing has been added here yet.</div></td></tr>`;
   $('tbody').querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEdit(rows.find((r) => r.id === Number(b.dataset.edit)))));
   $('tbody').querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
     const row = rows.find((r) => r.id === Number(b.dataset.toggle));
-    try { await fmSend(`/api/party/setup/${t.kind}/${row.id}`, 'PATCH', { active: !row.active }); showToast(row.active ? 'Deactivated' : 'Activated'); load(); } catch (e) { showToast(e.message); }
+    try { await fmSend(`/api/party/setup/${t.kind}/${row.id}`, 'PATCH', { active: !row.active }); showToast(row.active ? 'The item has been deactivated.' : 'The item has been activated.'); load(); } catch (e) { showToast(e.message); }
   }));
   $('tbody').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-    try { await fmSend(`/api/party/setup/blackouts/${b.dataset.del}`, 'DELETE'); showToast('Date reopened'); load(); } catch (e) { showToast(e.message); }
+    try { await fmSend(`/api/party/setup/blackouts/${b.dataset.del}`, 'DELETE'); showToast('The date has been reopened.'); load(); } catch (e) { showToast(e.message); }
   }));
 }
 
@@ -145,7 +145,7 @@ function fieldHtml([key, label, type], value) {
   // undefined, so "Add package" threw and never opened (QA-07).
   if (type === 'lines') input = `<textarea class="adm-form-control" id="${id}" rows="5">${escapeHtml(Array.isArray(value) ? value.join('\n') : value || '')}</textarea>`;
   else if (type === 'gst') input = `<select class="adm-form-select" id="${id}">${GST.map((g) => `<option value="${g}" ${Number(value) === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>`;
-  else if (type === 'unit') input = `<select class="adm-form-select" id="${id}"><option value="flat" ${value === 'flat' ? 'selected' : ''}>Flat, once per party</option><option value="per_kid" ${value === 'per_kid' ? 'selected' : ''}>Per kid</option></select>`;
+  else if (type === 'unit') input = `<select class="adm-form-select" id="${id}"><option value="flat" ${value === 'flat' ? 'selected' : ''}>Flat, once per party</option><option value="per_kid" ${value === 'per_kid' ? 'selected' : ''}>Per child</option></select>`;
   else if (type === 'room') input = `<select class="adm-form-select" id="${id}"><option value="">All rooms</option>${catalog.rooms.map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('')}</select>`;
   else if (type === 'weekdays') input = `<div class="pa-weekdays">${WEEKDAYS.map((d, i) => `<label><input type="checkbox" class="wd" value="${i}" ${String(value || '').includes(String(i)) ? 'checked' : ''}> ${d}</label>`).join('')}</div>`;
   else {
@@ -186,22 +186,24 @@ $('eSave').addEventListener('click', async () => {
   try {
     if (tab === 'blackouts') {
       const r = await fmSend('/api/party/setup/blackouts', 'POST', body);
-      showToast(r.existingBookings ? `Date closed. ${r.existingBookings} existing booking(s) on that date still stand — contact those families.` : 'Date closed');
+      showToast(r.existingBookings === 1 ? 'The date has been closed. 1 existing booking on that date still stands. Please contact that family.'
+        : r.existingBookings ? `The date has been closed. ${r.existingBookings} existing bookings on that date still stand. Please contact those families.`
+        : 'The date has been closed.');
     } else if (editing) await fmSend(`/api/party/setup/${t.kind}/${editing.id}`, 'PATCH', body);
     else await fmSend(`/api/party/setup/${t.kind}`, 'POST', body);
     fmCloseModal('editModal');
-    if (tab !== 'blackouts') showToast('Saved');
+    if (tab !== 'blackouts') showToast('The changes have been saved.');
     load();
   } catch (e) { $('eError').textContent = e.message; } finally { $('eSave').disabled = false; }
 });
 
 // ── Rules ─────────────────────────────────────────────────────────────
 const RULES = [
-  ['partyDepositPercent', 'Deposit to confirm (%)', 'Share of the total paid online to secure the slot'],
-  ['partyHoldMinutes', 'Slot hold while paying (minutes)', 'Released automatically if payment isn\'t completed'],
-  ['partyMinDaysAhead', 'Minimum notice (days)', 'Online bookings must be at least this far ahead'],
-  ['partyMaxDaysAhead', 'Booking window (days ahead)', 'How far ahead parents can book online'],
-  ['partyFreeCancelDays', 'Free cancellation (days before)', 'Full refund if cancelled at least this many days before'],
+  ['partyDepositPercent', 'Deposit to confirm (%)', 'The share of the total paid online to secure the slot.'],
+  ['partyHoldMinutes', 'Slot hold while paying (minutes)', 'The slot is released automatically if payment is not completed in time.'],
+  ['partyMinDaysAhead', 'Minimum notice (days)', 'Online bookings must be made at least this many days in advance.'],
+  ['partyMaxDaysAhead', 'Booking window (days ahead)', 'How many days in advance parents can book online.'],
+  ['partyFreeCancelDays', 'Free cancellation (days before)', 'A full refund is given if the booking is cancelled at least this many days before the party.'],
   ['partyOpenTime', 'Party hours open', ''],
   ['partyCloseTime', 'Party hours close', ''],
 ];
@@ -216,12 +218,12 @@ async function renderRules() {
   const canSave = ['super_admin', 'manager', 'party_manager'].includes(getAdminRole());
   $('rulesSave').hidden = !canSave;
   $('rulesForm').querySelectorAll('input').forEach((i) => { i.disabled = !canSave; });
-  if (!canSave) $('rulesError').textContent = 'Only a Branch Manager or Super Admin can change booking rules.';
+  if (!canSave) $('rulesError').textContent = 'Only a Super Admin, Branch Manager or Party Manager can change the booking rules.';
 }
 $('rulesSave').addEventListener('click', async () => {
   const body = {};
   RULES.forEach(([k]) => { const v = $('r_' + k).value; body[k] = k.endsWith('Time') ? v : Number(v); });
-  try { await fmSend('/api/fm/settings', 'PATCH', body); showToast('Rules saved'); $('rulesError').textContent = ''; } catch (e) { $('rulesError').textContent = e.message; }
+  try { await fmSend('/api/fm/settings', 'PATCH', body); showToast('The booking rules have been saved.'); $('rulesError').textContent = ''; } catch (e) { $('rulesError').textContent = e.message; }
 });
 
 document.addEventListener('admin-session-ready', load);

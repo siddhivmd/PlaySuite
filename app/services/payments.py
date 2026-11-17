@@ -14,7 +14,7 @@ PAYMENT_METHODS = ("cash", "upi", "split")
 # Methods recorded only by the Funkey Monkey modules; counted as neither cash nor UPI.
 NON_CASH_METHODS = ("card", "online")
 SPLIT = "split"
-ERROR = "paymentMethod must be one of cash, upi, split"
+ERROR = "Please choose a payment method: Cash, UPI or Cash + UPI."
 
 _LABELS = {"cash": "Cash", "upi": "UPI", "split": "Cash + UPI"}
 
@@ -32,9 +32,9 @@ def read_upi_amount(data, key="upiAmount"):
     try:
         amount = float(value)
     except (TypeError, ValueError):
-        raise SplitAmountError("upiAmount must be a number")
+        raise SplitAmountError("Please enter the UPI amount as a number.")
     if amount != amount or amount in (float("inf"), float("-inf")):
-        raise SplitAmountError("upiAmount must be a number")
+        raise SplitAmountError("Please enter the UPI amount as a number.")
     return round(amount, 2)
 
 
@@ -54,13 +54,14 @@ def split_upi(method, upi_amount, total, *, lenient=False):
     if upi_amount is None:
         if lenient:
             return 0.0
-        raise SplitAmountError("For Cash + UPI, enter how much was paid by UPI")
+        raise SplitAmountError("For Cash + UPI, please enter how much was paid by UPI.")
     upi = round(float(upi_amount), 2)
     if lenient:
         return min(max(upi, 0.0), total)
     if upi <= 0 or upi >= total:
         raise SplitAmountError(
-            f"For Cash + UPI, the UPI part must be more than Rs. 0 and less than Rs. {total:.0f}"
+            f"For Cash + UPI, the UPI part must be more than Rs. 0 and less than Rs. {total:.0f}. "
+            "Please correct the UPI amount."
         )
     return upi
 

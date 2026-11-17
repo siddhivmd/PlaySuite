@@ -55,8 +55,8 @@ def test_a_gift_not_in_inventory_is_refused(client, firms):
     session = check_in(client, auth)
     response = checkout(client, auth, session["id"], "Ball")
     assert response.status_code == 400
-    assert response.get_json()["error"].endswith("is not in Inventory. Add it in Inventory first.")
-    assert "Add it in Inventory first" in response.get_json()["error"]
+    assert response.get_json()["error"].endswith("is not in Inventory. Please add it in Inventory first.")
+    assert "add it in Inventory first" in response.get_json()["error"]
     # Refused before anything was billed: the kid is still playing.
     assert db.session.get(CheckinSession, session["id"]).status == "checked_in"
 
@@ -67,7 +67,7 @@ def test_a_gift_with_no_stock_left_is_refused(client, firms):
     session = check_in(client, auth)
     response = checkout(client, auth, session["id"], "Ball")
     assert response.status_code == 400
-    assert response.get_json()["error"].endswith("is out of stock. Restock it in Inventory first.")
+    assert response.get_json()["error"].endswith("is out of stock. Please restock it in Inventory first.")
 
 
 def test_a_retired_gift_is_refused(client, firms):
@@ -75,7 +75,7 @@ def test_a_retired_gift_is_refused(client, firms):
     db.session.add(GiftOption(firm_id=firms[0].id, name="Yo-yo", stock_quantity=5, active=False))
     db.session.commit()
     session = check_in(client, auth)
-    assert checkout(client, auth, session["id"], "Yo-yo").get_json()["error"].endswith("is not in Inventory. Add it in Inventory first.")
+    assert checkout(client, auth, session["id"], "Yo-yo").get_json()["error"].endswith("is not in Inventory. Please add it in Inventory first.")
 
 
 def test_checkout_without_a_gift_needs_no_inventory(client, firms):
@@ -94,7 +94,7 @@ def test_change_gift_to_one_out_of_stock_is_refused_and_nothing_moves(client, fi
 
     response = change_gift(client, auth, session["id"], "Ball")
     assert response.status_code == 400
-    assert response.get_json()["error"].endswith("is out of stock. Restock it in Inventory first.")
+    assert response.get_json()["error"].endswith("is out of stock. Please restock it in Inventory first.")
     db.session.expire_all()
     assert db.session.get(CheckinSession, session["id"]).return_gift_name == "Key chain"
     assert stock(firms[0], "Key chain") == 2

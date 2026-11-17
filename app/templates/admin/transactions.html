@@ -51,7 +51,7 @@
             <tbody id="rcBody"></tbody>
           </table>
           <div style="margin-top:12px"><label class="adm-form-label" for="rcNote">Note <span class="fm-page-sub">(optional)</span></label>
-            <input class="adm-form-control" id="rcNote" maxlength="300" placeholder="e.g. ₹20 short — change given wrongly"></div>
+            <input class="adm-form-control" id="rcNote" maxlength="300" placeholder="e.g. ₹20 short — incorrect change given"></div>
           <div class="fm-error" id="rcError"></div>
           <button class="adm-btn adm-btn-primary" id="rcSave" type="button" style="margin-top:8px"><i class="bi bi-check2"></i> Save count</button>
         </div>
@@ -90,7 +90,7 @@ async function loadLedger() {
       <td>${r.customerId ? `<a href="/admin/families/${r.customerId}">${escapeHtml(formatParentName(r.customerName, r.phone, r.phone))}</a>` : '<span class="fm-page-sub">Walk-in</span>'}</td>
       <td>${escapeHtml(fmMethod(r.method))}</td>
       <td class="fm-num adm-fw-600 ${r.amount < 0 ? 'fm-neg' : ''}">${fmMoney(r.amount)}</td></tr>`).join('')
-      : '<tr><td colspan="6" class="adm-table-empty">No transactions match.</td></tr>';
+      : '<tr><td colspan="6" class="adm-table-empty">No transactions match these filters.</td></tr>';
   } catch (e) { showToast(e.message); }
 }
 
@@ -124,7 +124,7 @@ async function loadRecon() {
     expected = d.expected;
     renderRecon();
     el('rcHistory').innerHTML = d.counts.length ? `<table class="adm-table adm-table-simple"><thead><tr><th>Saved</th><th>By</th><th>Variance</th></tr></thead><tbody>${d.counts.map((c) => `<tr><td>${fmTime(c.createdAt)}</td><td>${escapeHtml(c.actorName)}</td><td>${Object.entries(c.details.variance || {}).map(([m, v]) => `${fmMethod(m)} <span class="${Math.abs(v) < 0.01 ? 'fm-pos' : 'fm-neg'}">${v > 0 ? '+' : ''}${fmMoney(v)}</span>`).join(' · ')}${c.details.note ? `<div class="fm-page-sub">${escapeHtml(c.details.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table>`
-      : '<div class="fm-empty"><i class="bi bi-inbox"></i>No count saved yet for this day.</div>';
+      : '<div class="fm-empty"><i class="bi bi-inbox"></i>No count has been saved for this day yet.</div>';
   } catch (e) { showToast(e.message); }
 }
 el('rcDate').addEventListener('change', loadRecon);
@@ -134,7 +134,7 @@ el('rcSave').addEventListener('click', async () => {
   document.querySelectorAll('.rc-count').forEach((i) => { if (i.value !== '') counted[i.dataset.method] = Number(i.value); });
   try {
     await fmSend('/api/fm/cash-reconciliation', 'POST', { date: el('rcDate').value, counted, note: el('rcNote').value });
-    showToast('Count saved');
+    showToast('The cash count has been saved.');
     el('rcNote').value = '';
     loadRecon();
   } catch (e) { el('rcError').textContent = e.message; }

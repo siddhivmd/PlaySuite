@@ -12,7 +12,7 @@
     <div class="adm-filter-row">
       <label class="adm-inline-label">Search
         <div class="adm-search-wrap">
-          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Kid, parent, mobile number or bill no" autocomplete="off">
+          <input type="text" class="adm-form-control" id="filterSearch" placeholder="Child, parent, mobile number or bill number" autocomplete="off">
           <div class="adm-search-suggestions" id="filterSearchSuggestions" style="display:none;"></div>
         </div>
       </label>
@@ -39,7 +39,7 @@
             <th>Bill No.</th>
             <th>Parent</th>
             <th>Mobile Number</th>
-            <th>Kid</th>
+            <th>Child</th>
             <th>Date</th>
             <th>Amount</th>
             <th>Return Gift</th>
@@ -180,7 +180,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     inv.paymentMethod ? paymentText(inv) : '',
     inv.createdByName || '',
   ]);
-  downloadCsv('history.csv', ['Bill No.', 'Parent', 'Kid', 'Mobile', 'Date', 'Amount', 'Return Gift', 'Payment Method', 'Staff'], rows);
+  downloadCsv('history.csv', ['Bill No.', 'Parent', 'Child', 'Mobile', 'Date', 'Amount', 'Return Gift', 'Payment Method', 'Staff'], rows);
 });
 
 document.addEventListener('DOMContentLoaded', () => {

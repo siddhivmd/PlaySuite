@@ -32,18 +32,18 @@ def parse_socks_quantity(raw):
     if raw is None or raw == "":
         return 0, None
     if isinstance(raw, bool):  # bool is an int subclass; True would read as 1 pair
-        return 0, "socksQuantity must be a whole number"
+        return 0, "Please enter the number of pairs of socks as a whole number."
     try:
         quantity = int(raw)
     except (TypeError, ValueError):
-        return 0, "socksQuantity must be a whole number"
+        return 0, "Please enter the number of pairs of socks as a whole number."
     # Rejects 1.5 rather than rounding it to a different bill than was quoted.
     if isinstance(raw, float) and raw != quantity:
-        return 0, "socksQuantity must be a whole number"
+        return 0, "Please enter the number of pairs of socks as a whole number."
     if quantity < 0:
-        return 0, "socksQuantity cannot be negative"
+        return 0, "The number of pairs of socks cannot be negative."
     if quantity > MAX_SOCKS_QUANTITY:
-        return 0, f"socksQuantity cannot be more than {MAX_SOCKS_QUANTITY}"
+        return 0, f"Please enter no more than {MAX_SOCKS_QUANTITY} pairs of socks."
     return quantity, None
 
 
@@ -62,10 +62,10 @@ def parse_socks_sizes(raw, quantity):
     if raw is None or raw == []:
         return None, None
     if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
-        return None, "socksSizes must be a list of sizes"
+        return None, "The socks sizes could not be read. Please choose the sizes again."
     sizes = [v.strip() for v in raw]
     if any(v not in SOCKS_SIZES for v in sizes):
-        return None, f"socksSizes may only contain {', '.join(SOCKS_SIZES)}"
+        return None, f"Please choose socks sizes from the list ({', '.join(SOCKS_SIZES)})."
     if len(sizes) > quantity:
-        return None, "socksSizes has more sizes than pairs of socks"
+        return None, "More socks sizes were chosen than pairs of socks. Please check the sizes and the quantity."
     return ",".join(sizes), None

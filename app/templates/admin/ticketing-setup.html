@@ -17,10 +17,10 @@
     </div>
 
     <section data-panel="passes">
-      <div class="fm-panel-head"><div class="adm-text-secondary">Prices are per kid and include GST. Inactive passes stay on old tickets but can't be sold.</div>
+      <div class="fm-panel-head"><div class="adm-text-secondary">Prices are per child and include GST. Inactive passes remain on earlier tickets but cannot be sold.</div>
         <button type="button" class="adm-btn adm-btn-primary" id="btnAddPass"><i class="bi bi-plus-lg"></i> Add pass</button></div>
       <div class="adm-table-wrap"><table class="adm-table">
-        <thead><tr><th>Pass</th><th>Play time</th><th>Price</th><th>GST</th><th>Min kids</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
+        <thead><tr><th>Pass</th><th>Play time</th><th>Price</th><th>GST</th><th>Min. children</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
         <tbody id="passRows"></tbody></table></div>
     </section>
 
@@ -50,13 +50,13 @@
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rReentry" style="width:20px;height:20px"> Allow re-entry while play time is left</label>
           <div class="adm-form-pair">
             <div><label class="adm-form-label" for="rMaxReentries">Re-entries per ticket</label><input type="number" class="adm-form-control" id="rMaxReentries" min="0" max="20"></div>
-            <div><label class="adm-form-label" for="rCapacity">Play arena capacity (kids)</label><input type="number" class="adm-form-control" id="rCapacity" min="1" max="5000"></div>
+            <div><label class="adm-form-label" for="rCapacity">Play arena capacity (children)</label><input type="number" class="adm-form-control" id="rCapacity" min="1" max="5000"></div>
           </div>
-          <div><label class="adm-form-label" for="rDiscount">Most reception can discount without a manager (%)</label><input type="number" class="adm-form-control" id="rDiscount" min="0" max="100" style="max-width:200px"></div>
+          <div><label class="adm-form-label" for="rDiscount">Maximum discount reception can give without a manager (%)</label><input type="number" class="adm-form-control" id="rDiscount" min="0" max="100" style="max-width:200px"></div>
 
           <div class="adm-card-title adm-mt" style="margin-bottom:0"><i class="bi bi-cup-hot"></i> Café tabs</div>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rAllowTab" style="width:20px;height:20px"> Allow café &amp; shop orders on a tab (paid at check-out)</label>
-          <div><label class="adm-form-label" for="rTabLimit">Most one family can owe on tabs (₹, 0 = no limit)</label><input type="number" class="adm-form-control" id="rTabLimit" min="0" max="100000" step="1" style="max-width:200px"></div>
+          <div><label class="adm-form-label" for="rTabLimit">Maximum one family can owe on tabs (₹, 0 = no limit)</label><input type="number" class="adm-form-control" id="rTabLimit" min="0" max="100000" step="1" style="max-width:200px"></div>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rTabBlockOld" style="width:20px;height:20px"> No new tab while the family still owes from an earlier day</label>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rHoldUnpaidTab" style="width:20px;height:20px"> Hold the gate exit until the café tab is paid (a manager's manual exit still lets them out)</label>
         </div>
@@ -76,11 +76,11 @@
       <div><label class="adm-form-label" for="pDesc">Short description</label><input class="adm-form-control" id="pDesc" maxlength="200"></div>
       <div class="adm-form-pair">
         <div><label class="adm-form-label" for="pMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="pMinutes" min="15" max="1440" required></div>
-        <div><label class="adm-form-label" for="pPrice">Price per kid (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
+        <div><label class="adm-form-label" for="pPrice">Price per child (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
       </div>
       <div class="adm-form-pair">
         <div><label class="adm-form-label" for="pGst">GST rate</label><select class="adm-form-control" id="pGst"><option>0</option><option>5</option><option>12</option><option selected>18</option><option>28</option></select></div>
-        <div><label class="adm-form-label" for="pMinKids">Minimum kids</label><input type="number" class="adm-form-control" id="pMinKids" min="1" max="100" value="1"></div>
+        <div><label class="adm-form-label" for="pMinKids">Minimum children</label><input type="number" class="adm-form-control" id="pMinKids" min="1" max="100" value="1"></div>
       </div>
       <div class="adm-form-pair">
         <div><label class="adm-form-label" for="pColor">Colour (tickets &amp; bands)</label><input type="color" class="adm-form-control" id="pColor" value="#0E7C66" style="height:44px;padding:4px"></div>
@@ -154,7 +154,7 @@ $('passForm').addEventListener('submit', async (e) => {
     color: $('pColor').value.toUpperCase(), sortOrder: Number($('pSort').value || 0), active: $('pActive').checked };
   try {
     await fmSend(editingPass ? `/api/ticket-types/${editingPass.id}` : '/api/ticket-types', editingPass ? 'PATCH' : 'POST', body);
-    fmCloseModal('passModal'); showToast('Pass saved'); loadPasses();
+    fmCloseModal('passModal'); showToast('The pass has been saved.'); loadPasses();
   } catch (err) { $('passError').textContent = err.message; }
 });
 
@@ -165,13 +165,13 @@ async function loadVersions() {
     <div class="fm-panel-head"><h2 class="fm-panel-title">Version ${v.version} · ${escapeHtml(v.title)} ${v.active ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Retired</span>'}</h2>
       <div class="adm-text-secondary" style="font-size:.85rem">${v.signatures} signature${v.signatures === 1 ? '' : 's'} · published ${fmDate(v.createdAt)} by ${escapeHtml(v.createdByName || '')}
       ${v.active ? '' : ` <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-activate="${v.id}">Make active</button>`}</div></div>
-    <div class="su-waiver-text">${escapeHtml(v.body)}</div></div>`).join('') || '<div class="fm-empty">No waiver published yet.</div>';
+    <div class="su-waiver-text">${escapeHtml(v.body)}</div></div>`).join('') || '<div class="fm-empty">No waiver has been published yet.</div>';
 }
 $('versionList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-activate]');
   if (!b) return;
-  if (!confirm('Make this version active? Families will need to sign it before entry.')) return;
-  try { await fmSend(`/api/waivers/versions/${b.dataset.activate}/activate`, 'POST', {}); showToast('Version activated'); loadVersions(); }
+  if (!confirm('Are you sure you want to make this version active? Families will need to sign it before their next entry.')) return;
+  try { await fmSend(`/api/waivers/versions/${b.dataset.activate}/activate`, 'POST', {}); showToast('The version has been activated.'); loadVersions(); }
   catch (err) { showToast(err.message); }
 });
 $('btnNewVersion').addEventListener('click', () => {
@@ -183,7 +183,7 @@ $('versionForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
     const v = await fmSend('/api/waivers/versions', 'POST', { title: $('vTitle').value, body: $('vBody').value });
-    fmCloseModal('versionModal'); showToast(`Version ${v.version} published`); loadVersions();
+    fmCloseModal('versionModal'); showToast(`Version ${v.version} has been published.`); loadVersions();
   } catch (err) { $('versionError').textContent = err.message; }
 });
 
@@ -244,7 +244,7 @@ $('rulesForm').addEventListener('submit', async (e) => {
       posAllowTab: $('rAllowTab').checked, posTabLimit: Number($('rTabLimit').value || 0),
       posTabBlockOld: $('rTabBlockOld').checked, gateHoldUnpaidTab: $('rHoldUnpaidTab').checked,
     });
-    showToast('Rules saved');
+    showToast('The rules have been saved.');
   } catch (err) { $('rulesError').textContent = err.message; }
 });
 

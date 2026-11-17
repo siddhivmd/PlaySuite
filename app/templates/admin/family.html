@@ -50,7 +50,7 @@
       <section class="fm-panel">
         <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-receipt-cutoff"></i> Today's combined bill</h2></div>
         <ul class="fam-bill" id="famToday"></ul>
-        <p class="fm-page-sub" style="margin-top:10px">Play, café, retail and party items for this family today. Items on the tab are owed until settled at the POS.</p>
+        <p class="fm-page-sub" style="margin-top:10px">Play, café, retail and party items for this family today. Items on the tab remain owed until they are settled at the POS.</p>
       </section>
     </div>
 
@@ -77,13 +77,13 @@ function renderTab() {
   if (tab === 'tickets') {
     const rows = data.tickets.map((t) => `<tr><td class="adm-fw-600">${escapeHtml(t.ticketNumber)}</td><td>${escapeHtml(t.childName)}</td><td>${escapeHtml(t.ticketTypeName)}</td><td>${fmDateTime(t.createdAt)}</td><td>${fmTag(t.status)}</td><td class="fm-num">${fmMoney(t.price)}</td></tr>`);
     const visits = data.visits.filter((v) => !v.ticketed).map((v) => `<tr><td class="adm-fw-600">${escapeHtml(v.billNumber)}</td><td>${escapeHtml(v.childName)}</td><td>Quick check-in · ${v.minutes} min</td><td>${fmDateTime(v.checkInTime)}</td><td>${escapeHtml(checkinStatusLabel ? checkinStatusLabel(v.status) : v.status)}</td><td class="fm-num">${fmMoney(v.amount)}</td></tr>`);
-    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Number</th><th>Kid</th><th>Pass</th><th>Issued</th><th>Status</th><th class="fm-num">Amount</th></tr></thead><tbody>${rows.concat(visits).join('') || '<tr><td colspan="6" class="adm-table-empty">No visits yet.</td></tr>'}</tbody></table>`;
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Number</th><th>Child</th><th>Pass</th><th>Issued</th><th>Status</th><th class="fm-num">Amount</th></tr></thead><tbody>${rows.concat(visits).join('') || '<tr><td colspan="6" class="adm-table-empty">There are no visits yet.</td></tr>'}</tbody></table>`;
   } else if (tab === 'parties') {
-    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Booking</th><th>Date</th><th>Party</th><th>Status</th><th class="fm-num">Total</th><th class="fm-num">Paid</th><th class="fm-num">Balance</th></tr></thead><tbody>${data.parties.map((b) => `<tr><td class="adm-fw-600">${escapeHtml(b.bookingNumber)}</td><td>${fmDate(b.partyDate)} ${escapeHtml(b.startTime)}</td><td>${escapeHtml(b.packageName)} · ${escapeHtml(b.roomName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</td><td>${fmTag(b.status)}</td><td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(b.amountPaid)}</td><td class="fm-num">${fmMoney(Math.max(0, b.balanceDue))}</td></tr>`).join('') || '<tr><td colspan="7" class="adm-table-empty">No party bookings.</td></tr>'}</tbody></table>`;
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Booking</th><th>Date</th><th>Party</th><th>Status</th><th class="fm-num">Total</th><th class="fm-num">Paid</th><th class="fm-num">Balance</th></tr></thead><tbody>${data.parties.map((b) => `<tr><td class="adm-fw-600">${escapeHtml(b.bookingNumber)}</td><td>${fmDate(b.partyDate)} ${escapeHtml(b.startTime)}</td><td>${escapeHtml(b.packageName)} · ${escapeHtml(b.roomName)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</td><td>${fmTag(b.status)}</td><td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(b.amountPaid)}</td><td class="fm-num">${fmMoney(Math.max(0, b.balanceDue))}</td></tr>`).join('') || '<tr><td colspan="7" class="adm-table-empty">There are no party bookings.</td></tr>'}</tbody></table>`;
   } else if (tab === 'orders') {
-    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Invoice</th><th>When</th><th>Items</th><th>Status</th><th class="fm-num">Total</th></tr></thead><tbody>${data.orders.map((o) => `<tr><td class="adm-fw-600">${escapeHtml(o.orderNumber)}</td><td>${fmDateTime(o.createdAt)}</td><td>${o.lines.map((l) => `${escapeHtml(l.name)} × ${l.quantity}`).join(', ')}</td><td>${fmTag(o.status)}</td><td class="fm-num">${fmMoney(o.total)}</td></tr>`).join('') || '<tr><td colspan="5" class="adm-table-empty">No café or retail orders.</td></tr>'}</tbody></table>`;
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Invoice</th><th>When</th><th>Items</th><th>Status</th><th class="fm-num">Total</th></tr></thead><tbody>${data.orders.map((o) => `<tr><td class="adm-fw-600">${escapeHtml(o.orderNumber)}</td><td>${fmDateTime(o.createdAt)}</td><td>${o.lines.map((l) => `${escapeHtml(l.name)} × ${l.quantity}`).join(', ')}</td><td>${fmTag(o.status)}</td><td class="fm-num">${fmMoney(o.total)}</td></tr>`).join('') || '<tr><td colspan="5" class="adm-table-empty">There are no café or retail orders.</td></tr>'}</tbody></table>`;
   } else {
-    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Signed</th><th>Version</th><th>Signed by</th><th>Kids</th><th>Channel</th><th>Valid until</th></tr></thead><tbody>${data.waivers.map((w) => `<tr><td>${fmDateTime(w.signedAt)}</td><td>v${w.versionNumber}</td><td>${escapeHtml(w.parentName)}</td><td>${w.children.map(escapeHtml).join(', ')}</td><td>${w.channel === 'counter' ? 'At counter' : 'Own phone'}</td><td>${fmDate(w.expiresAt)}</td></tr>`).join('') || '<tr><td colspan="6" class="adm-table-empty">No waiver signed yet.</td></tr>'}</tbody></table>`;
+    el.innerHTML = `<table class="adm-table adm-table-simple"><thead><tr><th>Signed</th><th>Version</th><th>Signed by</th><th>Children</th><th>Channel</th><th>Valid until</th></tr></thead><tbody>${data.waivers.map((w) => `<tr><td>${fmDateTime(w.signedAt)}</td><td>v${w.versionNumber}</td><td>${escapeHtml(w.parentName)}</td><td>${w.children.map(escapeHtml).join(', ')}</td><td>${w.channel === 'counter' ? 'At counter' : 'Own phone'}</td><td>${fmDate(w.expiresAt)}</td></tr>`).join('') || '<tr><td colspan="6" class="adm-table-empty">No waiver has been signed yet.</td></tr>'}</tbody></table>`;
   }
 }
 
@@ -102,12 +102,12 @@ function render(d) {
   document.getElementById('famName').textContent = name;
   document.getElementById('famAvatar').textContent = (name[0] || '?').toUpperCase();
   document.getElementById('famContact').textContent = [c.phone, c.email].filter(Boolean).join(' · ');
-  document.getElementById('famKids').innerHTML = d.children.map((k) => `<span class="fm-tag fm-tag-blue"><i class="bi bi-emoji-smile"></i> ${escapeHtml(k.name)}${k.age != null ? ' · ' + k.age + ' yrs' : ''}</span>`).join('') || '<span class="fm-page-sub">No kids on file</span>';
+  document.getElementById('famKids').innerHTML = d.children.map((k) => `<span class="fm-tag fm-tag-blue"><i class="bi bi-emoji-smile"></i> ${escapeHtml(k.name)}${k.age != null ? ' · ' + k.age + (k.age === 1 ? ' year' : ' years') : ''}</span>`).join('') || '<span class="fm-page-sub">No children on file</span>';
   // Same rule as the gate: only a signature of the active waiver version counts.
   document.getElementById('famWaiver').innerHTML = d.waiverValid
     ? '<span class="fm-tag fm-tag-green"><i class="bi bi-shield-check"></i> Waiver on file</span>'
     : d.waiverSignedOlderVersion
-      ? `<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> New waiver (v${d.waiverActiveVersion}) needed — signed an older version</span>`
+      ? `<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> New waiver (v${d.waiverActiveVersion}) needed — an older version was signed</span>`
       : d.waiverRequired === false
         ? '<span class="fm-tag fm-tag-muted"><i class="bi bi-shield"></i> No waiver needed</span>'
         : '<span class="fm-tag fm-tag-red"><i class="bi bi-shield-exclamation"></i> No valid waiver</span>';
@@ -125,14 +125,14 @@ function render(d) {
     return `<li><span class="fm-tl-icon ${cls}"><i class="bi ${icon}"></i></span>
       <div><div class="fm-tl-title">${escapeHtml(r.description)}</div><div class="fm-tl-sub">${escapeHtml(r.reference || '')} · ${fmDateTime(r.at)} · ${escapeHtml(fmMethod(r.method))}</div></div>
       <div class="fm-num adm-fw-600 ${r.amount < 0 ? 'fm-neg' : ''}">${fmMoney(r.amount)}</div></li>`;
-  }).join('') : '<li class="fm-empty" style="display:block"><i class="bi bi-journal"></i>No transactions yet.</li>';
+  }).join('') : '<li class="fm-empty" style="display:block"><i class="bi bi-journal"></i>There are no transactions yet.</li>';
 
   const t = d.today;
   document.getElementById('famToday').innerHTML = t.items.length
     ? t.items.map((i) => `<li><span>${escapeHtml(i.label)} ${i.status === 'tab' ? '<span class="fm-tag fm-tag-yellow">tab</span>' : ''}<div class="fm-page-sub">${escapeHtml(i.reference)}</div></span><span class="fm-num">${fmMoney(i.amount)}</span></li>`).join('')
       + `<li class="fam-total"><span>Total today</span><span class="fm-num">${fmMoney(t.total)}</span></li>`
       + (t.owed ? `<li><span class="fm-tag fm-tag-yellow">Still owed on tab</span><span class="fm-num adm-fw-600">${fmMoney(t.owed)}</span></li>` : '')
-    : '<li class="fm-page-sub" style="border:0">Nothing for this family today.</li>';
+    : '<li class="fm-page-sub" style="border:0">There is nothing for this family today.</li>';
   renderTab();
 }
 

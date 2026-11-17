@@ -53,7 +53,7 @@ const FM_STATUS_TAGS = {
     cancelled: ['Cancelled', 'fm-tag-red'], refunded: ['Refunded', 'fm-tag-muted'],
     // POS
     paid: ['Paid', 'fm-tag-green'], tab: ['On tab', 'fm-tag-yellow'], written_off: ['Written off', 'fm-tag-red'],
-    partially_refunded: ['Part refunded', 'fm-tag-violet'],
+    partially_refunded: ['Partially refunded', 'fm-tag-violet'],
     // payments / messages
     success: ['Success', 'fm-tag-green'], failed: ['Failed', 'fm-tag-red'],
     simulated: ['Simulated', 'fm-tag-yellow'], sent: ['Sent', 'fm-tag-green'],
@@ -82,11 +82,11 @@ async function fmSend(url, method, body) {
 // GET that throws instead of returning null, for screens that show the error.
 async function fmGet(url) {
     const res = await fetch(url, { headers: adminAuthHeaders() });
-    if (res.status === 401) { handleUnauthorized(); throw new Error('Signed out'); }
+    if (res.status === 401) { handleUnauthorized(); throw new Error('Your session could not be verified. Please sign in again.'); }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         if (res.status === 400) handleMissingFirm(400, data);
-        const err = new Error(data.error || 'Could not load. Please try again.');
+        const err = new Error(data.error || 'The information could not be loaded. Please try again.');
         err.status = res.status;
         throw err;
     }
@@ -108,6 +108,6 @@ async function fmOpenAuthed(path) {
         if (w) w.location.href = url; else window.location.href = url;
     } catch (e) {
         if (w) w.close();
-        showToast('Could not open the document.');
+        showToast('The document could not be opened. Please try again.');
     }
 }

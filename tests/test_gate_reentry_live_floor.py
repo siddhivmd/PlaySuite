@@ -63,7 +63,7 @@ def test_reentered_kid_is_back_on_live_floor_with_the_time_left(client, staff, f
 
     back = scan(client, staff, code, "in")
     assert back["result"] == "reentry"
-    assert "1 hr 40 min left" in back["message"]
+    assert "1 hour 40 minutes of play time left" in back["message"]
     assert back["ticket"]["secondsLeft"] == pytest.approx(100 * 60, abs=5)
 
     # On the Live Floor again (and off Checked Out Today), counting down the 100 minutes left.
@@ -197,13 +197,13 @@ def test_live_floor_checkout_scans_the_ticket_out_and_reentry_resumes_the_time_l
     assert row["secondsLeft"] == pytest.approx(100 * 60, abs=5)
     assert client.get("/api/gate/stats", headers=staff).get_json()["insideNow"] == inside_before - 1
     logged = GateScan.query.filter_by(ticket_id=ticket["id"], result="exit").one()
-    assert logged.manual and logged.message == "Checked out on the Live Floor"
+    assert logged.manual and logged.message == "The child was checked out on the Live Floor."
     assert scan(client, staff, code, "out")["result"] == "not_inside"
 
     # 30 minutes outside, then back in through the gate: the 100 minutes carry on.
     _shift(ticket["id"], 30, "entered_at", "last_entered_at", "play_ends_at", "exited_at")
     back = scan(client, staff, code, "in")
-    assert back["result"] == "reentry" and "1 hr 40 min left" in back["message"]
+    assert back["result"] == "reentry" and "1 hour 40 minutes of play time left" in back["message"]
     assert checkin_id in _playing_ids(client, staff)
     checkin = db.session.get(CheckinSession, checkin_id)
     assert checkin.check_in_time + timedelta(minutes=checkin.planned_duration) == \
@@ -233,7 +233,7 @@ def test_automatic_checkout_scans_the_ticket_out(client, staff, fkm):  # noqa: F
     assert checkin_id in [c.id for c in done]
     row = db.session.get(GateTicket, ticket["id"])
     assert not row.inside and row.status == "exited"
-    assert GateScan.query.filter_by(ticket_id=row.id, result="exit").one().message == "Checked out automatically"
+    assert GateScan.query.filter_by(ticket_id=row.id, result="exit").one().message == "The child was checked out automatically."
     # The hour was used up, so there is nothing to come back for.
     assert scan(client, staff, code, "in")["result"] == "expired"
 

@@ -55,20 +55,21 @@ def create_gift():
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
     if not name:
-        return jsonify({"error": "name is required"}), 400
+        return jsonify({"error": "Please enter the gift name."}), 400
     if len(name) > GIFT_NAME_MAX_LENGTH:
-        return jsonify({"error": f"name must be {GIFT_NAME_MAX_LENGTH} characters or fewer"}), 400
+        return jsonify({"error": f"The gift name must be {GIFT_NAME_MAX_LENGTH} characters or fewer."}), 400
     if has_markup_chars(name):
         return jsonify({"error": markup_chars_error("Gift name")}), 400
     try:
         stock_quantity = int(data.get("stockQuantity") or 0)
     except (TypeError, ValueError):
-        return jsonify({"error": "stockQuantity must be a whole number"}), 400
+        return jsonify({"error": "Please enter the stock quantity as a whole number."}), 400
     if stock_quantity < 0:
-        return jsonify({"error": "stockQuantity cannot be negative"}), 400
+        return jsonify({"error": "The stock quantity cannot be negative. Please enter 0 or more."}), 400
 
     if inventory.find_gift_option(g.firm_id, name):
-        return jsonify({"error": "A gift with this name already exists for this zone"}), 409
+        return jsonify({"error": "A gift with this name already exists for this zone. "
+                                 "Please choose a different name."}), 409
 
     option = GiftOption(firm_id=g.firm_id, name=name, stock_quantity=stock_quantity, active=True)
     db.session.add(option)
@@ -85,21 +86,22 @@ def update_gift(gift_id):
     ever reaches their own zone's gifts (g.firm_id)."""
     option = GiftOption.query.filter_by(id=gift_id, firm_id=g.firm_id).first()
     if not option:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This gift could not be found. Please refresh the page and try again."}), 404
 
     data = request.get_json(silent=True) or {}
 
     if "name" in data:
         name = (data.get("name") or "").strip()
         if not name:
-            return jsonify({"error": "name is required"}), 400
+            return jsonify({"error": "Please enter the gift name."}), 400
         if len(name) > GIFT_NAME_MAX_LENGTH:
-            return jsonify({"error": f"name must be {GIFT_NAME_MAX_LENGTH} characters or fewer"}), 400
+            return jsonify({"error": f"The gift name must be {GIFT_NAME_MAX_LENGTH} characters or fewer."}), 400
         if has_markup_chars(name):
             return jsonify({"error": markup_chars_error("Gift name")}), 400
         existing = inventory.find_gift_option(g.firm_id, name)
         if existing and existing.id != option.id:
-            return jsonify({"error": "A gift with this name already exists for this zone"}), 409
+            return jsonify({"error": "A gift with this name already exists for this zone. "
+                                     "Please choose a different name."}), 409
         option.name = name
 
     if "active" in data:
@@ -109,9 +111,9 @@ def update_gift(gift_id):
         try:
             stock_quantity = int(data.get("stockQuantity"))
         except (TypeError, ValueError):
-            return jsonify({"error": "stockQuantity must be a whole number"}), 400
+            return jsonify({"error": "Please enter the stock quantity as a whole number."}), 400
         if stock_quantity < 0:
-            return jsonify({"error": "stockQuantity cannot be negative"}), 400
+            return jsonify({"error": "The stock quantity cannot be negative. Please enter 0 or more."}), 400
         option.stock_quantity = stock_quantity
 
     db.session.commit()
@@ -131,7 +133,7 @@ def delete_gift(gift_id):
     added at all."""
     option = GiftOption.query.filter_by(id=gift_id, firm_id=g.firm_id).first()
     if not option:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This gift could not be found. Please refresh the page and try again."}), 404
     db.session.delete(option)
     db.session.commit()
     return jsonify({"ok": True})
@@ -147,9 +149,9 @@ def update_socks_stock():
     try:
         stock_quantity = int(data.get("stockQuantity"))
     except (TypeError, ValueError):
-        return jsonify({"error": "stockQuantity must be a whole number"}), 400
+        return jsonify({"error": "Please enter the stock quantity as a whole number."}), 400
     if stock_quantity < 0:
-        return jsonify({"error": "stockQuantity cannot be negative"}), 400
+        return jsonify({"error": "The stock quantity cannot be negative. Please enter 0 or more."}), 400
 
     config = get_or_create_system_config(g.firm_id)
     config.socks_stock = stock_quantity
@@ -170,7 +172,7 @@ MAX_STOCK_IN = 10000
 def _quantity_in(data):
     quantity = data.get("quantity")
     if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= MAX_STOCK_IN:
-        return None, f"Enter how many came in (1 to {MAX_STOCK_IN})"
+        return None, f"Please enter how many came in, from 1 to {MAX_STOCK_IN}."
     return quantity, None
 
 
@@ -193,7 +195,7 @@ def add_gift_stock(gift_id):
         {"stock_quantity": GiftOption.stock_quantity + quantity}, synchronize_session=False,
     )
     if not updated:
-        return jsonify({"error": "Not found"}), 404
+        return jsonify({"error": "This gift could not be found. Please refresh the page and try again."}), 404
     option = db.session.get(GiftOption, gift_id)
     db.session.refresh(option)
     _log("gift", option.name, quantity, option.stock_quantity, gift_id=option.id)
@@ -228,7 +230,7 @@ def stock_entries():
     try:
         day = datetime.strptime(raw, "%Y-%m-%d").date() if raw else (datetime.utcnow() + IST_OFFSET).date()
     except ValueError:
-        return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+        return jsonify({"error": "Please enter the date in the format YYYY-MM-DD."}), 400
     # 0001-01-01 used to overflow the IST -> UTC subtraction into a 500.
     from ..services.analytics import YEAR_RANGE_ERROR, ist_date_utc_bounds
     try:

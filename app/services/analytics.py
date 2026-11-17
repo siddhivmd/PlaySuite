@@ -21,7 +21,7 @@ IST_OFFSET = timedelta(hours=5, minutes=30)
 # 9999-12-31 plus a day) into a 500 instead of an answer.
 EARLIEST_YEAR = 2000
 LATEST_YEAR = 2099
-YEAR_RANGE_ERROR = f"Pick a date between {EARLIEST_YEAR} and {LATEST_YEAR}"
+YEAR_RANGE_ERROR = f"Please choose a date between {EARLIEST_YEAR} and {LATEST_YEAR}."
 
 
 def check_year(year):
