@@ -234,11 +234,11 @@ def transactions():
 @firm_required
 def cash_reconciliation():
     """Expected takings per method for one day, and the counts saved for it."""
-    try:
-        # 0001-01-01 used to overflow (a 500); a day outside 2000-2100 is a typo.
-        day = fm.parse_ist_day(request.args.get("date"), fm.ist_today())
-    except fm.FmError as exc:
-        return jsonify({"error": exc.message}), exc.status
+    # 0001-01-01 used to overflow (a 500): the same 2000-2099 check and
+    # message as the other money screens (_parse_day).
+    day = _parse_day(request.args.get("date"), fm.ist_today())
+    if day is None:
+        return jsonify({"error": DATE_ERROR}), 400
     start, end = ledger.ist_bounds(day, day)
     t = ledger.totals(ledger.entries(g.firm_id, start, end))
     saved = (AuditLog.query.filter_by(firm_id=g.firm_id, action="cash.reconcile", entity_type="day")
