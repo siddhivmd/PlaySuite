@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}
 {% block title %}Gate Scanner | Funkey Monkey{% endblock %}
 {% block description %}Scan QR tickets and wristbands at the entry gate.{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261117g">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -136,11 +136,50 @@ function showResult(r) {
   box.className = `gt-result is-${r.result}`;
   box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
     <div class="gt-result-word">${word}</div>${meta}
-    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}${waiver}`;
+    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}${waiver}${giftQuestionHtml(r.giftQuestion)}`;
   void box.offsetWidth; box.classList.add('is-pulse');
   feedback(r.accepted);
   if (r.insideNow != null) $('insideNow').textContent = r.insideNow;
 }
+
+// ── Return gift after an exit ───────────────────────────────────────────
+// Ticket kids leave through the gate, so the gate asks what the Live Floor's
+// check-out would have: No, or which gift was handed over (only gifts on the
+// shelf are offered).
+function giftQuestionHtml(q) {
+  if (!q) return '';
+  const gifts = (q.options || []).map((name) =>
+    `<button type="button" data-gift="${escapeHtml(name)}"><i class="bi bi-gift"></i> ${escapeHtml(name)}</button>`).join('');
+  const note = q.packageUsedUp
+    ? '<div class="gt-gift-note">This kid\'s package has had all its return gifts (one per hour).</div>'
+    : (q.options || []).length ? '' : '<div class="gt-gift-note">No return gifts in stock. Restock them in Inventory.</div>';
+  return `<div class="gt-gift" id="giftBox" data-checkin="${Number(q.checkinId)}">
+    <div class="gt-gift-q"><i class="bi bi-gift"></i> Give a return gift?</div>
+    <div class="gt-gift-btns"><button type="button" class="is-no" data-gift="">No</button>${gifts}</div>${note}
+    <div class="gt-gift-err" id="giftErr" hidden></div></div>`;
+}
+
+$('resultBox').addEventListener('click', async (e) => {
+  const btn = e.target.closest('#giftBox button[data-gift]');
+  if (!btn) return;
+  const giftBox = $('giftBox');
+  const name = btn.dataset.gift;
+  const buttons = giftBox.querySelectorAll('button');
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const body = name ? { returnGift: true, returnGiftName: name } : { returnGift: false };
+    const res = await apiSend(`/api/gate/visits/${giftBox.dataset.checkin}/return-gift`, 'POST', body);
+    if (!res.ok) throw new Error((res.data && res.data.error) || 'Could not save the return gift.');
+    giftBox.innerHTML = `<div class="gt-gift-q"><i class="bi bi-check-circle-fill"></i> Return gift: ${escapeHtml(name || 'No')}</div>`;
+  } catch (err) {
+    buttons.forEach((b) => { b.disabled = false; });
+    const errEl = $('giftErr');
+    errEl.textContent = err.message;
+    errEl.hidden = false;
+  } finally {
+    focusInput();
+  }
+});
 
 let audioCtx = null;
 function feedback(ok) {

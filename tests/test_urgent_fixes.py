@@ -162,13 +162,15 @@ def test_cancelled_visit_cannot_be_refunded_again_by_a_ticket_void(client, staff
     cancelled = client.post(f"/api/checkins/{ticket['checkinId']}/cancel",
                             json={"reason": "Child unwell", "refundAmount": 799}, headers=manager)
     assert cancelled.status_code == 200, cancelled.get_json()
+    # The cancellation voids the gate ticket itself (it is the refund), so a
+    # void afterwards is refused outright: no second refund can be taken.
+    from app.fm_models import GateTicket
+    db.session.expire_all()
+    assert db.session.get(GateTicket, ticket["id"]).status == "void"
     again = client.post(f"/api/tickets/{ticket['id']}/void",
                         json={"reason": "Left", "refundAmount": 799, "refundMethod": "cash"}, headers=manager)
-    assert again.status_code == 400
-    assert "already refunded" in again.get_json()["error"]
-    no_money = client.post(f"/api/tickets/{ticket['id']}/void",
-                           json={"reason": "Left", "refundAmount": 0}, headers=manager)
-    assert no_money.status_code == 200, no_money.get_json()
+    assert again.status_code == 409
+    assert "already void" in again.get_json()["error"]
 
 
 # ── Ledger ───────────────────────────────────────────────────────────────
@@ -260,7 +262,12 @@ def test_public_waivers_are_throttled_per_phone(client):
     assert sign_waiver(client, phone="9876522222").status_code == 201
 
 
-def test_public_party_holds_are_throttled(client, setup):
+def test_public_party_holds_are_throttled(client, setup, monkeypatch):
+    # The booking service's own, lower limit on unpaid holds per connection
+    # (tests/test_qa_party.py covers it) is lifted here, so this test checks
+    # the endpoint's limit on booking attempts.
+    from app.services import party_booking as pb
+    monkeypatch.setattr(pb, "HOLDS_PER_IP_PER_HOUR", 100)
     statuses = []
     for i in range(11):
         body = _hold_body(setup, _day(i % 7, min_ahead=7 + i), phone=f"98765{i:05d}")

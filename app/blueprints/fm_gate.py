@@ -407,6 +407,32 @@ def scan():
     return jsonify(gate.scan(g.firm_id, data.get("code"), data.get("direction") or "auto"))
 
 
+@gate_bp.route("/api/gate/visits/<int:checkin_id>/return-gift", methods=["POST"])
+@role_required(*fm.GATE)
+@firm_required
+def gate_return_gift(checkin_id):
+    """The gate's "Give a return gift?" answer after a ticket kid's exit:
+    {"returnGift": true, "returnGiftName": "Ball"} or {"returnGift": false}."""
+    from ..services import visits
+    from ..services.validation import has_markup_chars
+
+    data = request.get_json(silent=True) or {}
+    given = data.get("returnGift")
+    if not isinstance(given, bool):
+        return jsonify({"error": "returnGift must be true or false"}), 400
+    raw = data.get("returnGiftName")
+    name = raw.strip() if isinstance(raw, str) else ""
+    if given and not name:
+        return jsonify({"error": "Choose which gift was given"}), 400
+    if len(name) > 120 or has_markup_chars(name):
+        return jsonify({"error": "That gift name isn't allowed"}), 400
+    try:
+        checkin = gate.answer_gift(g.firm_id, checkin_id, given, name or None)
+    except visits.VisitError as exc:
+        return jsonify(exc.body()), exc.status
+    return jsonify({"returnGift": checkin.return_gift, "returnGiftName": checkin.return_gift_name})
+
+
 @gate_bp.route("/api/gate/stats", methods=["GET"])
 @role_required(*fm.GATE)
 @firm_required

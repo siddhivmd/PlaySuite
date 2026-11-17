@@ -542,6 +542,38 @@ def check_out_guard(checkin):
         raise VisitError(409, "This session has already been checked out.", code="ALREADY_CHECKED_OUT")
     if checkin.status == "cancelled":
         raise VisitError(409, "This session was cancelled, so it cannot be checked out.", code="VISIT_CANCELLED")
+    # A ticket sale opens the visit before the kid is through the gate.
+    # Checking that out would bill a visit that never happened, and the gate
+    # would still let the kid in later: the ticket is voided instead.
+    from ..fm_models import GateTicket
+
+    waiting = GateTicket.query.filter(GateTicket.checkin_id == checkin.id, GateTicket.entered_at.is_(None),
+                                      GateTicket.status != "void").first()
+    if waiting is not None:
+        raise VisitError(
+            409, f"{checkin.child_name} has not entered through the gate yet (ticket {waiting.ticket_number}). "
+                 "Please void the ticket instead: Play Sessions › Manage › Void ticket.",
+            code="NOT_ENTERED_YET",
+        )
+
+
+def gate_exit_guard(checkin, role):
+    """A kid inside on a gate ticket or wristband leaves through the gate:
+    the exit scan checks them out (and asks about the return gift there).
+    A check-out by hand would mark them gone while still on the floor, so
+    only a manager may do it (a lost band, the scanner down)."""
+    if role in ("super_admin", "manager"):
+        return
+    from ..fm_models import GateTicket
+
+    inside = GateTicket.query.filter(GateTicket.checkin_id == checkin.id, GateTicket.inside.is_(True),
+                                     GateTicket.status != "void").first()
+    if inside is not None:
+        raise VisitError(
+            409, f"{checkin.child_name} came in on a gate ticket ({inside.ticket_number}). "
+                 "Please scan their ticket or wristband out at the gate.",
+            code="EXIT_AT_GATE",
+        )
 
 
 def gift_in_stock_guard(firm_id, name):
@@ -649,13 +681,22 @@ def note_uncollected_tab(checkin, note):
 
 
 def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extra_gift=None,
-              at=None, sync=None, hooks=None, tab_note=None):
+              at=None, sync=None, hooks=None, tab_note=None, leaving_for_good=False):
     """Checks a kid out and writes the invoice; then moves gift stock and
     sends the WhatsApp receipt, both best-effort. Returns the session.
 
     ``extra_gift`` (an ExtraGift) is sold on the same bill: its price is added
-    to what was paid and to the invoice."""
+    to what was paid and to the invoice.
+
+    A visit checked out before and reopened by a gate re-entry keeps the
+    return-gift and socks answers of its first check-out: no second gift is
+    given or taken from stock. ``leaving_for_good`` closes the kid's gate
+    ticket too (no re-entry)."""
     offline = bool(sync and sync.offline)
+    # Reopened by a gate re-entry: already billed (and gifted) once.
+    rechecked = Invoice.query.filter_by(checkin_id=checkin.id).first() is not None
+    if rechecked:
+        return_gift = return_gift_name = socks_taken = None
     if return_gift and not offline:
         gift_in_stock_guard(checkin.firm_id, return_gift_name)
         package_gift_guard(checkin)
@@ -702,10 +743,11 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
             "check_out_time": check_out_time,
             "actual_duration": actual_duration,
             "total_amount": total_amount,
-            "return_gift": return_gift,
-            "return_gift_name": return_gift_name,
-            "socks_taken": socks_taken,
         }
+        if not rechecked:
+            # A second check-out keeps the first one's answers.
+            values.update({"return_gift": return_gift, "return_gift_name": return_gift_name,
+                           "socks_taken": socks_taken})
         if extra_gift:
             values.update({
                 "extra_gift_name": extra_gift.name,
@@ -763,7 +805,7 @@ def check_out(checkin, firm, *, return_gift, return_gift_name, socks_taken, extr
         # so Play Sessions agrees with the Live Floor. A no-op after a gate exit.
         from .gate import exit_ticket_for_checkout
 
-        exit_ticket_for_checkout(checkin.id, check_out_time)
+        exit_ticket_for_checkout(checkin.id, check_out_time, final=leaving_for_good)
         if hooks:
             db.session.flush()
             db.session.refresh(checkin)

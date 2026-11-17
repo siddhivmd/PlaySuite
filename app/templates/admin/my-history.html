@@ -59,7 +59,7 @@ async function renderMyHistory() {
 
   let lastGroupLabel = null;
   checkins.forEach((item) => {
-    const checkInDate = parseUTCDate(item.checkInTime);
+    const checkInDate = parseUTCDate(item.enteredAt || item.checkInTime);
     const groupLabel = dateGroupLabel(checkInDate);
     if (groupLabel !== lastGroupLabel) {
       lastGroupLabel = groupLabel;

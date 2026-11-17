@@ -109,7 +109,7 @@ def test_every_exit_and_reentry_moves_the_kid_and_bills_once(client, staff, fkm)
     assert CheckinSession.query.filter_by(child_id=db.session.get(GateTicket, ticket["id"]).child_id).count() == 1
 
 
-def test_reopened_visit_checked_out_on_the_live_floor_keeps_its_one_invoice(client, staff, fkm):  # noqa: F811
+def test_reopened_visit_checked_out_on_the_live_floor_keeps_its_one_invoice(client, staff, manager, fkm):  # noqa: F811
     ticket = _ticket(client, staff, fkm)
     code, checkin_id = ticket["qrPayload"], ticket["checkinId"]
     scan(client, staff, code, "in")
@@ -119,7 +119,7 @@ def test_reopened_visit_checked_out_on_the_live_floor_keeps_its_one_invoice(clie
     amount = float(invoice.amount)
     scan(client, staff, code, "in")
 
-    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=staff)
+    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=manager)
     assert response.status_code == 200, response.get_json()
     assert Invoice.query.filter_by(checkin_id=checkin_id).count() == 1
     assert float(Invoice.query.filter_by(checkin_id=checkin_id).one().amount) == amount
@@ -180,7 +180,7 @@ def test_cafe_sees_a_reentered_kid_as_playing(client, staff, fkm):  # noqa: F811
     assert playing() == [checkin_id]  # a café tab can be put on the session again
 
 
-def test_live_floor_checkout_scans_the_ticket_out_and_reentry_resumes_the_time_left(client, staff, fkm):  # noqa: F811
+def test_live_floor_checkout_scans_the_ticket_out_and_reentry_resumes_the_time_left(client, staff, manager, fkm):  # noqa: F811
     ticket = _ticket(client, staff, fkm)  # 2 hours
     code, checkin_id = ticket["qrPayload"], ticket["checkinId"]
     scan(client, staff, code, "in")
@@ -188,7 +188,7 @@ def test_live_floor_checkout_scans_the_ticket_out_and_reentry_resumes_the_time_l
     _shift(ticket["id"], 20, "entered_at", "last_entered_at", "play_ends_at")  # 20 min played
 
     # Checked out on the Live Floor, not at the gate.
-    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=staff)
+    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=manager)
     assert response.status_code == 200, response.get_json()
 
     # Play Sessions and the Gate agree: out, with 100 minutes kept for a re-entry.
@@ -210,7 +210,7 @@ def test_live_floor_checkout_scans_the_ticket_out_and_reentry_resumes_the_time_l
         db.session.get(GateTicket, ticket["id"]).play_ends_at
 
     # And out on the Live Floor again: the real first entry and the minutes played are kept.
-    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=staff)
+    response = client.patch(f"/api/checkins/{checkin_id}", json={"returnGift": False}, headers=manager)
     assert response.status_code == 200, response.get_json()
     checkin = db.session.get(CheckinSession, checkin_id)
     row = db.session.get(GateTicket, ticket["id"])

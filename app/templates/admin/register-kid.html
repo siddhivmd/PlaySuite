@@ -109,6 +109,9 @@
       <div class="adm-kid-chip-row" id="payKidChips"></div>
       <!-- A returning family that still owes on a café tab: a reminder to collect it. -->
       <div class="adm-refund-note adm-mt" id="payTabNote" hidden></div>
+      <!-- Waiver for these kids: signed, or a pre-filled link for the parent
+           (fm-admin.js fmWaiverBox). Check-in here doesn't need it; the gate does. -->
+      <div class="adm-mt" id="payWaiverBox" hidden></div>
 
       <div class="adm-form-stack adm-mt">
         <div>
@@ -829,8 +832,14 @@ async function showFamilyTabNote(customerId) {
   note.hidden = false;
 }
 
+const payWaiver = fmWaiverBox(document.getElementById('payWaiverBox'), () => (activeCustomer ? {
+  phone: activeCustomer.phone, parentName: activeCustomer.name || '', email: activeCustomer.email || '',
+  kids: selectedChildren.map((c) => ({ childId: c.id, name: c.name })),
+} : null));
+
 function goToPayment(restore) {
   showFamilyTabNote(activeCustomer && activeCustomer.id);
+  payWaiver.refresh();
   const chipRow = document.getElementById('payKidChips');
   chipRow.innerHTML = selectedChildren.map((c) => `<span class="adm-kid-chip">${escapeHtml(c.name)}</span>`).join('');
   const restoredPlans = {};
@@ -1069,6 +1078,17 @@ document.getElementById('btnCheckIn').addEventListener('click', async () => {
   let result;
   try {
     result = await apiSend('/api/checkins', 'POST', payload);
+    // A kid checked out earlier today whose gate ticket still has time: staff
+    // are told to scan it at the gate; a manager may check in anyway, which
+    // closes the old ticket (one visit, one bill).
+    if (!result.ok && result.status === 409 && result.data && result.data.ticketTimeLeft) {
+      if (!result.data.canOverride) {
+        alert(`${result.data.error}\n\nOnly a manager can check this kid in again.`);
+        return;
+      }
+      if (!confirm(`${result.data.error}\n\nCheck in anyway? The old ticket will be closed so it can't also be used (manager override).`)) return;
+      result = await apiSend('/api/checkins', 'POST', { ...payload, overrideTicket: true });
+    }
   } finally {
     btn.disabled = false;
   }
@@ -1103,7 +1123,7 @@ function showCheckinConfirmation(checkins) {
   const socksQty = checkins.reduce((sum, c) => sum + (c.socksQuantity || 0), 0);
   const socksTotal = checkins.reduce((sum, c) => sum + (c.socksAmount || 0), 0);
   document.getElementById('rcParent').textContent = first.parentName;
-  document.getElementById('rcTime').textContent = parseUTCDate(first.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  document.getElementById('rcTime').textContent = parseUTCDate(first.enteredAt || first.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   // One plan for everyone, or each kid's own when they differ.
   const plans = Array.from(new Set(checkins.map((c) => c.plannedDuration)));
   document.getElementById('rcDuration').textContent = plans.length === 1

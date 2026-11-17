@@ -67,7 +67,15 @@ Going live = a `RazorpayGateway` class with the same three methods + keys in `.e
 | POST | `/api/tickets/<id>/wristband/print` | GATE | Record a (simulated) band print; reprint needs reason or manager; audited |
 | POST | `/api/tickets/<id>/override` | MANAGERS | Manual entry/exit with reason (logged as manual scan + audit) |
 | POST | `/api/tickets/<id>/void` | MANAGERS | Void, optional refund (refund payment row) |
-| POST | `/api/gate/scan` | GATE | `{code, direction: auto\|in\|out}` → `valid \| reentry \| exit \| already_used \| expired \| no_waiver \| void \| not_inside \| invalid` — all rules server-side |
+| POST | `/api/gate/scan` | GATE | `{code, direction: auto\|in\|out}` → `valid \| reentry \| exit \| already_used \| expired \| no_waiver \| void \| not_inside \| invalid` — all rules server-side. `already_used` also when the ticket was closed by a Live Floor "leaving for good" check-out (status `closed`) or the kid is checked in on another visit |
+
+Live Floor check-out (`PATCH /api/checkins/<id>`) of a kid who came in through the gate (`gateInside` on the
+list) takes `leaving: final | return` — `final` closes the ticket, `return` keeps the time left for a re-entry;
+absent keeps it open as before. A visit reopened by a re-entry keeps its first check-out's return-gift answer.
+Checking out a kid not yet through the gate is refused (`NOT_ENTERED_YET`: void the ticket instead). A reception
+check-in of a kid whose ticket still has time today is refused with `ticketTimeLeft` / `canOverride`; a manager
+can send `overrideTicket: true`, which closes that ticket. Visits carry `enteredAt` (the real entry time) beside
+`checkInTime` (the countdown base).
 | GET | `/api/gate/stats`, `/api/gate/entries?date=&status=&q=` | GATE | Inside now / capacity; play sessions list |
 | GET | `/api/public/waiver[?r=<token>]` | public | Active waiver text; with a request token, that branch's text and `prefill` (phone, parent, email, `kids` to sign for, the family's `otherKids`). Expired / unknown token → `410` |
 | POST | `/api/public/waivers` | public | Sign (`signature` = PNG data URL from the pad). `children`: names or `{childId}` / `{name, confirmNew}`; `requestToken` fixes the branch and mobile number. A name very close to a kid on record → `409` with `suggestions` |

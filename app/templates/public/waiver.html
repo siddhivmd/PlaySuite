@@ -65,6 +65,8 @@
 
       <section class="wv-section">
         <h2>Emergency contact <span class="fm-muted fm-small" style="font-weight:600">(someone other than you)</span></h2>
+        <!-- Filled in from the family's last waiver: the parent checks it. -->
+        <p class="fm-muted fm-small fm-hidden" id="fromLastNote" style="margin:0 0 8px">From your last waiver — please check it's still correct.</p>
         <div class="fm-row fm-row-2">
           <div class="fm-field"><label class="fm-label" for="wEName">Name</label><input class="fm-input" id="wEName" maxlength="120" required></div>
           <div class="fm-field"><label class="fm-label" for="wEPhone">Mobile number</label><input class="fm-input" id="wEPhone" type="tel" inputmode="numeric" maxlength="10" required></div>
@@ -154,6 +156,11 @@
   function applyPrefill(p) {
     if (p.parentName) $('wName').value = p.parentName;
     if (p.email) $('wEmail').value = p.email;
+    // Typed at the counter, or from the family's last waiver.
+    if (p.emergencyName) $('wEName').value = p.emergencyName;
+    if (p.emergencyPhone) $('wEPhone').value = p.emergencyPhone;
+    if (p.medicalNotes) $('wMedical').value = p.medicalNotes;
+    $('fromLastNote').classList.toggle('fm-hidden', !p.fromLastWaiver);
     $('wPhone').value = p.phone;
     $('wPhone').readOnly = true;
     $('wPhone').title = 'Reception has set this waiver up for this mobile number.';

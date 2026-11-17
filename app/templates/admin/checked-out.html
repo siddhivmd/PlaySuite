@@ -133,7 +133,7 @@ function renderFilteredCheckedOut() {
   }
 
   todays.forEach((item) => {
-    const timeIn = parseUTCDate(item.checkInTime);
+    const timeIn = parseUTCDate(item.enteredAt || item.checkInTime);
     const timeOut = parseUTCDate(item.checkOutTime);
     const extraCells = showExtra
       ? `<td>${escapeHtml(paymentText(item))}</td><td>${escapeHtml(item.createdByName || '—')}</td>`
@@ -224,7 +224,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     item.childName,
     formatParentName(item.parentName, item.phone, '-'),
     formatPhoneCsv(item.phone),
-    formatTimeCsv(item.checkInTime),
+    formatTimeCsv(item.enteredAt || item.checkInTime),
     formatTimeCsv(item.checkOutTime),
     formatDuration(item.actualDuration),
     item.totalAmount != null ? item.totalAmount : item.paidAmount,

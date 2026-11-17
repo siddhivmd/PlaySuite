@@ -40,13 +40,6 @@
 .tc-pass-price { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tc-pass-meta { font-size: .82rem; color: var(--adm-text-secondary); }
 
-.tc-waiver { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid var(--adm-border); background: #fafbfc; flex-wrap: wrap; }
-.tc-waiver.is-ok { background: var(--adm-green-soft); border-color: #b9e6c8; }
-.tc-waiver.is-missing { background: var(--fm-banana-soft); border-color: #f0d68a; }
-.tc-waiver-icon { font-size: 1.6rem; }
-.tc-waiver-text { flex: 1 1 200px; min-width: 0; }
-.tc-waiver-qr { width: 112px; height: 112px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid var(--adm-border); }
-
 .tc-summary { position: sticky; top: 12px; }
 .tc-lines { list-style: none; margin: 0; padding: 0; }
 .tc-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--adm-border); font-size: .95rem; }
@@ -92,6 +85,15 @@
 @keyframes gt-pulse { from { transform: scale(.98); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .gt-result.is-pulse { animation: none; } }
 .gt-tab-warn { margin-top: 8px; background: #fff; color: #9a2d1b; padding: 8px 14px; border-radius: 10px; font-weight: 800; }
+/* "Give a return gift?" after a ticket kid's exit. */
+.gt-gift { margin-top: 10px; background: #fff; color: #1a2230; padding: 10px 14px; border-radius: 10px; }
+.gt-gift-q { font-weight: 800; margin-bottom: 8px; }
+.gt-gift-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.gt-gift-btns button { min-height: 44px; padding: 8px 16px; border-radius: 10px; border: 2px solid #1a2230; background: #fff; color: #1a2230; font-weight: 700; cursor: pointer; }
+.gt-gift-btns button.is-no { background: #1a2230; color: #fff; }
+.gt-gift-btns button:disabled { opacity: .5; cursor: wait; }
+.gt-gift-note { font-size: .9rem; margin-top: 6px; }
+.gt-gift-err { color: #9a2d1b; font-weight: 700; margin-top: 6px; }
 
 .gt-camera { position: relative; border-radius: 14px; overflow: hidden; background: #111; aspect-ratio: 4/3; max-height: 320px; }
 .gt-camera video { width: 100%; height: 100%; object-fit: cover; }

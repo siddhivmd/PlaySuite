@@ -69,7 +69,7 @@ async function renderTodayCheckinsTable() {
   if (!tbody) return;
 
   const checkins = (await apiGet('/api/checkins?date=today')) || [];
-  latestTodayCheckins = checkins.filter((c) => isToday(parseUTCDate(c.checkInTime)));
+  latestTodayCheckins = checkins.filter((c) => isToday(parseUTCDate(c.enteredAt || c.checkInTime)));
   populateStaffFilterOptions(document.getElementById('filterStaff'), latestTodayCheckins);
   const paymentGroup = document.getElementById('filterPayment');
   if (paymentGroup && !paymentGroup.children.length) {
@@ -108,7 +108,7 @@ function renderFilteredTodayCheckins() {
       <td class="adm-fw-600">${escapeHtml(item.childName)}${socksLineHtml(item)}${sessionNoteHtml(item.notes)}</td>
       <td>${escapeHtml(formatParentName(item.parentName, item.phone))}</td>
       <td>${phoneCellHtml(item)}</td>
-      <td class="adm-nowrap">${parseUTCDate(item.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+      <td class="adm-nowrap">${parseUTCDate(item.enteredAt || item.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
       <td>${formatDuration(item.plannedDuration)}</td>
       <td>${escapeHtml(paymentText(item))}${packageVisitPillHtml(item)}${syncBadgesHtml(item)}${syncNoteHtml(item)}</td>
       <td>${statusLabel}</td>
@@ -146,7 +146,7 @@ document.getElementById('btnExportCsv').addEventListener('click', () => {
     item.childName,
     formatParentName(item.parentName, item.phone, '-'),
     formatPhoneCsv(item.phone),
-    formatTimeCsv(item.checkInTime),
+    formatTimeCsv(item.enteredAt || item.checkInTime),
     formatDuration(item.plannedDuration),
     item.paymentMethod ? paymentText(item) : '',
     checkinStatusLabel(item.status),

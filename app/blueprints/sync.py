@@ -791,6 +791,7 @@ def _handle_checkout(client_id, action_type, at, payload, sync):
     auto = checkin.status == "checked_out" and checkin.auto_checked_out
     if not auto:
         visits.check_out_guard(checkin)
+        visits.gate_exit_guard(checkin, g.current_admin.role)
     firm = visits.firm_for(checkin)
     # Same rules as PATCH /api/checkins/<id>.
     return_gift = payload.get("returnGift")

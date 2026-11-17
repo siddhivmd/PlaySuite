@@ -1348,17 +1348,21 @@ def section_13():
         h2("Check a kid out"),
         *steps([
             "Find the kid on the <b>Live Floor</b> and press <b>Checkout</b>.",
-            "If the family is buying a gift on the way out, tick <b>Give Extra Gift</b> and "
-            "fill in the gift’s name, price and how it was paid. It goes on the bill.",
             "Answer <b>Give a return gift?</b> Press <b>No</b>, or press <b>Yes</b>, type "
             "which gift was given and press <b>Confirm</b>. Either way the kid is checked "
             "out. <b>Cancel</b> leaves them playing.",
             "The <b>Checkout Complete</b> card shows the real play time, the base amount, any "
-            "extension, socks and extra gift, the total, and the return gift.",
+            "extension and socks, the total, and the return gift.",
             "Press <b>View Receipt</b> to open the PDF, then print or share it. <b>Send on "
             "WhatsApp</b> appears when receipts are not sent automatically and the family "
             "has a number on file.",
         ]),
+        callout("important",
+                "Kids who came in on a <b>gate ticket or wristband</b> show <b>Exits at gate</b> "
+                "instead of Checkout. Scan their ticket or wristband out at the <b>Gate</b>: that "
+                "checks them out, and the gate screen asks <b>Give a return gift?</b> (press "
+                "<b>No</b> or the gift handed over). A manager can still check them out on the "
+                "Live Floor if a band is lost or the scanner is down."),
         callout("note",
                 "The return gift answer is printed on the receipt and shown in <b>Checked Out "
                 "Today</b> and <b>Visit History</b>. Visits from before this question existed "

@@ -130,3 +130,12 @@
 /* Inline error text for the new screens: visible whenever it has text. */
 .fm-error { color: var(--adm-red); font-size: .88rem; font-weight: 600; margin-top: 6px; }
 .fm-error:empty { display: none; }
+
+/* Waiver box: which kids a signed waiver covers, and a pre-filled link
+   (ticket counter, Register Kid, Customers). */
+.tc-waiver { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; border: 1px solid var(--adm-border); background: #fafbfc; flex-wrap: wrap; }
+.tc-waiver.is-ok { background: var(--adm-green-soft); border-color: #b9e6c8; }
+.tc-waiver.is-missing { background: var(--fm-banana-soft); border-color: #f0d68a; }
+.tc-waiver-icon { font-size: 1.6rem; }
+.tc-waiver-text { flex: 1 1 200px; min-width: 0; }
+.tc-waiver-qr { width: 112px; height: 112px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid var(--adm-border); }

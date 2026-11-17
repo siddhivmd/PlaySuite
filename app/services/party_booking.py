@@ -772,9 +772,11 @@ def record_counter_payment(booking, method, amount, reference=""):
                          f"higher than the balance due.")
     firm = db.session.get(Firm, booking.firm_id)
     first = fm.money(booking.amount_paid) <= 0
-    # A checkout the parent left open stays open: payable_problem() stops it
-    # at the bank step, before any money moves, if it is now more than the
-    # balance ("already paid in full" / "only X is left to pay").
+    # Paid at the venue: retire any checkout the parent left open, so it can't
+    # be completed for an amount that is no longer owed (the bank step answers 410).
+    payment_gateway.withdraw_open_orders(
+        SOURCE, booking.id, "A payment for this booking was made at the venue, so this payment link has been "
+                            "closed and no money was taken. Please open your booking to see if anything is left to pay.")
     fm.record_payment(firm, source_type=SOURCE, source_id=booking.id, customer_id=booking.customer_id,
                       method=method, amount=amount, reference=reference or booking.booking_number,
                       note="Paid at counter")

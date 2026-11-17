@@ -87,7 +87,14 @@ def list_checkins():
         checkins = query.order_by(CheckinSession.check_out_time.desc()).all()
     else:
         checkins = query.order_by(CheckinSession.check_in_time.desc()).all()
-    return jsonify([c.to_dict() for c in checkins])
+    # Which open visits came in through the gate: the Live Floor's check-out
+    # then asks whether the kid is leaving for good or coming back.
+    from ..fm_models import GateTicket
+
+    open_ids = [c.id for c in checkins if c.status == "checked_in"]
+    gated = {cid for (cid,) in db.session.query(GateTicket.checkin_id).filter(
+        GateTicket.checkin_id.in_(open_ids or [0]), GateTicket.inside.is_(True))}
+    return jsonify([{**c.to_dict(), "gateInside": c.id in gated} for c in checkins])
 
 
 @checkins_bp.route("", methods=["POST"])
@@ -152,6 +159,30 @@ def create_checkin():
             return jsonify({"error": conflict.error}), conflict.status
         children.append(child)
 
+    # A kid checked out earlier today whose gate ticket still has play time:
+    # a second visit here would charge the family again for time already paid.
+    # Refused with the reason; a manager may go ahead (overrideTicket), and the
+    # old ticket is then closed so the kid can't also walk back in on it.
+    from ..services import gate
+
+    held = []
+    for child in children:
+        found = gate.reentry_ticket(child.id)
+        if found:
+            held.append((child, found[0], found[1]))
+    is_manager = g.current_admin.role in ("super_admin", "manager")
+    if held and data.get("overrideTicket") is not True:
+        child, ticket, left = held[0]
+        return jsonify({
+            "error": (f"{child.name} has a gate ticket ({ticket.ticket_number}) with {gate._left_text(left)} left "
+                      "today. Scan it at the gate instead of checking in again."),
+            "ticketTimeLeft": [{"childName": c.name, "ticketNumber": t.ticket_number, "secondsLeft": s}
+                               for c, t, s in held],
+            "canOverride": is_manager,
+        }), 409
+    if held and not is_manager:
+        return jsonify({"error": "Only a manager can check in a kid whose gate ticket still has time"}), 403
+
     # Spend each kid's package on the visit (services.packages) -- only when
     # the client asks. A client that doesn't know about packages (the Play
     # build, a portal tab opened before them) quoted the full price, and
@@ -186,6 +217,10 @@ def create_checkin():
     except VisitError as exc:
         return _refused(exc)
 
+    if held:
+        for _child, ticket, _left in held:
+            gate.close_for_reception_checkin(ticket)
+        db.session.commit()
     return jsonify([c.to_dict() for c in created]), 201
 
 
@@ -198,6 +233,7 @@ def checkout_checkin(checkin_id):
         return jsonify({"error": "This visit could not be found. Please refresh the page and try again."}), 404
     try:
         visits.check_out_guard(checkin)
+        visits.gate_exit_guard(checkin, g.current_admin.role)
     except VisitError as exc:
         return _refused(exc)
 
@@ -262,6 +298,13 @@ def checkout_checkin(checkin_id):
         db.session.rollback()
         return jsonify({"error": exc.message}), exc.status
 
+    # A kid who came in through the gate: "final" (leaving for good) closes the
+    # gate ticket, "return" keeps the time left for a re-entry. Absent (the
+    # phone app, an older page) keeps the ticket open, as before.
+    leaving = data.get("leaving")
+    if leaving not in (None, "final", "return"):
+        return jsonify({"error": "leaving must be final or return"}), 400
+
     try:
         visits.check_out(
             checkin,
@@ -270,6 +313,7 @@ def checkout_checkin(checkin_id):
             return_gift_name=return_gift_name,
             socks_taken=socks_taken,
             extra_gift=extra_gift,
+            leaving_for_good=leaving == "final",
         )
     except VisitError as exc:
         return _refused_after_tab(exc, tab_done)

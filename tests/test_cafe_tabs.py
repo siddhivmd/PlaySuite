@@ -483,6 +483,12 @@ def test_party_cafe_tab_is_collected_when_the_party_is_completed(client, manager
     detail = client.get(f"/api/party/bookings/{booking['id']}", headers=manager).get_json()
     assert detail["cafeTab"]["total"] == 198.0
 
+    # A party can only be marked completed on or after its day: it's today now.
+    from app.fm_models import PartyBooking
+    from app.services import fm_common
+
+    PartyBooking.query.filter_by(id=booking["id"]).update({"party_date": fm_common.ist_today()})
+    db.session.commit()
     url = f"/api/party/bookings/{booking['id']}/complete"
     settle = {"tab": {"orderIds": [order["id"]], "action": "settle", "paymentMethod": "card"}}
     # Before the party's day (QA-39) the date is refused first: no café tab

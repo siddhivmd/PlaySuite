@@ -87,7 +87,9 @@ def login():
 
     if login_blocked(email, ip):
         minutes = int(LOGIN_WINDOW.total_seconds() // 60)
-        return jsonify({"error": f"Too many incorrect password attempts. Please wait {minutes} minutes and try again."}), 429
+        response = jsonify({"error": f"Too many incorrect password attempts. Please wait {minutes} minutes and try again."})
+        response.headers["Retry-After"] = str(int(LOGIN_WINDOW.total_seconds()))
+        return response, 429
 
     admin = AdminUser.query.filter_by(email=email).first()
     if not admin or not check_password_hash(admin.password_hash, password):

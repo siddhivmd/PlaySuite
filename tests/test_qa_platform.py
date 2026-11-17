@@ -48,7 +48,7 @@ def _production_config(tmp_path, secret, jwt_secret):
 
 
 @pytest.mark.parametrize("secret, jwt_secret, named", [
-    ("CHANGE_ME", "CHANGE_ME", "FLASK_SECRET_KEY and JWT_SECRET_KEY"),
+    ("CHANGE_ME", "CHANGE_ME", "FLASK_SECRET_KEY, JWT_SECRET_KEY"),
     ("x" * 40, "CHANGE_ME", "JWT_SECRET_KEY"),
     ("", "y" * 40, "FLASK_SECRET_KEY"),
     ("short-secret", "y" * 40, "FLASK_SECRET_KEY"),
@@ -62,7 +62,7 @@ def test_production_refuses_to_start_without_real_secrets(tmp_path, secret, jwt_
 
 def test_production_starts_with_real_secrets(tmp_path):
     app = create_app(_production_config(tmp_path, "s" * 64, "j" * 64))
-    assert app.config["REQUIRE_STRONG_SECRETS"] is True
+    assert app.config["ENFORCE_SECRETS"] is True
 
 
 def test_development_and_tests_still_start_without_a_env(app):
@@ -203,7 +203,7 @@ def test_repeated_wrong_passwords_are_throttled(client, fkm):
         assert wrong.status_code == 401
     locked = client.post("/api/auth/login", json={"email": "desk@fm.in", "password": "nope"})
     assert locked.status_code == 429
-    assert "wait" in locked.get_json()["error"] and int(locked.headers["Retry-After"]) > 0
+    assert "wait" in locked.get_json()["error"].lower() and int(locked.headers["Retry-After"]) > 0
     # Even the right password waits until the window has passed...
     assert client.post("/api/auth/login", json={"email": "desk@fm.in", "password": "pw12345"}).status_code == 429
     # ...while a colleague signing in from the same desk is not affected.
@@ -221,17 +221,29 @@ def test_a_successful_sign_in_clears_the_failures(client, fkm):
     login(client, "desk@fm.in")
 
 
-def test_the_throttle_window_expires():
-    from app.blueprints.auth import LoginThrottle
+def test_the_throttle_window_expires(app):
+    # Failures are counted in the database (services.ratelimit) over a window.
+    from datetime import datetime
 
-    throttle = LoginThrottle(3, 900)
-    key = ("desk@fm.in", "10.0.0.1")
-    for t in (0, 10, 20):
-        throttle.failed(key, now=t)
-    assert throttle.retry_after(key, now=30) == 870
-    assert throttle.retry_after(key, now=900) == 0  # the first failure has aged out
-    throttle.clear(key)
-    assert throttle.retry_after(key, now=31) == 0
+    from app.models import RateEvent
+    from app.services import ratelimit
+
+    key, window = "desk@fm.in|10.0.0.1", timedelta(minutes=15)
+    for _ in range(3):
+        ratelimit.record("login_email_ip", key)
+    db.session.commit()
+    assert ratelimit.too_many("login_email_ip", key, 3, window)
+    # Older than the window: aged out.
+    RateEvent.query.filter_by(action="login_email_ip", key=key).update(
+        {"created_at": datetime.utcnow() - timedelta(minutes=16)})
+    db.session.commit()
+    assert not ratelimit.too_many("login_email_ip", key, 3, window)
+    # And a correct password clears them outright.
+    for _ in range(3):
+        ratelimit.record("login_email_ip", key)
+    ratelimit.clear("login_email_ip", key)
+    db.session.commit()
+    assert not ratelimit.too_many("login_email_ip", key, 3, window)
 
 
 @pytest.mark.parametrize("email", ["a@b", "a b@c.com", "a@b..com", "@fm.in", "desk@fm", "desk@@fm.in"])
