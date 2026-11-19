@@ -187,13 +187,31 @@ def _range_args():
     return day_from, day_to, None
 
 
+def _all_centres():
+    """``?scope=all``: the Admin's combined view of every centre. Anyone else,
+    or no scope, gets one branch (and a 400 if none is chosen)."""
+    if request.args.get("scope") == "all":
+        if g.current_admin.role != "super_admin":
+            return None, (jsonify({"error": "Only the Admin can see all centres together."}), 403)
+        return True, None
+    if g.firm_id is None:
+        from ..security import NO_FIRM_SELECTED
+        return None, (jsonify({"error": NO_FIRM_SELECTED}), 400)
+    return False, None
+
+
 @core_bp.route("/api/fm/overview", methods=["GET"])
-@role_required(*fm.FINANCE)
-@firm_required
+@role_required(*fm.FINANCE, firm_optional=True)
 def overview():
     day = _parse_day(request.args.get("date"), fm.ist_today())
     if day is None:
         return jsonify({"error": DATE_ERROR}), 400
+    everywhere, refused = _all_centres()
+    if refused:
+        return refused
+    if everywhere:
+        from ..services.combined import combine
+        return jsonify(combine(lambda firm_id: fm_analytics.overview(firm_id, day)))
     data = fm_analytics.overview(g.firm_id, day)
     # The Accountant sees party money here but has no Party Bookings access
     # (test plan §8): only what the Upcoming parties table shows, never the
@@ -209,12 +227,17 @@ def overview():
 
 
 @core_bp.route("/api/fm/reports", methods=["GET"])
-@role_required(*fm.FINANCE)
-@firm_required
+@role_required(*fm.FINANCE, firm_optional=True)
 def reports():
     day_from, day_to, error = _range_args()
     if error:
         return error
+    everywhere, refused = _all_centres()
+    if refused:
+        return refused
+    if everywhere:
+        from ..services.combined import combine
+        return jsonify(combine(lambda firm_id: fm_analytics.reports(firm_id, day_from, day_to)))
     return jsonify(fm_analytics.reports(g.firm_id, day_from, day_to))
 
 

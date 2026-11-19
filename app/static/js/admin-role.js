@@ -12,13 +12,15 @@
 // API endpoints behind these views enforce roles server-side
 // regardless of what's hidden client-side.
 
+// The four roles of the proposal (Admin, Centre Manager, Front Desk, Café
+// Manager) first; the narrower roles stay for accounts that use them.
 const ADMIN_ROLE_LABELS = {
-    super_admin: 'Super Admin',
-    manager: 'Branch Manager',
-    staff: 'Reception',
+    super_admin: 'Admin',
+    manager: 'Centre Manager',
+    staff: 'Front Desk',
     gate_operator: 'Gate Operator',
     party_manager: 'Party Manager',
-    cafe_staff: 'Café Staff',
+    cafe_staff: 'Café Manager',
     retail_staff: 'Retail Staff',
     accountant: 'Accountant',
 };

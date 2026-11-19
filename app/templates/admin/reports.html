@@ -13,6 +13,7 @@
     <div class="fm-toolbar">
       <div><label class="adm-form-label" for="rpFrom">From</label><input type="date" class="adm-form-control" id="rpFrom"></div>
       <div><label class="adm-form-label" for="rpTo">To</label><input type="date" class="adm-form-control" id="rpTo"></div>
+      <label class="adm-nowrap" id="rpAllWrap" hidden style="align-self:center"><input type="checkbox" id="rpAll"> All centres</label>
       <div class="fm-page-sub" style="align-self:center" id="rpCaption"></div>
     </div>
     <!-- Next to the dates, not a passing toast: a refused range also blanks
@@ -155,7 +156,7 @@ async function load() {
   const seq = ++loadSeq;
   let fresh;
   try {
-    fresh = await fmGet(`/api/fm/reports?from=${from}&to=${to}`);
+    fresh = await fmGet(`/api/fm/reports?from=${from}&to=${to}${$('rpAll').checked ? '&scope=all' : ''}`);
   } catch (e) { if (seq === loadSeq) showRangeError(e.message); return; }
   if (seq !== loadSeq) return;
   data = fresh;
@@ -169,10 +170,13 @@ async function load() {
   $('rCafe').textContent = money(t.byModule.cafe);
   $('rRetail').textContent = money(t.byModule.retail);
   $('rRefunds').textContent = money(t.refunds);
-  $('rpCaption').textContent = `${fmDate(data.from)} – ${fmDate(data.to)}`;
+  $('rpCaption').textContent = `${fmDate(data.from)} – ${fmDate(data.to)}` + (data.scope === 'all'
+    ? ` · All centres: ${data.branches.map((b) => `${b.name} ${money(b.net)}`).join(' · ')}` : '');
   renderTab();
 }
 $('rpFrom').addEventListener('change', load);
+$('rpAll').addEventListener('change', load);
+document.addEventListener('admin-session-ready', () => { $('rpAllWrap').hidden = getAdminRole() !== 'super_admin'; });
 $('rpTo').addEventListener('change', load);
 document.addEventListener('admin-session-ready', load);
 </script>
