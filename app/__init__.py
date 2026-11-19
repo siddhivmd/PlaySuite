@@ -28,6 +28,7 @@ def create_app(config_class=DevelopmentConfig):
 
     _ensure_schema(app)
     _ensure_firms(app)
+    _retire_party_manager_role(app)
     _register_blueprints(app)
     _register_error_handlers(app)
     _register_cli(app)
@@ -59,6 +60,21 @@ def _refuse_insecure_secrets(app):
             + ", ".join(names[w] for w in weak)
             + " in .env (e.g. python -c \"import secrets; print(secrets.token_hex(32))\")."
         )
+
+
+def _retire_party_manager_role(app):
+    """The Party Manager role was dropped: any such account becomes a Centre
+    Manager (role "manager"), who has every party permission. Idempotent."""
+    from sqlalchemy import inspect, text
+
+    with app.app_context():
+        try:
+            if "admin_users" not in set(inspect(db.engine).get_table_names()):
+                return
+            with db.engine.begin() as conn:
+                conn.execute(text("UPDATE admin_users SET role = 'manager' WHERE role = 'party_manager'"))
+        except Exception as exc:  # never block start-up over this
+            app.logger.warning("Party Manager role clean-up skipped: %s", exc)
 
 
 def _ensure_schema(app):

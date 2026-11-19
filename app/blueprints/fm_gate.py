@@ -341,9 +341,11 @@ def create_custom_pass():
 
 
 @gate_bp.route("/api/ticket-types/<int:type_id>", methods=["PATCH"])
-@role_required(*fm.MANAGERS)
+@role_required(*fm.RECEPTION)
 @firm_required
 def update_ticket_type(type_id):
+    """Edit a pass (name, play time, weekday/weekend/bank-holiday prices...).
+    Anyone at the Ticket Counter may; every change is audited."""
     row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
     if row is None:
         return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
@@ -358,6 +360,22 @@ def update_ticket_type(type_id):
     except fm.FmError as exc:
         return _fail(exc)
     return jsonify(row.to_dict())
+
+
+@gate_bp.route("/api/ticket-types/<int:type_id>", methods=["DELETE"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def remove_ticket_type(type_id):
+    """The cross on a pass at the counter: takes it off sale. It is hidden,
+    not erased, so past sales and reports keep its name (a manager can switch
+    it back on in Ticketing Setup)."""
+    row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
+    row.active = False
+    fm.audit("ticket_type.remove", "ticket_type", row.id, name=row.name)
+    db.session.commit()
+    return jsonify({"ok": True, "id": row.id})
 
 
 # ── Counter: family lookup, quote, sale ──────────────────────────────────

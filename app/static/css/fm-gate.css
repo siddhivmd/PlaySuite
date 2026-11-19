@@ -36,6 +36,13 @@
 .tc-pass:hover { border-color: #b7c2cc; border-top-color: var(--pass-color, var(--adm-accent)); }
 .tc-pass.is-on { border-color: var(--adm-accent); box-shadow: 0 0 0 3px rgba(14, 124, 102, .15); border-top-color: var(--pass-color); }
 .tc-pass:disabled { opacity: .5; cursor: not-allowed; }
+/* Edit and remove (cross) on each pass at the counter. */
+.tc-pass-wrap { position: relative; display: flex; flex-direction: column; }
+.tc-pass-wrap > .tc-pass { flex: 1; padding-right: 64px; }
+.tc-pass-tools { position: absolute; top: 8px; right: 6px; display: flex; gap: 2px; }
+.tc-pass-tools button { border: 0; background: transparent; width: 28px; height: 28px; border-radius: 8px; color: var(--adm-text-secondary); cursor: pointer; font-size: .95rem; }
+.tc-pass-tools button:hover { background: #eef2f5; color: var(--adm-text-primary); }
+.tc-pass-tools button[data-remove-pass]:hover { color: #c0392b; }
 .tc-pass-name { font-weight: 800; }
 .tc-pass-price { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .tc-pass-meta { font-size: .82rem; color: var(--adm-text-secondary); }

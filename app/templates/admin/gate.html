@@ -44,10 +44,6 @@
             <div class="fm-kpi fm-kpi-red"><div class="fm-kpi-label">Refused today</div><div class="fm-kpi-value" id="refusedToday">0</div></div>
           </div>
         </div>
-        <div class="fm-panel">
-          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-list-check"></i> Recent entries &amp; exits</h2><a href="/admin/entries" class="adm-btn adm-btn-secondary adm-btn-sm">Play sessions</a></div>
-          <ul class="gt-recent" id="recentList"><li class="adm-text-secondary">No one has come through yet today.</li></ul>
-        </div>
       </div>
     </div>
   </div>
@@ -120,12 +116,12 @@ function showResult(r) {
       <div class="gt-result-meta"><span>${escapeHtml(t.ticketTypeName)}</span>${left}<span>${escapeHtml(t.ticketNumber)}</span></div>`;
   }
   const tab = r.tab && r.tab.amount > 0 && r.result !== 'unpaid_tab' ? `<div class="gt-tab-warn"><i class="bi bi-cup-hot"></i> There is an unpaid café tab of ${fmMoney(r.tab.amount)}. Please collect it at the café counter.</div>` : '';
-  // No waiver for this kid: the parent can scan this to sign it, already
+  // No waiver for this kid: the parent signs here on the gate screen, already
   // filled in with the family and this kid.
   const waiver = r.result === 'no_waiver' && r.waiverUrl
     ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
-        <img src="/qr.svg?s=150&path=${encodeURIComponent(r.waiverUrl)}" alt="QR code for the parent to sign the waiver" style="width:120px;height:120px;background:#fff;border-radius:8px;padding:4px">
-        <span style="max-width:220px;text-align:left">Please ask the parent to scan this QR code and sign the waiver, then check the child again.</span></div>` : '';
+        <a class="adm-btn adm-btn-primary" href="${escapeHtml(r.waiverUrl)}&channel=counter" target="_blank" rel="noopener"><i class="bi bi-pen"></i> Sign the waiver here</a>
+        <span style="max-width:240px;text-align:left">Please let the parent sign the waiver, then check the child again.</span></div>` : '';
   // A mobile number with more than one ticket: the operator picks the child.
   const choose = r.result === 'choose' && r.options
     ? `<div class="gt-choose" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.options.map((o) =>
@@ -212,7 +208,6 @@ $('btnFocusMode').addEventListener('click', () => {
   focusInput();
 });
 
-const DOT = { valid: 'ok', reentry: 'ok', exit: 'out', no_waiver: 'warn', expired: 'warn', already_used: 'warn', not_inside: 'warn', unpaid_tab: 'warn', cancelled: 'out' };
 async function loadStats() {
   const s = await apiGet('/api/gate/stats');
   if (!s) return;
@@ -224,12 +219,6 @@ async function loadStats() {
   $('capMeter').className = 'fm-meter adm-mt' + (pct >= 100 ? ' is-full' : pct >= 85 ? ' is-warn' : '');
   $('capMeter').firstElementChild.style.width = pct + '%';
   $('capNote').textContent = `${pct}% of capacity`;
-  $('recentList').innerHTML = s.recent.length ? s.recent.map((r) => `<li>
-      <span class="gt-dot ${DOT[r.result] || 'bad'}"></span>
-      <span><strong>${escapeHtml(r.childName || r.rawCode || 'Unknown code')}</strong> · ${escapeHtml((RESULT_UI[r.result] || [, r.result])[1])}${r.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''}
-        <div class="adm-text-secondary" style="font-size:.8rem">${escapeHtml(r.message)}</div></span>
-      <span class="adm-text-secondary adm-nowrap">${fmTime(r.scannedAt)}</span></li>`).join('')
-    : '<li class="adm-text-secondary">No one has come through yet today.</li>';
 }
 
 document.addEventListener('admin-session-ready', () => { startPolling(loadStats, 10000); focusInput(); }, { once: true });

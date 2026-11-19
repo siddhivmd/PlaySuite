@@ -53,11 +53,10 @@ const ROLE_INFO = {
   staff: ['Front Desk', 'Check-in, play-time and merchandise billing, tickets and receipts, memberships'],
   cafe_staff: ['Café Manager', 'Café orders and billing, café stock, merchandise sales'],
   gate_operator: ['Gate Operator', 'Gate (entry and exit) and play sessions only'],
-  party_manager: ['Party Manager', 'Party bookings and party setup, families'],
   retail_staff: ['Retail Staff', 'POS (retail), stock in and adjustments'],
   accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (view only) — no party bookings'],
 };
-const MANAGER_CAN = ['staff', 'gate_operator', 'party_manager', 'cafe_staff', 'retail_staff', 'accountant'];
+const MANAGER_CAN = ['staff', 'gate_operator', 'cafe_staff', 'retail_staff', 'accountant'];
 let users = [], editing = null;
 
 function roleLabel(r) { return r === 'super_admin' ? 'Admin' : r === 'kiosk' ? 'Kiosk tablet' : (ROLE_INFO[r] || [r])[0]; }
@@ -72,7 +71,6 @@ function renderMatrix() {
     manager: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1],
     staff: [0, 1, 1, 'view & take payments', 0, 1, 0, 1, 0, 0, 0, 0],
     gate_operator: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    party_manager: [0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0],
     cafe_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
     retail_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
     accountant: [1, 0, 0, 0, 0, 0, 0, 'view only', 0, 0, 0, 0],

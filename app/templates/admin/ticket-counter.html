@@ -1,7 +1,7 @@
 {% extends "admin/base.html" %}
 {% block title %}Ticket Counter | Funkey Monkey{% endblock %}
 {% block description %}Sell walk-in play passes. At the gate, the parent gives their mobile number or the ticket number.{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261117w">{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261119a">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -160,6 +160,33 @@
   </div>
 </main>
 {% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="passEditModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span id="peTitle">Edit pass</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('passEditModal')" aria-label="Close">×</button></div>
+    <div class="fm-modal-body">
+      <div class="adm-form-stack">
+        <div><label class="adm-form-label" for="peName">Name</label><input class="adm-form-control" id="peName" maxlength="60"></div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="peMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="peMinutes" min="15" max="1440" step="5"></div>
+          <div style="align-self:end"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="peUnlimited"> Unlimited play all day</label></div>
+        </div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="pePrice">Weekday price (₹)</label><input type="number" class="adm-form-control" id="pePrice" min="0" step="1"></div>
+          <div><label class="adm-form-label" for="peWeekend">Weekend price (₹) <span class="adm-text-secondary">blank = weekday</span></label><input type="number" class="adm-form-control" id="peWeekend" min="0" step="1"></div>
+        </div>
+        <div><label class="adm-form-label" for="peHoliday">Bank holiday price (₹) <span class="adm-text-secondary">blank = weekend price</span></label><input type="number" class="adm-form-control" id="peHoliday" min="0" step="1"></div>
+        <p class="adm-text-secondary" style="font-size:.85rem;margin:0">Prices are per child and include GST. Every change is recorded with your name.</p>
+      </div>
+      <div class="fm-error" id="peError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot">
+      <button class="adm-btn adm-btn-secondary" type="button" onclick="fmCloseModal('passEditModal')">Cancel</button>
+      <button class="adm-btn adm-btn-primary" id="peSave" type="button"><i class="bi bi-check2"></i> Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
 {% block scripts_extra %}
 <script>
 let passes = [];
@@ -235,17 +262,34 @@ function renderPasses() {
     const tooFew = n < p.minKids;
     const today = p.today || { onSale: true, unitPrice: p.price, label: '' };
     const off = !today.onSale;
-    return `<button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}" ${off ? 'disabled aria-disabled="true"' : ''}>
+    return `<div class="tc-pass-wrap"><button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}" ${off ? 'disabled aria-disabled="true"' : ''}>
       <span class="tc-pass-name">${escapeHtml(p.name)}</span>
       <span class="tc-pass-price">${fmMoney(today.unitPrice)}<span class="tc-pass-meta"> / child</span></span>
       <span class="tc-pass-meta">${p.unlimited ? 'Unlimited play' : escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} children` : ''}</span>
       ${today.label ? `<span class="tc-pass-meta" style="color:var(--adm-accent)">${escapeHtml(today.label)}</span>` : ''}
       ${off ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Only on ${escapeHtml(p.saleDaysText || '')}</span>` : ''}
       ${tooFew ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Needs ${p.minKids}+ children</span>` : ''}
-    </button>`;
+    </button>
+    <div class="tc-pass-tools">
+      <button type="button" data-edit-pass="${p.id}" title="Edit ${escapeHtml(p.name)}" aria-label="Edit ${escapeHtml(p.name)}"><i class="bi bi-pencil"></i></button>
+      <button type="button" data-remove-pass="${p.id}" title="Remove ${escapeHtml(p.name)}" aria-label="Remove ${escapeHtml(p.name)}"><i class="bi bi-x-lg"></i></button>
+    </div></div>`;
   }).join('');
 }
-$('passList').addEventListener('click', (e) => {
+$('passList').addEventListener('click', async (e) => {
+  const rm = e.target.closest('[data-remove-pass]'), ed = e.target.closest('[data-edit-pass]');
+  if (rm) {
+    const p = passes.find((x) => x.id === Number(rm.dataset.removePass));
+    if (!p || !confirm(`Remove "${p.name}" from the counter? Past sales keep it; a manager can switch it back on in Ticketing Setup.`)) return;
+    try {
+      await fmSend(`/api/ticket-types/${p.id}`, 'DELETE');
+      if (passId === p.id) passId = null;
+      showToast(`${p.name} has been removed.`);
+      await refreshPasses();
+    } catch (err) { showToast(err.message); }
+    return;
+  }
+  if (ed) { openPassEditor(passes.find((x) => x.id === Number(ed.dataset.editPass))); return; }
   const btn = e.target.closest('[data-id]');
   if (!btn) return;
   passId = Number(btn.dataset.id);
@@ -268,6 +312,36 @@ $('cpSave').addEventListener('click', async () => {
     $('cpName').value = ''; $('cpReason').value = ''; $('cpPrice').value = '';
     showToast(`${row.name} is saved and chosen.`);
   } catch (err) { $('cpError').textContent = err.message; }
+});
+
+// ── Edit a pass (play time, weekday / weekend / bank-holiday price) ────
+let editingPass = null;
+function openPassEditor(p) {
+  if (!p) return;
+  editingPass = p;
+  $('peTitle').textContent = `Edit ${p.name}`;
+  $('peName').value = p.name;
+  $('peMinutes').value = p.minutes;
+  $('peUnlimited').checked = !!p.unlimited;
+  $('pePrice').value = p.price;
+  $('peWeekend').value = p.weekendPrice ?? '';
+  $('peHoliday').value = p.holidayPrice ?? '';
+  $('peError').textContent = '';
+  fmOpenModal('passEditModal');
+  $('peName').focus();
+}
+const optionalPrice = (id) => ($(id).value.trim() === '' ? null : Number($(id).value));
+$('peSave').addEventListener('click', async () => {
+  $('peError').textContent = '';
+  if ($('pePrice').value.trim() === '') { $('peError').textContent = 'Please enter the weekday price.'; return; }
+  try {
+    await fmSend(`/api/ticket-types/${editingPass.id}`, 'PATCH', {
+      name: $('peName').value.trim(), minutes: Number($('peMinutes').value), unlimited: $('peUnlimited').checked,
+      price: Number($('pePrice').value), weekendPrice: optionalPrice('peWeekend'), holidayPrice: optionalPrice('peHoliday') });
+    fmCloseModal('passEditModal');
+    showToast('The pass has been saved.');
+    await refreshPasses();
+  } catch (err) { $('peError').textContent = err.message; }
 });
 
 // ── Family ─────────────────────────────────────────────────────────────
@@ -397,9 +471,9 @@ function renderWaiver() {
   const resign = w.needsResign && !w.valid
     ? `<div style="font-size:.9rem;color:var(--adm-yellow)"><i class="bi bi-arrow-repeat"></i> The waiver text was updated to v${w.activeVersion}, and this family signed v${w.olderVersion}. The parent needs to sign the new version.</div>` : '';
   box.className = 'tc-waiver is-missing';
-  box.innerHTML = `<div class="tc-waiver-qr" id="waiverQr" style="display:grid;place-items:center;font-size:.8rem" aria-live="polite">Preparing QR…</div>
+  box.innerHTML = `<i class="bi bi-shield-exclamation tc-waiver-icon" style="color:var(--adm-yellow)"></i>
     <div class="tc-waiver-text"><strong>${w.valid ? 'Add children to the waiver' : 'Waiver needed before entry'}</strong>${kidLine}${resign}
-      <div style="font-size:.9rem;margin-top:4px">Please ask the parent to scan this QR code and sign. It opens the waiver already filled in with this family and the children marked ✗. You can still complete the sale now, as the gate checks each child at entry.</div>
+      <div style="font-size:.9rem;margin-top:4px">Please let the parent sign at the counter, or copy the link and send it to them. It opens the waiver already filled in with this family and the children marked ✗. You can still complete the sale now, as the gate checks each child at entry.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter" disabled><i class="bi bi-pen"></i> Sign at counter</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnCopyWaiver" disabled><i class="bi bi-link-45deg"></i> Copy link</button>
@@ -408,15 +482,13 @@ function renderWaiver() {
   $('btnRecheck').onclick = recheckWaiver;
   const seq = ++waiverLinkSeq;
   requestWaiverLink(missing).then((url) => {
-    if (seq !== waiverLinkSeq || !$('waiverQr')) return;
-    $('waiverQr').outerHTML = `<img class="tc-waiver-qr" id="waiverQr" src="/qr.svg?s=200&path=${encodeURIComponent(url)}" alt="QR code for the parent to open the waiver on their phone">`;
+    if (seq !== waiverLinkSeq || !$('btnSignCounter')) return;
     $('btnSignCounter').disabled = false;
     $('btnSignCounter').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
     $('btnCopyWaiver').disabled = false;
     $('btnCopyWaiver').onclick = () => fmCopyWaiverLink(url);
   }).catch((err) => {
     if (seq !== waiverLinkSeq || !$('waiverLinkError')) return;
-    $('waiverQr').textContent = 'QR code unavailable';
     $('waiverLinkError').textContent = err.message;
   });
 }

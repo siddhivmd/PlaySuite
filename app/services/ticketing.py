@@ -52,8 +52,11 @@ def apply_ticket_type(row, data, creating):
 
     if need("name"):
         name = (data.get("name") or "").strip()
-        if not name or len(name) > 60:
-            raise fm.FmError("Please enter a pass name of up to 60 characters.")
+        from ..services.validation import has_markup_chars
+
+        if not name or len(name) > 60 or has_markup_chars(name):
+            raise fm.FmError("Please enter a pass name of up to 60 characters, using letters, numbers "
+                             "and simple punctuation.")
         clash = TicketType.query.filter(TicketType.firm_id == row.firm_id,
                                         db.func.lower(TicketType.name) == name.lower(),
                                         TicketType.id != (row.id or 0)).first()
@@ -329,7 +332,7 @@ def sell(firm, admin, data):
         if waivers.active_version(firm.id) is not None and \
                 waivers.valid_signature(firm.id, phone=phone) is None:
             raise fm.FmError("This branch needs the waiver signed before the ticket is sold. "
-                             "Please ask the parent to scan the waiver QR code and sign, then complete the sale.",
+                             "Please let the parent sign the waiver at the counter, then complete the sale.",
                              409)
     created = {}
 
