@@ -64,11 +64,12 @@ def test_every_shell_page_carries_the_firm_strip_and_no_switcher(client):
     assert re.search(r'id="admFirmBlock"[^>]*hidden', body)
 
 
-def test_settings_names_the_zone_on_the_pricing_note(client):
-    """Prices are per zone, so a page that says "these prices" without saying
-    whose is how the wrong branch gets repriced."""
+def test_settings_has_no_pricing_and_still_names_the_zone(client):
+    """The old Pricing card was removed (passes are priced on the Ticket
+    Counter); the WhatsApp card still names the zone it applies to."""
     body = client.get("/admin/settings").get_data(as_text=True)
-    assert 'id="pricingFirmName"' in body
+    assert 'id="pricingFirmName"' not in body
+    assert 'id="whatsappFirmName"' in body
 
 
 def test_settings_offers_no_way_to_delete_a_zones_books(client):

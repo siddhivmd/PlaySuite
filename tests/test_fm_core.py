@@ -209,9 +209,14 @@ def test_manager_can_create_operational_roles_but_not_managers(client, app):
     from app.models import SystemConfig
     SystemConfig.query.update({SystemConfig.new_features: True})
     db.session.commit()
-    made = client.post("/api/auth/users", json={"name": "Gate Guy", "email": "g2@fm.in", "password": "pw12345",
-                                                 "role": "gate_operator"}, headers=h)
+    made = client.post("/api/auth/users", json={"name": "Cafe Guy", "email": "g2@fm.in", "password": "pw12345",
+                                                 "role": "cafe_staff"}, headers=h)
     assert made.status_code == 201, made.get_json()
+    # Retired roles can no longer be given.
+    for role in ("gate_operator", "accountant", "party_manager"):
+        gone = client.post("/api/auth/users", json={"name": "X", "email": f"{role}@fm.in", "password": "pw12345",
+                                                     "role": role}, headers=h)
+        assert gone.status_code == 400, role
     refused = client.post("/api/auth/users", json={"name": "Other Mgr", "email": "m2@fm.in", "password": "pw12345",
                                                     "role": "manager"}, headers=h)
     assert refused.status_code == 403
