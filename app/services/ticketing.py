@@ -247,8 +247,11 @@ def sell(firm, admin, data):
     if not pricing.on_sale(ticket_type, today):
         raise fm.FmError(f"{ticket_type.name} is only sold on {pricing.sale_days_text(ticket_type)}. "
                          "Please choose another pass.", 409)
-    method = (data.get("paymentMethod") or "").strip().lower()
-    if method not in SELL_METHODS:
+    # One method ("paymentMethod"), or a split across several ("payments":
+    # [{method, amount, reference?}] adding up to the bill).
+    split = data.get("payments")
+    method = "split" if split else (data.get("paymentMethod") or "").strip().lower()
+    if not split and method not in SELL_METHODS:
         raise fm.FmError("Please choose a payment method: cash, UPI or card.")
     kids = data.get("kids") or []
     if not isinstance(kids, list) or not kids:
@@ -264,6 +267,17 @@ def sell(firm, admin, data):
     email = (data.get("email") or "").strip()
     settings = fm.get_settings(firm.id)
     priced = quote(firm.id, ticket_type, len(kids), data, admin)
+    from . import pos as _pos
+    if split:
+        parts = _pos._read_payments(split, priced["total"])
+        refs = _pos._payment_references(split)
+        if len(parts) == 1:
+            method = parts[0][0]
+    else:
+        parts = [(method, priced["total"])] if priced["total"] > 0 else []
+        refs = [str(data.get("cardReference") or "").strip()[:40]] if method == "card" else []
+    # A play session keeps one method (extras on it are paid that way).
+    session_method = parts[0][0] if parts else (method if method in SELL_METHODS else "cash")
     # Unlimited passes play until the ticket expires.
     play_minutes = (min(1440, (settings.ticket_validity_hours or 12) * 60) if ticket_type.unlimited
                     else ticket_type.minutes)
@@ -331,7 +345,7 @@ def sell(firm, admin, data):
                 parent_name=customer.name or "", phone=customer.phone,
                 bill_number=next_bill_number(now, firm), created_by_id=admin.id,
                 created_by_name=fm.actor_name(), check_in_time=now, planned_duration=play_minutes,
-                base_amount=share, paid_amount=share, payment_method=method, status="checked_in",
+                base_amount=share, paid_amount=share, payment_method=session_method, status="checked_in",
                 notes=f"{ticket_type.name} · {order.order_number}",
             )
             db.session.add(checkin)
@@ -349,9 +363,10 @@ def sell(firm, admin, data):
             db.session.flush()
             db.session.add(Wristband(firm_id=firm.id, ticket_id=ticket.id, band_code=new_band_code()))
             tickets.append(ticket)
-        if priced["total"] > 0:
+        for (part_method, amount), ref in zip(parts, refs + [""] * len(parts)):
             fm.record_payment(firm, source_type="ticket_order", source_id=order.id, customer_id=customer.id,
-                              method=method, amount=priced["total"], reference=order.order_number)
+                              method=part_method, amount=amount, reference=order.order_number,
+                              note=f"Card slip {ref}" if part_method == "card" and ref else "")
         if priced["discount"]:
             fm.audit("ticket.discount", "ticket_order", order.id, firm_id=firm.id,
                      amount=priced["discount"], reason=priced["discountReason"], subtotal=priced["subtotal"])

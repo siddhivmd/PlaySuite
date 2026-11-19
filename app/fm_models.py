@@ -78,6 +78,13 @@ class FmSettings(db.Model):
     # Wristbands printed for each ticket. Off: the ticket on the parent's
     # phone (or a printed slip), or their mobile number, is used at the gate.
     use_wristbands = db.Column(db.Boolean, nullable=False, default=True)
+    # The branch's UPI ID (HDFC merchant VPA) and payee name: the counters show
+    # a QR for the exact bill amount when UPI is chosen.
+    upi_vpa = db.Column(db.String(100), nullable=False, default="")
+    upi_payee_name = db.Column(db.String(100), nullable=False, default="")
+    # Café and merchandise billed separately: a POS bill holds one kind only,
+    # numbered in its own series (CAF- / MER-).
+    separate_bills = db.Column(db.Boolean, nullable=False, default=False)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
                                default="Thank you for playing at Funkey Monkey!")
@@ -106,6 +113,8 @@ class FmSettings(db.Model):
             "posTabBlockOld": bool(self.pos_tab_block_old),
             "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
             "useWristbands": bool(self.use_wristbands),
+            "upiVpa": self.upi_vpa or "", "upiPayeeName": self.upi_payee_name or "",
+            "separateBills": bool(self.separate_bills),
             "gstin": self.gstin,
             "invoiceFooter": self.invoice_footer,
         }
@@ -751,6 +760,7 @@ class PosOrder(db.Model):
     party_booking_id = db.Column(db.Integer, db.ForeignKey("party_bookings.id"), nullable=True, index=True)
     customer_name = db.Column(db.String(200), nullable=False, default="")
     phone = db.Column(db.String(30), nullable=False, default="")
+    table_number = db.Column(db.String(10), nullable=True)   # café orders: the table served
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # sum of lines
     discount_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
@@ -771,7 +781,7 @@ class PosOrder(db.Model):
             "id": self.id, "orderNumber": self.order_number, "channel": self.channel,
             "status": self.status, "customerId": self.customer_id, "checkinId": self.checkin_id,
             "gateTicketId": self.gate_ticket_id, "partyBookingId": self.party_booking_id,
-            "customerName": self.customer_name, "phone": self.phone,
+            "customerName": self.customer_name, "phone": self.phone, "tableNumber": self.table_number or "",
             "subtotal": _money(self.subtotal), "discountAmount": _money(self.discount_amount),
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "amountRefunded": _money(self.amount_refunded), "notes": self.notes,

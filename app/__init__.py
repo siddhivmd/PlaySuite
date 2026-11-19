@@ -80,6 +80,10 @@ def _ensure_schema(app):
         ("ticket_types", "sale_days", "VARCHAR(7) NOT NULL DEFAULT ''"),
         ("ticket_orders", "price_note", "VARCHAR(200) NULL"),
         ("fm_settings", "use_wristbands", "TINYINT(1) NOT NULL DEFAULT 1"),
+        ("fm_settings", "upi_vpa", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("fm_settings", "upi_payee_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("fm_settings", "separate_bills", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("pos_orders", "table_number", "VARCHAR(10) NULL"),
         # An emergency contact typed at the counter for the waiver link.
         ("waiver_requests", "emergency_name", "VARCHAR(120) NULL"),
         ("waiver_requests", "emergency_phone", "VARCHAR(30) NULL"),

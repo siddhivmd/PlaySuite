@@ -85,6 +85,25 @@
             </div>
           </div>
           <div class="adm-mt"><div class="adm-form-label">Paid via</div><div id="payMethod"></div></div>
+          <!-- Cash: the change to return. UPI: a QR for the exact amount. Card: the slip reference. Split: amounts per method. -->
+          <div class="adm-mt" id="payCash" hidden>
+            <label class="adm-form-label" for="cashGiven">Cash received</label>
+            <input type="number" class="adm-form-control" id="cashGiven" min="0" step="1" inputmode="decimal" style="max-width:200px">
+            <div class="fm-page-sub" id="cashChange" aria-live="polite"></div>
+          </div>
+          <div class="adm-mt" id="payUpi" hidden></div>
+          <div class="adm-mt" id="payCard" hidden><label class="adm-form-label" for="cardRef">Card slip reference <span class="fm-page-sub">(optional)</span></label><input class="adm-form-control" id="cardRef" maxlength="40" autocomplete="off" style="max-width:260px"></div>
+          <div class="adm-mt" id="paySplit" hidden>
+            <div class="adm-form-pair">
+              <div><label class="adm-form-label" for="spCash">Cash (₹)</label><input type="number" class="adm-form-control" id="spCash" min="0" step="1" inputmode="decimal"></div>
+              <div><label class="adm-form-label" for="spUpi">UPI (₹)</label><input type="number" class="adm-form-control" id="spUpi" min="0" step="1" inputmode="decimal"></div>
+            </div>
+            <div class="adm-form-pair">
+              <div><label class="adm-form-label" for="spCard">Card (₹)</label><input type="number" class="adm-form-control" id="spCard" min="0" step="1" inputmode="decimal"></div>
+              <div><label class="adm-form-label" for="spCardRef">Card slip reference</label><input class="adm-form-control" id="spCardRef" maxlength="40" autocomplete="off"></div>
+            </div>
+            <div class="fm-page-sub" id="splitLeft" aria-live="polite"></div>
+          </div>
         </div>
       </div>
 
@@ -162,6 +181,7 @@ function renderSaleChoices() {
     { value: 'cash', label: '<i class="bi bi-cash"></i> Cash' },
     { value: 'upi', label: '<i class="bi bi-phone"></i> UPI' },
     { value: 'card', label: '<i class="bi bi-credit-card"></i> Card' },
+    { value: 'split', label: '<i class="bi bi-layout-split"></i> Split' },
   ], payMethod, (v) => { payMethod = v; renderSummary(); });
 }
 
@@ -426,9 +446,41 @@ function renderSummary() {
   const tooFew = q.n < q.p.minKids;
   $('btnSell').disabled = tooFew;
   if (tooFew) $('sellError').textContent = `${q.p.name} needs at least ${q.p.minKids} children. Please add more children or choose another pass.`;
-  $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
+  renderPayExtras(q.total);
+  $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${payMethod === 'split' ? 'split payment' : fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
 }
 ['discountValue', 'discountReason', 'ovPrice', 'ovReason'].forEach((id) => $(id).addEventListener('input', renderSummary));
+
+// ── Payment extras ──────────────────────────────────────────────────────
+let lastUpiAmount = null;
+function splitParts() {
+  return [['cash', 'spCash'], ['upi', 'spUpi'], ['card', 'spCard']]
+    .map(([method, id]) => ({ method, amount: Number($(id).value || 0) })).filter((x) => x.amount > 0);
+}
+function renderPayExtras(total) {
+  $('payCash').hidden = payMethod !== 'cash';
+  $('payCard').hidden = payMethod !== 'card';
+  $('paySplit').hidden = payMethod !== 'split';
+  $('payUpi').hidden = payMethod !== 'upi' || !(total > 0);
+  const given = Number($('cashGiven').value || 0);
+  $('cashChange').textContent = given > total ? `Change to return: ${fmMoney(Math.round((given - total) * 100) / 100)}`
+    : (given && given < total ? `Short by ${fmMoney(Math.round((total - given) * 100) / 100)}` : '');
+  if (!$('payUpi').hidden && lastUpiAmount !== total) { lastUpiAmount = total; fmUpiQrInto($('payUpi'), total, 'Play tickets'); }
+  if ($('payUpi').hidden) lastUpiAmount = null;
+  const left = Math.round((total - splitParts().reduce((sum, x) => sum + x.amount, 0)) * 100) / 100;
+  $('splitLeft').textContent = left === 0 ? '✓ Fully covered' : left > 0 ? `${fmMoney(left)} left to cover` : `${fmMoney(-left)} over the total`;
+  $('splitLeft').style.color = left === 0 ? 'var(--adm-green)' : 'var(--adm-red)';
+}
+function payBody(total) {
+  if (payMethod === 'split') {
+    const ref = $('spCardRef').value.trim();
+    return { payments: splitParts().map((x) => (x.method === 'card' && ref ? { ...x, reference: ref } : x)) };
+  }
+  const body = { paymentMethod: payMethod };
+  if (payMethod === 'card' && $('cardRef').value.trim()) body.cardReference = $('cardRef').value.trim();
+  return body;
+}
+['cashGiven', 'spCash', 'spUpi', 'spCard'].forEach((id) => $(id).addEventListener('input', renderSummary));
 
 // ── Sell ────────────────────────────────────────────────────────────────
 $('btnSell').addEventListener('click', async () => {
@@ -440,7 +492,7 @@ $('btnSell').addEventListener('click', async () => {
     email: $('tcEmail').value.trim(),
     ticketTypeId: q.p.id,
     kids: selectedKids().map((k) => (k.childId ? { childId: k.childId } : { name: k.name })),
-    paymentMethod: payMethod,
+    ...payBody(q.total),
   };
   if (q.discount) body.discount = { type: discountType, value: Number($('discountValue').value), reason: $('discountReason').value.trim() };
   if (q.overridden) body.priceOverride = { unitPrice: q.unit, reason: $('ovReason').value.trim() };
@@ -480,6 +532,8 @@ function showIssued(order) {
 function resetSale() {
   family = null; kids = []; passId = null;
   payMethod = 'cash'; discountType = 'percent';
+  ['cashGiven', 'cardRef', 'spCash', 'spUpi', 'spCard', 'spCardRef'].forEach((id) => { $(id).value = ''; });
+  lastUpiAmount = null;
   renderSaleChoices();
   $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
   $('tcEName').value = ''; $('tcEPhone').value = '';

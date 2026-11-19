@@ -805,6 +805,18 @@ def _read_payments(raw, total):
     return parts
 
 
+def _payment_references(raw):
+    """The card slip reference of each payment row ("" where none), in order."""
+    out = []
+    for part in raw if isinstance(raw, list) else []:
+        ref = (part or {}).get("reference") if isinstance(part, dict) else None
+        ref = str(ref or "").strip()[:40]
+        if ref and not ref.replace("-", "").replace("/", "").isalnum():
+            raise FmError("Please enter the card slip reference using letters and numbers only.")
+        out.append(ref)
+    return out
+
+
 def _resolve_links(firm_id, data):
     """Validated customer / session / ticket / booking links (firm-scoped)."""
     customer_id = data.get("customerId")
@@ -914,6 +926,22 @@ def create_order(firm, data):
         payments = []
     else:
         payments = _read_payments(data.get("payments"), priced["total"])
+    references = _payment_references(data.get("payments"))
+    settings = fm.get_settings(firm.id)
+
+    kinds = {line["kind"] for line in priced["lines"]}
+    if settings.separate_bills and len(kinds) > 1:
+        raise FmError("Café and merchandise are billed separately at this branch. "
+                      "Please ring up the café items and the merchandise as two bills.")
+    table = data.get("tableNumber")
+    if table not in (None, ""):
+        if not isinstance(table, (str, int)) or isinstance(table, bool):
+            raise FmError("Please enter the table number as text, for example 7 or T7.")
+        table = str(table).strip()[:10]
+        if not table.replace("-", "").isalnum():
+            raise FmError("Please enter the table number using letters and numbers only.")
+    else:
+        table = None
 
     # Stock: lock each tracked product, check, deduct.
     needed = {}
@@ -927,11 +955,14 @@ def create_order(firm, data):
             left = max(product.stock_qty, 0)
             raise FmError(f"Only {left} × {product.name} left in stock. Please reduce the quantity.", 409)
 
-    kinds = {line["kind"] for line in priced["lines"]}
+    channel = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    # Each kind has its own invoice series, so café and merchandise sales
+    # are counted and reported apart.
+    prefix = {"cafe": "CAF", "retail": "MER"}.get(channel, "INV") if settings.separate_bills else "INV"
     order = PosOrder(
         firm_id=firm.id,
-        order_number=fm.next_number(PosOrder, PosOrder.order_number, "INV", firm),
-        channel=kinds.pop() if len(kinds) == 1 else "mixed",
+        order_number=fm.next_number(PosOrder, PosOrder.order_number, prefix, firm),
+        channel=channel, table_number=table,
         status="tab" if mode == "tab" else "paid",
         customer_id=customer.id if customer else None,
         checkin_id=checkin.id if checkin else None,
@@ -953,10 +984,11 @@ def create_order(firm, data):
     db.session.flush()
     for pid, qty in needed.items():
         _move(locked[pid], -qty, "sale", reference=order.order_number)
-    for method, amount in payments:
+    for (method, amount), ref in zip(payments, references + [""] * len(payments)):
         fm.record_payment(firm, source_type="pos_order", source_id=order.id,
                           customer_id=order.customer_id, method=method, amount=amount,
-                          reference=order.order_number)
+                          reference=order.order_number,
+                          note=f"Card slip {ref}" if method == "card" and ref else "")
     if priced["discount"] > 0:
         fm.audit("pos.discount", "pos_order", order.id, orderNumber=order.order_number,
                  amount=priced["discount"], percent=priced["discountPercent"], reason=reason)

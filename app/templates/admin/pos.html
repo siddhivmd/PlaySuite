@@ -35,6 +35,8 @@
       <!-- Cart -->
       <aside class="pos-cart" aria-label="Current bill">
         <div class="pos-link" id="posLink"></div>
+        <!-- Café bills: the table served (orders are taken by table). -->
+        <div id="tableBox" hidden style="padding:0 0 8px"><label class="adm-form-label" for="tableNumber">Table number</label><input class="adm-form-control" id="tableNumber" maxlength="10" placeholder="e.g. 7" autocomplete="off" style="max-width:160px"></div>
         <div class="pos-lines" id="posLines"></div>
         <div class="pos-totals">
           <div class="pos-totals-row"><span>Items</span><span class="fm-num" id="tItems">0</span></div>
@@ -113,6 +115,8 @@
           <div class="pos-change" id="cashChange"></div>
         </div>
         <div id="refBox" hidden class="adm-text-secondary" style="font-size:.9rem;"></div>
+        <div id="upiBox" hidden style="margin-top:8px"></div>
+        <div id="cardRefBox" hidden style="margin-top:8px"><label class="adm-form-label" for="cardRef">Card slip reference <span class="fm-page-sub">(optional)</span></label><input class="adm-form-control" id="cardRef" maxlength="40" autocomplete="off"></div>
       </div>
       <div id="paySplit" hidden>
         <div id="splitRows"></div>
@@ -239,6 +243,11 @@
         state.mode = data.role === 'cafe_staff' ? 'cafe' : data.role === 'retail_staff' ? 'retail' : 'all';
         state.loaded = true;
       }
+      // Separate café and merchandise bills: one counter at a time, never "All".
+      const allBtn = document.querySelector('#posModes [data-mode="all"]');
+      if (allBtn) allBtn.hidden = !!data.separateBills;
+      if (data.separateBills && state.mode === 'all') state.mode = 'cafe';
+      $('tableBox').hidden = !(state.mode === 'cafe' || (!data.separateBills && cartKinds().has('cafe')));
       $('btnTab').hidden = !data.posAllowTab;
       const repriced = state.cart.map((l) => [before.get(l.productId), state.byId.get(l.productId)])
         .filter(([was, now]) => was && now && was.price !== now.price);
@@ -405,8 +414,13 @@
     renderLink();
   }
 
+  function cartKinds() { return new Set(state.cart.map((l) => catKind((state.byId.get(l.productId) || {}).categoryId))); }
   function addProduct(p, qty = 1) {
     if (!p) return;
+    if (state.settings.separateBills && state.cart.length && !cartKinds().has(catKind(p.categoryId))) {
+      flash('Café and merchandise are billed separately. Please finish this bill first, then switch counters.', true);
+      return;
+    }
     const left = p.trackStock ? p.stockQty - cartQty(p.id) : Infinity;
     if (left < qty) { flash(p.stockQty <= 0 ? `${p.name} is out of stock.` : `Only ${p.stockQty} × ${p.name} in stock.`, true); return; }
     const line = state.cart.find((l) => l.productId === p.id && !l.discount);
@@ -573,7 +587,11 @@
   // ── Catalogue & cart events ─────────────────────────────────────────
   $('posModes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]'); if (!b) return;
+    if (state.settings.separateBills && state.cart.length && b.dataset.mode !== state.mode) {
+      flash('Please finish or clear this bill before switching counters.', true); return;
+    }
     state.mode = b.dataset.mode; state.category = 'all';
+    $('tableBox').hidden = !(state.mode === 'cafe' || (!state.settings.separateBills && cartKinds().has('cafe')));
     renderModes(); renderChips(); renderGrid();
   });
   $('posChips').addEventListener('click', (e) => {
@@ -605,7 +623,7 @@
     resetSale();
   };
   function resetSale() {
-    state.cart = []; state.billDiscount = null; state.discountReason = ''; state.link = null;
+    state.cart = []; state.billDiscount = null; state.discountReason = ''; state.link = null; $('tableNumber').value = '';
     renderCart(); renderGrid();
   }
 
@@ -660,7 +678,7 @@
     $('paySplitToggle').checked = false;
     $('payError').textContent = '';
     $('sendReceiptWrap').hidden = !ctx.canSendReceipt;
-    $('cashGiven').value = '';
+    $('cashGiven').value = ''; $('cardRef').value = '';
     const q = [ctx.amount, Math.ceil(ctx.amount / 100) * 100, Math.ceil(ctx.amount / 500) * 500, Math.ceil(ctx.amount / 2000) * 2000]
       .filter((v, i, a) => v >= ctx.amount && a.indexOf(v) === i);
     $('quickCash').innerHTML = q.map((v) => `<button type="button" data-cash="${v}">${fmMoney(v)}</button>`).join('');
@@ -680,6 +698,9 @@
     $('refBox').innerHTML = p.method === 'upi'
       ? '<i class="bi bi-qr-code"></i> Please show the counter UPI QR code, and confirm once the payment shows as received.'
       : '<i class="bi bi-credit-card"></i> Please take the payment on the card machine, then confirm here.';
+    $('upiBox').hidden = p.method !== 'upi' || p.split || p.free;
+    if (!$('upiBox').hidden) fmUpiQrInto($('upiBox'), p.amount, p.title || 'Bill');
+    $('cardRefBox').hidden = p.method !== 'card' || p.split || p.free;
     updateChange(); updateSplitLeft();
   }
   function updateChange() {
@@ -732,7 +753,7 @@
       if (p.method === 'cash' && $('cashGiven').value && Number($('cashGiven').value) < p.amount) {
         $('payError').textContent = 'The cash received is less than the amount due. Please check the amount.'; return;
       }
-      payments = [{ method: p.method, amount: p.amount }];
+      payments = [{ method: p.method, amount: p.amount, ...(p.method === 'card' && $('cardRef').value.trim() ? { reference: $('cardRef').value.trim() } : {}) }];
     }
     const btn = $('btnPayConfirm');
     btn.disabled = true; $('payError').textContent = '';
@@ -753,6 +774,7 @@
       checkinId: state.link && state.link.checkinId ? state.link.checkinId : undefined,
       gateTicketId: state.link && state.link.gateTicketId ? state.link.gateTicketId : undefined,
       partyBookingId: state.link && state.link.partyBookingId ? state.link.partyBookingId : undefined,
+      tableNumber: !$('tableBox').hidden && $('tableNumber').value.trim() ? $('tableNumber').value.trim() : undefined,
       // The server refuses the sale if its prices give a different total.
       expectedTotal: totals().total,
     };

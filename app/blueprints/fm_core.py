@@ -2,6 +2,7 @@
 overview, families, ledger, reports, team, messages and audit endpoints."""
 import json
 import math
+import re
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -38,6 +39,9 @@ _SETTING_FIELDS = {
     "posTabBlockOld": ("pos_tab_block_old", bool, None, None),
     "gateHoldUnpaidTab": ("gate_hold_unpaid_tab", bool, None, None),
     "useWristbands": ("use_wristbands", bool, None, None),
+    "upiVpa": ("upi_vpa", str, 0, 100),
+    "upiPayeeName": ("upi_payee_name", str, 0, 100),
+    "separateBills": ("separate_bills", bool, None, None),
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }
@@ -114,6 +118,10 @@ def update_settings():
             value = str(value or "").strip()
             if len(value) > hi:
                 return jsonify({"error": f"{label} must be {hi} characters or fewer."}), 400
+            if key == "upiVpa" and value and not re.match(r"^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9.-]{1,60}$", value):
+                return jsonify({"error": "Please enter the UPI ID in the form name@bank, for example funkeymonkey@hdfcbank."}), 400
+            if key == "upiPayeeName" and has_markup_chars(value):
+                return jsonify({"error": "The name shown when paying cannot contain < or >."}), 400
         clean[key] = (attr, value)
     # Rules that only make sense together: with these the portal would offer
     # no bookable day (or slot) at all.

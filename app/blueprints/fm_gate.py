@@ -115,6 +115,33 @@ def ticket_barcode(token):
     return _svg(ticketing.barcode_svg(ticket.ticket_number))
 
 
+@gate_bp.route("/api/payments/upi-qr", methods=["GET"])
+@role_required(*fm.GATE, "cafe_staff", "retail_staff")
+@firm_required
+def upi_qr():
+    """A UPI QR for the exact bill amount (the branch's HDFC merchant UPI ID):
+    ``?amount=&note=`` -> {configured, svg, payload}. The customer scans it
+    with any UPI app; the counter confirms the payment."""
+    from urllib.parse import quote as q
+
+    settings = fm.get_settings(g.firm_id)
+    if not settings.upi_vpa:
+        return jsonify({"configured": False,
+                        "message": "No UPI ID is set for this branch. A manager can add it in Passes & Waivers › Gate rules."})
+    try:
+        amount = round(float(request.args.get("amount")), 2)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Please give the amount."}), 400
+    if not 0 < amount <= 10_000_000:
+        return jsonify({"error": "The amount must be more than zero."}), 400
+    note = "".join(ch for ch in (request.args.get("note") or "") if ch.isalnum() or ch in " -/")[:40]
+    name = settings.upi_payee_name or (db.session.get(Firm, g.firm_id).name if g.firm_id else "")
+    payload = (f"upi://pay?pa={q(settings.upi_vpa, safe='@.')}&pn={q(name)}&am={amount:.2f}&cu=INR"
+               + (f"&tn={q(note)}" if note else ""))
+    return jsonify({"configured": True, "payload": payload, "vpa": settings.upi_vpa, "amount": amount,
+                    "svg": ticketing.qr_svg(payload, size=220)})
+
+
 @gate_bp.route("/qr.svg")
 def any_qr():
     """QR for a short public URL on this site (the waiver link shown at the
