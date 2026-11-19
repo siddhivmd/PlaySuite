@@ -1,0 +1,51 @@
+/* Leads: board, detail panel and live pop-ups. */
+.ld-live { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; color: var(--adm-text-secondary); }
+.ld-live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--adm-text-muted); }
+.ld-live.is-on .ld-live-dot { background: #22c55e; box-shadow: 0 0 0 3px #dcfce7; }
+
+.ld-board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.ld-col { background: #eef1f4; border-radius: 10px; padding: 10px; min-height: 260px; display: flex; flex-direction: column; gap: 8px; }
+.ld-col.is-over { outline: 2px dashed var(--adm-accent); background: var(--adm-accent-soft); }
+.ld-col-head { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: .85rem; letter-spacing: .03em; color: var(--adm-text-secondary); padding: 2px 4px; }
+.ld-card { background: #fff; border: 1px solid var(--adm-border); border-radius: 10px; padding: 10px 12px; cursor: grab; display: grid; gap: 4px; }
+.ld-card:hover { border-color: var(--adm-accent); }
+.ld-card:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 1px; }
+.ld-card.is-unseen { border-left: 4px solid #16a34a; }
+.ld-card.is-flash { animation: ld-flash 1.6s ease-out; }
+@keyframes ld-flash { from { background: #dcfce7; } to { background: #fff; } }
+@media (prefers-reduced-motion: reduce) { .ld-card.is-flash { animation: none; } }
+.ld-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: start; }
+.ld-name { font-weight: 700; color: var(--adm-text-primary); overflow-wrap: anywhere; }
+.ld-phone { font-size: .85rem; color: var(--adm-text-secondary); font-variant-numeric: tabular-nums; }
+.ld-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: .78rem; color: var(--adm-text-secondary); overflow-wrap: anywhere; }
+.ld-new { background: #16a34a; color: #fff; border-radius: 999px; padding: 1px 8px; font-size: .72rem; font-weight: 800; }
+.ld-src { font-size: .95rem; }
+.ld-src.facebook { color: #1877f2; }
+.ld-src.instagram { color: #d6249f; }
+
+.ld-backdrop { position: fixed; inset: 0; background: rgba(17, 24, 39, .35); z-index: 1040; }
+.ld-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(960px, 100vw); background: var(--adm-bg); z-index: 1041; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.15); }
+.ld-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; background: #fff; border-bottom: 1px solid var(--adm-border); }
+.ld-panel-body { flex: 1; overflow-y: auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, 1fr); gap: 14px; align-content: start; }
+.ld-stack { display: grid; gap: 14px; align-content: start; }
+.ld-box { background: #fff; border: 1px solid var(--adm-border); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+.ld-box h3 { font-size: .95rem; font-weight: 800; margin: 0; }
+.ld-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ld-answers { margin: 0; display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 6px 12px; font-size: .9rem; }
+.ld-answers dt { color: var(--adm-text-secondary); font-weight: 600; }
+.ld-answers dd { margin: 0; overflow-wrap: anywhere; }
+.ld-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--adm-border); display: grid; gap: 10px; }
+.ld-timeline li { position: relative; font-size: .85rem; }
+.ld-timeline li::before { content: ""; position: absolute; left: -20px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--adm-accent); }
+.ld-timeline small { color: var(--adm-text-secondary); display: block; }
+
+.ld-toasts { position: fixed; top: 16px; right: 16px; z-index: 1100; display: grid; gap: 8px; width: min(380px, calc(100vw - 32px)); }
+.ld-toast { background: #fff; border: 0; border-left: 5px solid #1877f2; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 10px 12px; cursor: pointer; display: grid; gap: 2px; text-align: left; font: inherit; }
+.ld-toast strong { font-size: .9rem; }
+.ld-toast span { font-size: .85rem; color: var(--adm-text-secondary); overflow-wrap: anywhere; }
+
+@media (max-width: 860px) {
+  .ld-panel-body { grid-template-columns: 1fr; }
+  .ld-board { grid-template-columns: repeat(5, 82vw); scroll-snap-type: x mandatory; }
+  .ld-col { scroll-snap-align: start; }
+}

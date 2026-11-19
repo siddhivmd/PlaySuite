@@ -1,0 +1,418 @@
+{% extends "admin/base.html" %}
+{% block title %}Leads | Funkey Monkey{% endblock %}
+{% block description %}Leads from Meta lead-form ads on Facebook and Instagram, live: details, branch and status.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-leads.css') }}?v=20261119a">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'party_manager'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Leads <div class="fm-page-sub">From Meta lead-form ads, live</div></div>
+    <div class="adm-topbar-actions">
+      <span class="ld-live" id="liveState"><span class="ld-live-dot"></span><span id="liveText">Connecting…</span></span>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnTest" hidden><i class="bi bi-plus-lg"></i> <span>Add test lead</span></button>
+    </div>
+  </header>
+
+  <div class="adm-content">
+    <div class="fm-tabs" role="tablist">
+      <button type="button" class="active" data-view="board" role="tab" aria-selected="true"><i class="bi bi-kanban"></i> Board</button>
+      <button type="button" data-view="table" role="tab" aria-selected="false"><i class="bi bi-list-ul"></i> Table</button>
+    </div>
+
+    <div class="fm-toolbar">
+      <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, email or city" maxlength="80"></div>
+      <div><label class="adm-form-label" for="fStatus">Status</label><select class="adm-form-select" id="fStatus"><option value="">All statuses</option></select></div>
+      <div id="fCentreWrap"><label class="adm-form-label" for="fCentre">Branch</label><select class="adm-form-select" id="fCentre"><option value="">All branches</option><option value="none">Not sent to a branch</option></select></div>
+      <div><label class="adm-form-label" for="fCampaign">Campaign</label><select class="adm-form-select" id="fCampaign"><option value="">All campaigns</option></select></div>
+      <div><label class="adm-form-label" for="fPlatform">From</label><select class="adm-form-select" id="fPlatform"><option value="">Facebook &amp; Instagram</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option></select></div>
+      <div><label class="adm-form-label" for="fFrom">Submitted from</label><input type="date" class="adm-form-control" id="fFrom"></div>
+      <div><label class="adm-form-label" for="fTo">to</label><input type="date" class="adm-form-control" id="fTo"></div>
+    </div>
+
+    <section id="viewBoard"><div class="ld-board" id="board"></div></section>
+    <section id="viewTable" hidden>
+      <div class="adm-table-wrap">
+        <table class="adm-table adm-table-simple">
+          <thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>City</th><th>Campaign / ad</th><th>Status</th><th>Branch</th><th>Submitted</th></tr></thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div class="fm-page-sub" id="tableFoot" style="margin-top:8px"></div>
+    </section>
+  </div>
+</main>
+
+<div class="ld-toasts" id="toasts" aria-live="polite"></div>
+
+<div class="ld-backdrop" id="panelBackdrop" hidden></div>
+<aside class="ld-panel" id="panel" hidden role="dialog" aria-modal="true" aria-labelledby="pName">
+  <div class="ld-panel-head">
+    <div>
+      <div class="ld-name" id="pName" style="font-size:1.1rem"></div>
+      <div class="ld-phone" id="pSub"></div>
+    </div>
+    <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="pClose" aria-label="Close"><i class="bi bi-x-lg"></i></button>
+  </div>
+  <div class="ld-panel-body">
+    <div class="ld-stack">
+      <div class="ld-box">
+        <h3>Contact</h3>
+        <div class="ld-actions">
+          <a class="adm-btn adm-btn-primary" id="aCall"><i class="bi bi-telephone"></i> Call</a>
+          <a class="adm-btn adm-btn-secondary" id="aWa" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+          <a class="adm-btn adm-btn-secondary" id="aMail"><i class="bi bi-envelope"></i> Email</a>
+        </div>
+        <div class="fm-page-sub">Opens your phone, WhatsApp or email app. Nothing is sent from here.</div>
+      </div>
+      <div class="ld-box">
+        <h3>What they filled in</h3>
+        <dl class="ld-answers" id="answers"></dl>
+      </div>
+      <div class="ld-box">
+        <h3>Where it came from</h3>
+        <dl class="ld-answers" id="source"></dl>
+      </div>
+    </div>
+    <div class="ld-stack">
+      <div class="ld-box">
+        <h3>Status</h3>
+        <select class="adm-form-select" id="pStatus" aria-label="Status"></select>
+      </div>
+      <div class="ld-box" id="assignBox">
+        <h3>Send to centre manager</h3>
+        <div id="assignNow" class="fm-page-sub"></div>
+        <div id="assignForm" style="display:grid;gap:8px">
+          <div><label class="adm-form-label" for="aCentre">Branch</label><select class="adm-form-select" id="aCentre"></select></div>
+          <div><label class="adm-form-label" for="aManager">Manager</label><select class="adm-form-select" id="aManager"></select></div>
+          <button type="button" class="adm-btn adm-btn-primary" id="aSend"><i class="bi bi-person-check"></i> Send to centre manager</button>
+          <div class="fm-error" id="aError"></div>
+        </div>
+      </div>
+      <div class="ld-box">
+        <h3>Lead details</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div><label class="adm-form-label" for="dName">Name</label><input class="adm-form-control" id="dName" maxlength="200"></div>
+          <div><label class="adm-form-label" for="dPhone">Mobile</label><input class="adm-form-control" id="dPhone" maxlength="13" inputmode="numeric"></div>
+          <div><label class="adm-form-label" for="dEmail">Email</label><input class="adm-form-control" id="dEmail" type="email" maxlength="255"></div>
+          <div><label class="adm-form-label" for="dCity">City</label><input class="adm-form-control" id="dCity" maxlength="120"></div>
+        </div>
+        <div><label class="adm-form-label" for="dNotes">Notes</label><textarea class="adm-form-control" id="dNotes" maxlength="2000" rows="3" placeholder="e.g. Called, wants a quote for 15 kids"></textarea></div>
+        <div style="display:flex;justify-content:end"><button type="button" class="adm-btn adm-btn-secondary" id="dSave"><i class="bi bi-check2"></i> Save</button></div>
+        <div class="fm-error" id="dError"></div>
+      </div>
+      <div class="ld-box">
+        <h3>Status history</h3>
+        <ul class="ld-timeline" id="history"></ul>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- MOCK_META_LEADS: a pretend lead-form submission through the same code as a real one. -->
+<div class="adm-overlay-modal" id="testOverlay" style="display:none;">
+  <div class="adm-confirm-card" style="max-width:480px">
+    <div class="adm-confirm-title">Add a test lead</div>
+    <div class="fm-page-sub">Mock mode: as if someone filled in your ad's form. It goes through the same code a real lead does.</div>
+    <div class="adm-form-stack adm-mt">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div><label class="adm-form-label" for="tName">Full name</label><input class="adm-form-control" id="tName" maxlength="200" value="Meera Joshi"></div>
+        <div><label class="adm-form-label" for="tPhone">Mobile</label><input class="adm-form-control" id="tPhone" maxlength="13" inputmode="numeric" value="9820123456"></div>
+        <div><label class="adm-form-label" for="tEmail">Email</label><input class="adm-form-control" id="tEmail" maxlength="255" value="meera.j@gmail.com"></div>
+        <div><label class="adm-form-label" for="tCity">City</label><input class="adm-form-control" id="tCity" maxlength="120" value="Borivali"></div>
+        <div><label class="adm-form-label" for="tDate">Party date (answer)</label><input class="adm-form-control" id="tDate" maxlength="100" value="28 December"></div>
+        <div><label class="adm-form-label" for="tKids">Number of kids (answer)</label><input class="adm-form-control" id="tKids" maxlength="100" value="12"></div>
+        <div><label class="adm-form-label" for="tCampaign">Campaign</label><input class="adm-form-control" id="tCampaign" maxlength="200" value="Christmas Parties"></div>
+        <div><label class="adm-form-label" for="tAd">Ad</label><input class="adm-form-control" id="tAd" maxlength="200" value="Christmas Party Offer"></div>
+      </div>
+      <div><label class="adm-form-label" for="tPlatform">Submitted on</label><select class="adm-form-select" id="tPlatform"><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></div>
+      <div class="fm-error" id="tError"></div>
+    </div>
+    <div class="adm-confirm-actions">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" id="tCancel">Cancel</button>
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="tSave">Add lead</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='vendor/socketio/socket.io.min.js') }}?v=4.8.1"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS_LABEL = { NEW: 'New', CONTACTED: 'Contacted', QUOTED: 'Quoted', BOOKED: 'Booked', LOST: 'Lost' };
+const STATUS_TAG = { NEW: 'fm-tag-blue', CONTACTED: 'fm-tag-violet', QUOTED: 'fm-tag-yellow', BOOKED: 'fm-tag-green', LOST: 'fm-tag-muted' };
+
+let meta = null;
+let items = new Map();
+let view = 'board';
+let current = null;
+let socket = null;
+
+// ── Formatting ──────────────────────────────────────────────────────────
+function prettyPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : (d ? `+${d}` : '');
+}
+function waNumber(p) { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? `91${d}` : d; }
+function srcIcon(l) {
+  return l.platform === 'instagram'
+    ? '<i class="bi bi-instagram ld-src instagram" title="Instagram" aria-label="Instagram"></i>'
+    : '<i class="bi bi-facebook ld-src facebook" title="Facebook" aria-label="Facebook"></i>';
+}
+function when(iso) {
+  if (!iso) return '';
+  const d = parseUTCDate(iso), now = new Date();
+  const mins = Math.round((now - d) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+function statusTag(s) { return `<span class="fm-tag ${STATUS_TAG[s] || 'fm-tag-muted'}">${escapeHtml(STATUS_LABEL[s] || s)}</span>`; }
+
+// ── Filters and list ────────────────────────────────────────────────────
+function filters() {
+  return { q: $('fQ').value.trim(), status: $('fStatus').value, centre: $('fCentre').value,
+           campaign: $('fCampaign').value, platform: $('fPlatform').value, from: $('fFrom').value, to: $('fTo').value };
+}
+function matches(l) {
+  const f = filters();
+  if (f.status && l.status !== f.status) return false;
+  if (f.centre === 'none' && l.centreId) return false;
+  if (f.centre && f.centre !== 'none' && String(l.centreId) !== f.centre) return false;
+  if (f.campaign && l.campaignName !== f.campaign) return false;
+  if (f.platform && l.platform !== f.platform) return false;
+  if (f.q) {
+    const q = f.q.toLowerCase(), d = f.q.replace(/\D/g, '');
+    if (![l.name, l.email, l.city].some((v) => (v || '').toLowerCase().includes(q)) && !(d && l.phone.includes(d))) return false;
+  }
+  return true;
+}
+async function loadList() {
+  const p = new URLSearchParams({ perPage: '200' });
+  Object.entries(filters()).forEach(([k, v]) => { if (v) p.set(k, v); });
+  try {
+    const data = await fmGet(`/api/leads?${p}`);
+    items = new Map(data.items.map((l) => [l.id, l]));
+    render();
+    $('tableFoot').textContent = data.total > data.items.length ? `Showing the latest ${data.items.length} of ${data.total}.` : `${data.total} lead${data.total === 1 ? '' : 's'}.`;
+  } catch (err) { showToast(err.message); }
+}
+function sorted() { return [...items.values()].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)); }
+function render() {
+  const unseen = [...items.values()].filter((l) => l.isNew).length;
+  document.title = `${unseen ? `(${unseen}) ` : ''}Leads | Funkey Monkey`;
+  if (view === 'board') renderBoard(); else renderTable();
+}
+
+function cardHtml(l) {
+  const branch = l.centreName ? `<span class="fm-tag fm-tag-muted"><i class="bi bi-shop"></i> ${escapeHtml(l.centreName)}</span>` : '<span class="fm-tag fm-tag-red">No branch yet</span>';
+  return `<div class="ld-card-top"><div><div class="ld-name">${srcIcon(l)} ${escapeHtml(l.name || 'No name')}</div>
+      <div class="ld-phone">${escapeHtml(prettyPhone(l.phone))}</div></div>${l.isNew ? '<span class="ld-new">New</span>' : ''}</div>
+    <div class="ld-meta">${l.email ? `<span><i class="bi bi-envelope"></i> ${escapeHtml(l.email)}</span>` : ''}${l.city ? `<span><i class="bi bi-geo-alt"></i> ${escapeHtml(l.city)}</span>` : ''}</div>
+    <div class="ld-meta">${l.campaignName || l.adName ? `<span><i class="bi bi-megaphone"></i> ${escapeHtml(l.adName || l.campaignName)}</span>` : ''}${l.isTest ? '<span class="fm-tag fm-tag-yellow">Test</span>' : ''}</div>
+    <div class="ld-meta">${branch}<span>${escapeHtml(when(l.submittedAt))}</span></div>`;
+}
+function renderBoard() {
+  const board = $('board');
+  board.innerHTML = '';
+  meta.statuses.forEach((status) => {
+    const list = sorted().filter((l) => l.status === status);
+    const col = document.createElement('div');
+    col.className = 'ld-col';
+    col.innerHTML = `<div class="ld-col-head"><span>${escapeHtml(STATUS_LABEL[status])}</span><span>${list.length}</span></div>`;
+    list.forEach((l) => col.appendChild(makeCard(l)));
+    if (!list.length) col.insertAdjacentHTML('beforeend', '<div class="fm-page-sub" style="padding:6px">No leads</div>');
+    col.addEventListener('dragover', (ev) => { ev.preventDefault(); col.classList.add('is-over'); });
+    col.addEventListener('dragleave', () => col.classList.remove('is-over'));
+    col.addEventListener('drop', (ev) => {
+      ev.preventDefault(); col.classList.remove('is-over');
+      const id = Number(ev.dataTransfer.getData('text/plain'));
+      const l = items.get(id);
+      if (l && l.status !== status) changeStatus(id, status);
+    });
+    board.appendChild(col);
+  });
+}
+function makeCard(l) {
+  const card = document.createElement('div');
+  card.className = `ld-card${l.isNew ? ' is-unseen' : ''}`;
+  card.tabIndex = 0; card.draggable = true; card.dataset.id = l.id;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `Open lead ${l.name || ''}`);
+  card.innerHTML = cardHtml(l);
+  card.addEventListener('click', () => openLead(l.id));
+  card.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openLead(l.id); } });
+  card.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/plain', String(l.id)));
+  return card;
+}
+function renderTable() {
+  const rows = sorted();
+  $('tableBody').innerHTML = rows.length ? rows.map((l) => `<tr data-id="${l.id}" style="cursor:pointer" tabindex="0">
+      <td class="adm-fw-600">${srcIcon(l)} ${escapeHtml(l.name || 'No name')} ${l.isNew ? '<span class="ld-new">New</span>' : ''}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Test</span>' : ''}</td>
+      <td class="ld-phone">${escapeHtml(prettyPhone(l.phone))}</td>
+      <td>${escapeHtml(l.email || '—')}</td><td>${escapeHtml(l.city || '—')}</td>
+      <td>${escapeHtml(l.campaignName || '—')}${l.adName ? `<div class="fm-page-sub">${escapeHtml(l.adName)}</div>` : ''}</td>
+      <td>${statusTag(l.status)}</td>
+      <td>${escapeHtml(l.centreName || '—')}${l.assignedManagerName ? `<div class="fm-page-sub">${escapeHtml(l.assignedManagerName)}</div>` : ''}</td>
+      <td>${escapeHtml(when(l.submittedAt))}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="adm-table-empty">No leads match these filters.</td></tr>';
+  $('tableBody').querySelectorAll('tr[data-id]').forEach((tr) => {
+    tr.addEventListener('click', () => openLead(Number(tr.dataset.id)));
+    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openLead(Number(tr.dataset.id)); });
+  });
+}
+function upsert(l, flash) {
+  if (!matches(l)) { items.delete(l.id); render(); return; }
+  items.set(l.id, l);
+  render();
+  if (flash && view === 'board') { const card = document.querySelector(`.ld-card[data-id="${l.id}"]`); if (card) card.classList.add('is-flash'); }
+}
+async function changeStatus(id, status) {
+  try {
+    upsert(await fmSend(`/api/leads/${id}/status`, 'POST', { status }));
+    if (current && current.id === id) refreshCurrent();
+  } catch (err) { showToast(err.message); }
+}
+
+// ── The lead panel ──────────────────────────────────────────────────────
+async function openLead(id) {
+  try { current = await fmGet(`/api/leads/${id}`); } catch (err) { return showToast(err.message); }
+  $('panel').hidden = false; $('panelBackdrop').hidden = false;
+  renderPanel();
+  if (current.isNew) fmSend(`/api/leads/${id}/seen`, 'POST', {}).then((l) => { current.isNew = false; upsert(l); }).catch(() => {});
+  history.replaceState(null, '', `?lead=${id}`);
+}
+async function refreshCurrent() {
+  if (!current) return;
+  try { current = await fmGet(`/api/leads/${current.id}`); renderPanel(); } catch (err) { /* keep what is shown */ }
+}
+function closePanel() { $('panel').hidden = true; $('panelBackdrop').hidden = true; current = null; history.replaceState(null, '', location.pathname); }
+
+function dl(pairs) {
+  return pairs.filter(([, v]) => v).map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('') || '<dd>—</dd>';
+}
+function renderPanel() {
+  const l = current;
+  $('pName').innerHTML = `${srcIcon(l)} ${escapeHtml(l.name || 'No name')}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Test lead</span>' : ''}`;
+  $('pSub').textContent = `${prettyPhone(l.phone)} · submitted ${parseUTCDate(l.submittedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  $('aCall').href = l.phone ? `tel:${prettyPhone(l.phone).replace(/\s/g, '')}` : '#';
+  $('aCall').hidden = !l.phone;
+  $('aWa').href = `https://wa.me/${waNumber(l.phone)}`; $('aWa').hidden = !l.phone;
+  $('aMail').href = l.email ? `mailto:${l.email}` : '#'; $('aMail').hidden = !l.email;
+  $('answers').innerHTML = dl(l.answers.map((a) => [a.question, a.answer]));
+  $('source').innerHTML = dl([['Platform', l.platform === 'instagram' ? 'Instagram' : 'Facebook'], ['Campaign', l.campaignName],
+    ['Ad set', l.adsetName], ['Ad', l.adName], ['Form', l.formName]]);
+  $('pStatus').innerHTML = meta.statuses.map((s) => `<option value="${s}" ${s === l.status ? 'selected' : ''}>${escapeHtml(STATUS_LABEL[s])}</option>`).join('');
+  $('assignNow').textContent = l.centreName ? `Sent to ${l.centreName}${l.assignedManagerName ? ` · ${l.assignedManagerName}` : ''}.` : 'Not sent to a branch yet.';
+  $('assignForm').hidden = !meta.canAssign;
+  if (meta.canAssign) {
+    $('aCentre').innerHTML = '<option value="">Choose a branch</option>' + meta.branches.map((b) => `<option value="${b.id}" ${b.id === l.centreId ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('');
+    paintManagers(l.assignedManagerId);
+  }
+  $('dName').value = l.name || ''; $('dPhone').value = l.phone || ''; $('dEmail').value = l.email || '';
+  $('dCity').value = l.city || ''; $('dNotes').value = l.notes || '';
+  $('dError').textContent = ''; $('aError').textContent = '';
+  $('history').innerHTML = l.history.map((h) => `<li>${h.fromStatus ? `${escapeHtml(STATUS_LABEL[h.fromStatus] || h.fromStatus)} → ` : ''}<strong>${escapeHtml(STATUS_LABEL[h.toStatus] || h.toStatus)}</strong>
+      ${h.note ? `<div>${escapeHtml(h.note)}</div>` : ''}<small>${escapeHtml(h.changedByName)} · ${escapeHtml(parseUTCDate(h.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('');
+}
+function paintManagers(selected) {
+  const branch = meta.branches.find((b) => String(b.id) === $('aCentre').value);
+  $('aManager').innerHTML = '<option value="">Any manager of the branch</option>' + (branch ? branch.managers : []).map((m) =>
+    `<option value="${m.id}" ${m.id === selected ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+}
+
+$('pClose').addEventListener('click', closePanel);
+$('panelBackdrop').addEventListener('click', closePanel);
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && current) closePanel(); });
+$('pStatus').addEventListener('change', () => changeStatus(current.id, $('pStatus').value));
+$('aCentre').addEventListener('change', () => paintManagers(null));
+$('aSend').addEventListener('click', async () => {
+  $('aError').textContent = '';
+  if (!$('aCentre').value) { $('aError').textContent = 'Please choose a branch.'; return; }
+  try {
+    const l = await fmSend(`/api/leads/${current.id}/assign`, 'POST', { centreId: Number($('aCentre').value), managerId: Number($('aManager').value) || null });
+    upsert(l); refreshCurrent();
+    showToast(`Sent to ${l.centreName}${l.assignedManagerName ? ` (${l.assignedManagerName})` : ''}.`);
+  } catch (err) { $('aError').textContent = err.message; }
+});
+$('dSave').addEventListener('click', async () => {
+  $('dError').textContent = '';
+  try {
+    const l = await fmSend(`/api/leads/${current.id}`, 'PATCH', { name: $('dName').value, phone: $('dPhone').value,
+      email: $('dEmail').value, city: $('dCity').value, notes: $('dNotes').value });
+    upsert(l); refreshCurrent(); showToast('Lead saved.');
+  } catch (err) { $('dError').textContent = err.message; }
+});
+
+// ── Live updates ────────────────────────────────────────────────────────
+function toast(title, text, id) {
+  const el = document.createElement('button');
+  el.type = 'button'; el.className = 'ld-toast';
+  el.innerHTML = `<strong>${escapeHtml(title)}</strong><span>${escapeHtml(text)}</span>`;
+  el.addEventListener('click', () => { el.remove(); if (id) openLead(id); });
+  $('toasts').prepend(el);
+  setTimeout(() => el.remove(), 9000);
+  while ($('toasts').children.length > 4) $('toasts').lastChild.remove();
+}
+function setLive(on, text) { $('liveState').classList.toggle('is-on', on); $('liveText').textContent = text; }
+function leadLine(l) { return [prettyPhone(l.phone), l.email, l.city].filter(Boolean).join(' · '); }
+
+function connectSocket() {
+  if (typeof io !== 'function') { setLive(false, 'Refreshing every 20s'); return; }
+  socket = io('/leads', { auth: { token: getAdminToken() } });
+  socket.on('connect', () => { setLive(true, 'Live'); loadList(); });
+  socket.on('disconnect', () => setLive(false, 'Reconnecting…'));
+  socket.on('connect_error', () => setLive(false, 'Refreshing every 20s'));
+  socket.on('lead:created', (d) => {
+    upsert(d.lead, true);
+    const src = d.lead.platform === 'instagram' ? 'Instagram' : 'Facebook';
+    toast(`New ${src} lead: ${d.lead.name || 'No name'}${d.lead.adName ? ` (${d.lead.adName})` : ''}`, leadLine(d.lead), d.lead.id);
+  });
+  ['lead:updated', 'lead:assigned', 'lead:status_changed'].forEach((name) => socket.on(name, (d) => {
+    upsert(d.lead);
+    if (current && current.id === d.lead.id) refreshCurrent();
+  }));
+  socket.on('lead:for_you', (d) => toast('A lead was sent to you', `${d.lead.name || 'No name'} · ${leadLine(d.lead)}`, d.lead.id));
+}
+startPolling(() => { if (!socket || !socket.connected) loadList(); }, 20000);
+
+// ── Add test lead (MOCK_META_LEADS) ─────────────────────────────────────
+$('btnTest').addEventListener('click', () => { $('tError').textContent = ''; $('testOverlay').style.display = 'flex'; $('tName').focus(); });
+$('tCancel').addEventListener('click', () => { $('testOverlay').style.display = 'none'; });
+$('tSave').addEventListener('click', async () => {
+  $('tError').textContent = '';
+  try {
+    await fmSend('/api/leads/test', 'POST', { name: $('tName').value, phone: $('tPhone').value, email: $('tEmail').value,
+      city: $('tCity').value, partyDate: $('tDate').value, kids: $('tKids').value, campaign: $('tCampaign').value,
+      ad: $('tAd').value, form: 'Birthday Party Enquiry', platform: $('tPlatform').value });
+    $('testOverlay').style.display = 'none';
+    if (!socket || !socket.connected) loadList();
+  } catch (err) { $('tError').textContent = err.message; }
+});
+
+// ── Start ───────────────────────────────────────────────────────────────
+document.querySelectorAll('.fm-tabs button[data-view]').forEach((b) => b.addEventListener('click', () => {
+  view = b.dataset.view;
+  document.querySelectorAll('.fm-tabs button[data-view]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', String(x === b)); });
+  $('viewBoard').hidden = view !== 'board'; $('viewTable').hidden = view !== 'table';
+  render();
+}));
+let searchTimer = null;
+$('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 300); });
+['fStatus', 'fCentre', 'fCampaign', 'fPlatform', 'fFrom', 'fTo'].forEach((id) => $(id).addEventListener('change', loadList));
+
+document.addEventListener('admin-session-ready', async () => {
+  try { meta = await fmGet('/api/leads/meta'); } catch (err) { return showToast(err.message); }
+  $('fStatus').insertAdjacentHTML('beforeend', meta.statuses.map((s) => `<option value="${s}">${escapeHtml(STATUS_LABEL[s])}</option>`).join(''));
+  if (meta.canAssign) $('fCentre').insertAdjacentHTML('beforeend', meta.branches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join(''));
+  else $('fCentreWrap').hidden = true;
+  $('fCampaign').insertAdjacentHTML('beforeend', meta.campaigns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
+  $('btnTest').hidden = !(meta.mock && meta.canAssign);
+  await loadList();
+  connectSocket();
+  const open = new URLSearchParams(location.search).get('lead');
+  if (open) openLead(Number(open));
+}, { once: true });
+</script>
+{% endblock %}

@@ -17,6 +17,7 @@ from .config import DevelopmentConfig
 from .extensions import db
 from . import models  # noqa: F401  (import so tables register on db.metadata)
 from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
+from . import lead_models  # noqa: F401  (Leads tables)
 
 
 def create_app(config_class=DevelopmentConfig):
@@ -25,6 +26,10 @@ def create_app(config_class=DevelopmentConfig):
     _refuse_insecure_secrets(app)
 
     db.init_app(app)
+    # Live updates for the Leads page; the same origin only (no CORS).
+    from .extensions import socketio
+    from .services import leads  # noqa: F401  (registers the event handlers and socket events)
+    socketio.init_app(app, async_mode="threading", cors_allowed_origins=None, logger=False, engineio_logger=False)
 
     _ensure_schema(app)
     _ensure_firms(app)
@@ -478,6 +483,7 @@ def _register_blueprints(app):
     from .blueprints.fm_payments import payments_bp
     from .blueprints.fm_pos import pos_bp
     from .blueprints.memberships import memberships_bp
+    from .blueprints.leads import leads_bp
 
     for blueprint in (
         pages_bp,
@@ -503,6 +509,7 @@ def _register_blueprints(app):
         payments_bp,
         pos_bp,
         memberships_bp,
+        leads_bp,
     ):
         app.register_blueprint(blueprint)
 
@@ -600,6 +607,45 @@ def _security_headers(response):
 
 
 def _register_cli(app):
+    @app.cli.command("seed-leads")
+    def seed_leads():
+        """Sample leads for the demo, one per status (MOCK_META_LEADS only)."""
+        from .services.leads.demo import seed
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: sample leads are only made in mock mode.")
+        for line in seed():
+            click.echo(line)
+
+    @app.cli.command("add-test-lead")
+    @click.option("--name", required=True)
+    @click.option("--phone", required=True, help="10-digit mobile.")
+    @click.option("--email", default="")
+    @click.option("--city", default="")
+    def add_test_lead(name, phone, email, city):
+        """One pretend lead-form submission, through the same code as a real one."""
+        from .services.leads.service import add_test_lead as add
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: use Meta's Lead Ads Testing Tool instead.")
+        lead = add(name=name, phone=phone, email=email, city=city, form="Test lead form")
+        click.echo(f"Added test lead #{lead.id}: {lead.name}")
+
+    @app.cli.command("import-meta-leads")
+    @click.option("--days", default=90, show_default=True, help="How far back (Meta keeps 90 days).")
+    def import_meta_leads(days):
+        """Imports the Page's lead-form leads from the last DAYS days (run once
+        after connecting; leads already stored are skipped)."""
+        from .services.leads import meta
+        from .services.leads.service import import_recent
+
+        if not meta.configured():
+            raise click.ClickException("Meta is not connected: set META_PAGE_ACCESS_TOKEN and MOCK_META_LEADS=false.")
+        try:
+            click.echo(f"Imported {import_recent(days)} new lead(s).")
+        except meta.MetaError as exc:
+            raise click.ClickException(str(exc))
+
     @app.cli.command("run-scheduled")
     def run_scheduled():
         """One round of the server's timed work by hand (services.scheduler):
