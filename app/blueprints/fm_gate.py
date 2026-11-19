@@ -351,6 +351,21 @@ def create_ticket_type():
     return jsonify(row.to_dict()), 201
 
 
+@gate_bp.route("/api/ticket-types/custom", methods=["POST"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def create_custom_pass():
+    """Anyone at the Ticket Counter can make a custom pass (play time and
+    price, with a reason); it is saved to the pass list and audited."""
+    try:
+        row, created = ticketing.custom_pass(g.firm_id, request.get_json(silent=True) or {},
+                                             g.current_admin.name or g.current_admin.email)
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201 if created else 200
+
+
 @gate_bp.route("/api/ticket-types/<int:type_id>", methods=["PATCH"])
 @role_required(*fm.MANAGERS)
 @firm_required

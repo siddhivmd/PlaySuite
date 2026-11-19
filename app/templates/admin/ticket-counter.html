@@ -52,6 +52,21 @@
         <div class="fm-panel">
           <div class="tc-step"><span class="tc-step-num">2</span><span class="tc-step-title">Choose the pass</span></div>
           <div class="tc-passes" id="passList"><div class="fm-empty">Loading passes…</div></div>
+          <!-- Anyone at the counter: a pass with their own play time and price,
+               saved to the list (and to Passes & Waivers) for next time. -->
+          <details class="adm-mt" id="customBox">
+            <summary class="adm-form-label" style="cursor:pointer"><i class="bi bi-plus-circle"></i> Make a custom pass</summary>
+            <div class="adm-form-pair adm-mt">
+              <div><label class="adm-form-label" for="cpMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="cpMinutes" min="15" max="1440" step="5" value="60" inputmode="numeric"></div>
+              <div><label class="adm-form-label" for="cpPrice">Price per child (₹, GST incl.)</label><input type="number" class="adm-form-control" id="cpPrice" min="0" step="1" inputmode="decimal"></div>
+            </div>
+            <div class="adm-form-pair adm-mt">
+              <div><label class="adm-form-label" for="cpName">Name <span class="adm-text-secondary">(optional)</span></label><input type="text" class="adm-form-control" id="cpName" maxlength="60" placeholder="e.g. School trip pass"></div>
+              <div><label class="adm-form-label" for="cpReason">Reason</label><input type="text" class="adm-form-control" id="cpReason" maxlength="100" placeholder="e.g. Special rate for a school group"></div>
+            </div>
+            <div class="fm-error" id="cpError" role="alert"></div>
+            <button type="button" class="adm-btn adm-btn-secondary adm-mt" id="cpSave"><i class="bi bi-check2"></i> Save &amp; use this pass</button>
+          </details>
         </div>
 
         <!-- 3. Payment -->
@@ -237,6 +252,23 @@ $('passList').addEventListener('click', (e) => {
   passId = Number(btn.dataset.id);
   renderPasses();
   renderSummary();
+});
+
+$('cpSave').addEventListener('click', async () => {
+  $('cpError').textContent = '';
+  const minutes = Number($('cpMinutes').value), price = Number($('cpPrice').value);
+  if (!$('cpPrice').value.trim()) { $('cpError').textContent = 'Please enter the price per child.'; return; }
+  try {
+    const row = await fmSend('/api/ticket-types/custom', 'POST', {
+      minutes, price, name: $('cpName').value.trim(), reason: $('cpReason').value.trim() });
+    await refreshPasses();
+    passId = row.id;
+    renderPasses();
+    renderSummary();
+    $('customBox').open = false;
+    $('cpName').value = ''; $('cpReason').value = ''; $('cpPrice').value = '';
+    showToast(`${row.name} is saved and chosen.`);
+  } catch (err) { $('cpError').textContent = err.message; }
 });
 
 // ── Family ─────────────────────────────────────────────────────────────

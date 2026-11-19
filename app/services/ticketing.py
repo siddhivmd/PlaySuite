@@ -115,6 +115,46 @@ def apply_ticket_type(row, data, creating):
     return row
 
 
+def custom_pass(firm_id, data, by_name):
+    """A pass made at the counter by anyone selling tickets: play time and
+    price per child, with a reason. It is saved with the other passes (so it
+    can be picked again) and named "Custom 90 min ₹500" unless given a name.
+    The same name with the same time and price is reused, not duplicated.
+    Returns (pass, created)."""
+    from ..services.validation import has_markup_chars
+
+    reason = data.get("reason")
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not reason or len(reason) > 100 or has_markup_chars(reason):
+        raise fm.FmError("Please give a short reason for the custom pass (up to 100 characters).")
+    minutes, price = data.get("minutes"), data.get("price")
+    probe = TicketType(firm_id=firm_id)
+    apply_ticket_type(probe, {"minutes": minutes, "price": price}, creating=False)  # validates both
+    name = data.get("name")
+    name = name.strip() if isinstance(name, str) else ""
+    if has_markup_chars(name):
+        raise fm.FmError("Please use only letters, numbers and simple punctuation in the pass name.")
+    if not name:
+        name = f"Custom {probe.minutes} min ₹{float(probe.price):g}"
+    same = TicketType.query.filter(TicketType.firm_id == firm_id,
+                                   db.func.lower(TicketType.name) == name.lower()).first()
+    if same and same.minutes == probe.minutes and float(same.price) == float(probe.price):
+        same.active = True
+        fm.audit("ticket_type.custom", "ticket_type", same.id, name=same.name, reused=True, reason=reason)
+        db.session.commit()
+        return same, False
+    row = apply_ticket_type(TicketType(firm_id=firm_id), {
+        "name": name, "minutes": probe.minutes, "price": float(probe.price), "gstRate": 18,
+        "sortOrder": 900, "description": f"Custom pass made at the counter by {by_name}: {reason}",
+        "color": "#64748B"}, creating=True)
+    db.session.add(row)
+    db.session.flush()
+    fm.audit("ticket_type.custom", "ticket_type", row.id, name=row.name, minutes=row.minutes,
+             price=float(row.price), reason=reason)
+    db.session.commit()
+    return row, True
+
+
 # ── Sale ─────────────────────────────────────────────────────────────────
 
 def manager_approval(data, firm_id, admin):
