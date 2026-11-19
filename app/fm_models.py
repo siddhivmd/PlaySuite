@@ -69,6 +69,9 @@ class FmSettings(db.Model):
     party_free_cancel_days = db.Column(db.Integer, nullable=False, default=7)
     party_open_time = db.Column(db.String(5), nullable=False, default="10:00")
     party_close_time = db.Column(db.String(5), nullable=False, default="22:00")
+    # Shared (non-private) parties held in the shared play area at once, per
+    # time slot: they take no room of their own, so this is their only limit.
+    party_shared_per_slot = db.Column(db.Integer, nullable=False, default=4)
 
     # POS
     pos_allow_tab = db.Column(db.Boolean, nullable=False, default=True)
@@ -117,6 +120,7 @@ class FmSettings(db.Model):
             "partyFreeCancelDays": self.party_free_cancel_days,
             "partyOpenTime": self.party_open_time,
             "partyCloseTime": self.party_close_time,
+            "partySharedPerSlot": self.party_shared_per_slot or 4,
             "posAllowTab": self.pos_allow_tab,
             "posTabLimit": self.pos_tab_limit or 0,
             "posTabBlockOld": bool(self.pos_tab_block_old),
@@ -481,12 +485,17 @@ class PartyRoom(db.Model):
     color = db.Column(db.String(12), nullable=False, default="#8B5CF6")
     active = db.Column(db.Boolean, nullable=False, default=True)
     sort_order = db.Column(db.Integer, nullable=False, default=0)
+    # The branch's "Shared play area" (one per branch, made at start-up by
+    # fm_seed.ensure_shared_area): where every non-private party is held. It
+    # is never offered as a room for a private party, and a shared booking
+    # takes no slot lock in it -- party_shared_per_slot limits them instead.
+    shared = db.Column(db.Boolean, nullable=False, default=False)
 
     def to_dict(self):
         return {
             "id": self.id, "name": self.name, "description": self.description,
             "maxKids": self.max_kids, "maxGuests": self.max_guests, "color": self.color,
-            "active": self.active, "sortOrder": self.sort_order,
+            "active": self.active, "sortOrder": self.sort_order, "shared": bool(self.shared),
         }
 
 
@@ -602,6 +611,9 @@ class PartyBooking(db.Model):
     status = db.Column(db.String(20), nullable=False, default="pending", index=True)
     slot_lock = db.Column(db.String(60), nullable=True, unique=True)
     source = db.Column(db.String(10), nullable=False, default="online")  # online | counter
+    # "private" (a room to itself, slot_lock set) or "non_private" (shared:
+    # in the branch's shared play area, no slot lock), from the package.
+    category = db.Column(db.String(12), nullable=False, default="private")
 
     room_id = db.Column(db.Integer, db.ForeignKey("party_rooms.id"), nullable=False)
     room_name = db.Column(db.String(80), nullable=False, default="")
@@ -674,7 +686,7 @@ class PartyBooking(db.Model):
     def to_dict(self):
         return {
             "id": self.id, "bookingNumber": self.booking_number, "publicToken": self.public_token,
-            "status": self.status, "source": self.source,
+            "status": self.status, "source": self.source, "category": self.category or "private",
             "roomId": self.room_id, "roomName": self.room_name,
             "partyDate": self.party_date.isoformat() if self.party_date else None,
             "slotId": self.slot_id, "startTime": self.start_time, "endTime": self.end_time,

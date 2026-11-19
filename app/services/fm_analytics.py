@@ -207,9 +207,15 @@ def reports(firm_id, day_from, day_to):
     by_status = Counter(b.status for b in bookings)
     by_package = defaultdict(lambda: {"count": 0, "value": 0.0})
     themes, addons = Counter(), Counter()
+    # Private (a room each) and shared (the shared play area) parties: booked
+    # count and value, as by_package (pending holds and expired ones left out).
+    by_kind = {"private": {"count": 0, "value": 0.0}, "non_private": {"count": 0, "value": 0.0}}
     for b in bookings:
         if b.status in ("pending", "expired"):
             continue
+        kind = "non_private" if (b.category or "private") == "non_private" else "private"
+        by_kind[kind]["count"] += 1
+        by_kind[kind]["value"] += _f(b.total)
         by_package[b.package_name]["count"] += 1
         by_package[b.package_name]["value"] += _f(b.total)
         if b.theme_name:
@@ -270,6 +276,9 @@ def reports(firm_id, day_from, day_to):
             "count": sum(by_status.values()), "byStatus": dict(by_status),
             "byPackage": sorted(({"name": k, "count": v["count"], "value": round(v["value"], 2)} for k, v in by_package.items()),
                                 key=lambda x: -x["count"]),
+            "byCategory": [{"name": label, "category": kind, "count": by_kind[kind]["count"],
+                            "value": round(by_kind[kind]["value"], 2)}
+                           for kind, label in (("private", "Private"), ("non_private", "Shared"))],
             "themes": themes.most_common(), "addons": addons.most_common(10),
         },
         "products": products[:20],

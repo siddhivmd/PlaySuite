@@ -51,7 +51,7 @@ const TABS = {
     label: 'Packages', icon: 'bi-gift', add: 'Add package', kind: 'packages', list: (c) => c.packages,
     hint: 'Prices include GST. The weekend price applies on Saturdays and Sundays.',
     cols: ['Package', 'Kind', 'Weekday', 'Weekend', 'Children incl. / max', 'Extra child', 'Duration', 'Status'],
-    row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, p.category === 'non_private' ? 'Non-private' : 'Private', fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
+    row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, p.category === 'non_private' ? '<span class="fm-tag fm-tag-green">🎪 Shared</span>' : '<span class="fm-tag fm-tag-violet">🔒 Private</span>', fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
     fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['category', 'Kind of party', 'category'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, leave blank for the weekday price)', 'money?'],
       ['includedKids', 'Children included', 'int'], ['maxKids', 'Maximum children', 'int'], ['extraKidPrice', 'Price per extra child (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
       ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['inclusions', 'Inclusions (one per line)', 'lines'], ['popular', 'Mark as most popular', 'bool'], ['active', 'Active (shown online)', 'bool']],
@@ -210,6 +210,7 @@ const RULES = [
   ['partyFreeCancelDays', 'Free cancellation (days before)', 'A full refund is given if the booking is cancelled at least this many days before the party.'],
   ['partyOpenTime', 'Party hours open', ''],
   ['partyCloseTime', 'Party hours close', ''],
+  ['partySharedPerSlot', 'Shared parties per time slot', 'How many shared (non-private) parties the shared play area takes at the same time. Private parties have a room each and are not counted.'],
 ];
 async function renderRules() {
   let s;

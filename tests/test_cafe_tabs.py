@@ -473,7 +473,7 @@ def test_party_cafe_tab_is_collected_when_the_party_is_completed(client, manager
     from app.fm_models import PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot
     from app.services import party_booking as pb
 
-    s = {"rooms": PartyRoom.query.filter_by(firm_id=firm.id).order_by(PartyRoom.sort_order).all(),
+    s = {"rooms": PartyRoom.query.filter_by(firm_id=firm.id, shared=False).order_by(PartyRoom.sort_order).all(),
          "slots": sorted(PartySlot.query.filter_by(firm_id=firm.id).all(), key=lambda x: x.start_time),
          "packages": {p.name: p for p in PartyPackage.query.filter_by(firm_id=firm.id).all()},
          "addons": {a.name: a for a in PartyAddon.query.filter_by(firm_id=firm.id).all()}}

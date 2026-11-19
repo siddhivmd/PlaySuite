@@ -255,6 +255,14 @@ def _ensure_schema(app):
         # Waivers name each kid they cover (NULL = an older, name-only one).
         ("waiver_signatures", "child_ids_json", "TEXT NULL"),
         ("waiver_signatures", "request_id", "INT NULL"),
+        # Private and shared (non-private) parties: the kind on each booking
+        # (backfilled once from its package, see after_add below), the
+        # branch's shared play area room, and how many shared parties a slot
+        # may hold. "private" / not shared is the truth for every row on
+        # record: until now every booking took a room of its own.
+        ("party_bookings", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
+        ("party_rooms", "shared", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("fm_settings", "party_shared_per_slot", "INT NOT NULL DEFAULT 4"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
@@ -274,6 +282,16 @@ def _ensure_schema(app):
     # again afterwards, so switching a zone off (or on) later is not undone by
     # the next restart. The pilot zone is matched by its immutable code.
     after_add = {
+        # Each booking takes its package's kind, once, when the column is
+        # added. Not on every start: a package switched between private and
+        # shared later must not rewrite the kind of parties already booked.
+        ("party_bookings", "category"): (
+            "UPDATE party_bookings SET category = "
+            "(SELECT p.category FROM party_packages p WHERE p.id = party_bookings.package_id) "
+            "WHERE package_id IS NOT NULL AND EXISTS (SELECT 1 FROM party_packages p "
+            "WHERE p.id = party_bookings.package_id AND p.category IS NOT NULL "
+            "AND p.category <> party_bookings.category)"
+        ),
         ("system_config", "new_features"): (
             "UPDATE system_config SET new_features = 1 "
             "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
@@ -404,10 +422,11 @@ def _ensure_firms(app):
             # Funkey Monkey modules: each branch gets its default catalogue
             # (passes, waiver, party rooms/packages, café & retail products)
             # the first time it starts; later edits are never overwritten.
-            from .services.fm_seed import ensure_catalog, ensure_merch_and_gifts
+            from .services.fm_seed import ensure_catalog, ensure_merch_and_gifts, ensure_shared_area
             for firm in Firm.query.order_by(Firm.id).all():
                 ensure_catalog(firm)
                 ensure_merch_and_gifts(firm.id)
+                ensure_shared_area(firm.id)
     except Exception as exc:  # never let this block app startup
         app.logger.warning("Firm bootstrap skipped: %s", exc)
 

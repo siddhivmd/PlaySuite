@@ -6,6 +6,15 @@ Times are the branch's local (IST) wall-clock: ``party_date`` plus the slot's
 for pending holds and live bookings and cleared on expiry / cancellation — so
 no two bookings can ever hold the same room, date and slot.
 
+Two kinds of party, from the package (``PartyPackage.category``, kept on the
+booking as ``PartyBooking.category``): a **private** party has a room to
+itself, exactly as above; a **shared** ("non_private") party is held in the
+branch's shared play area (the one ``PartyRoom.shared`` room) alongside other
+visitors. A shared booking takes no slot lock: instead at most
+``FmSettings.party_shared_per_slot`` live shared parties share one date and
+slot. A private party never uses the shared area, and a shared one never a
+private room.
+
 Prices are GST-inclusive and always computed here, never taken from a client.
 """
 import json
@@ -20,6 +29,7 @@ from ..extensions import db
 from ..fm_models import (
     PARTY_ACTIVE_STATUSES, BlackoutDate, PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot,
 )
+from ..fm_models import FmSettings
 from ..models import Firm
 from . import fm_common as fm
 from . import payment_gateway
@@ -29,6 +39,8 @@ SOURCE = "party_booking"
 BOOKED_STATUSES = ("partially_paid", "confirmed", "completed")
 LIVE_STATUSES = PARTY_ACTIVE_STATUSES  # pending, partially_paid, confirmed, completed
 COUNTER_HOLD_HOURS = 24
+PRIVATE, SHARED = "private", "non_private"
+CATEGORY_LABELS = {PRIVATE: "Private", SHARED: "Shared"}
 # Staff may book further ahead than the online window, but not without limit
 # (a typo'd 2099 used to be accepted). The online window wins if it is longer.
 STAFF_MAX_DAYS_AHEAD = 365
@@ -89,6 +101,61 @@ def fmt_time(hhmm):
     return t.strftime("%I:%M %p").lstrip("0")
 
 
+# ── Private and shared parties ─────────────────────────────────────────────
+
+def category_of(row):
+    """"private" or "non_private" for a package or a booking."""
+    return SHARED if (getattr(row, "category", None) or PRIVATE) == SHARED else PRIVATE
+
+
+def is_shared(row):
+    return category_of(row) == SHARED
+
+
+def holds_place(booking):
+    """Whether ``booking`` still has its place: a private party through its
+    slot lock, a shared one by being live (shared parties take no lock)."""
+    if is_shared(booking):
+        return booking.status in LIVE_STATUSES
+    return booking.slot_lock is not None
+
+
+def kind_note(booking):
+    """What the customer is told about where the party is held."""
+    if is_shared(booking):
+        return "Your party is in our shared play area, alongside other visitors."
+    return f"The {booking.room_name or 'party room'} is yours alone for the party."
+
+
+def shared_room(firm_id):
+    """The branch's shared play area (made at start-up; made here too if a
+    branch somehow has none)."""
+    room = PartyRoom.query.filter_by(firm_id=firm_id, shared=True, active=True).order_by(PartyRoom.id).first()
+    if room is None:
+        from .fm_seed import ensure_shared_area
+        room = ensure_shared_area(firm_id)
+    return room
+
+
+def private_rooms(firm_id, include_inactive=False):
+    return [r for r in _active(PartyRoom, firm_id, include_inactive) if not r.shared]
+
+
+def shared_limit(settings):
+    return max(1, int(settings.party_shared_per_slot or 4))
+
+
+def _shared_live(firm_id, day, slot_id=None, exclude_id=None):
+    query = PartyBooking.query.filter(PartyBooking.firm_id == firm_id, PartyBooking.party_date == day,
+                                      PartyBooking.category == SHARED,
+                                      PartyBooking.status.in_(LIVE_STATUSES))
+    if slot_id is not None:
+        query = query.filter(PartyBooking.slot_id == slot_id)
+    if exclude_id is not None:
+        query = query.filter(PartyBooking.id != exclude_id)
+    return query.order_by(PartyBooking.id).all()
+
+
 # ── Holds ──────────────────────────────────────────────────────────────────
 
 def release_lapsed_holds(firm_id=None, now=None):
@@ -144,7 +211,7 @@ def catalog(firm_id, include_inactive=False):
         "packages": [p.to_dict() for p in _active(PartyPackage, firm_id, include_inactive)],
         "themes": [a.to_dict() for a in addons if a.kind == "theme"],
         "services": [a.to_dict() for a in addons if a.kind == "service"],
-        "rooms": [r.to_dict() for r in _active(PartyRoom, firm_id, include_inactive)],
+        "rooms": [r.to_dict() for r in private_rooms(firm_id, include_inactive)],
         "slots": [s.to_dict() for s in slots_for(firm_id, include_inactive)],
         "rules": rules(settings),
     }
@@ -161,6 +228,7 @@ def rules(settings):
         "freeCancelDays": settings.party_free_cancel_days,
         "openTime": settings.party_open_time,
         "closeTime": settings.party_close_time,
+        "sharedPerSlot": shared_limit(settings),
         "cancellationPolicy": cancellation_text(settings),
     }
 
@@ -234,7 +302,7 @@ def day_availability(firm_id, day, *, override=False, with_bookings=False):
     release_lapsed_holds(firm_id)
     settings = fm.get_settings(firm_id)
     now = now_ist()
-    rooms = _active(PartyRoom, firm_id)
+    rooms = private_rooms(firm_id)
     slots = slots_for(firm_id)
     blackouts = _blackouts(firm_id, day, day)
     bookings = _live_bookings(firm_id, day, day)
@@ -265,10 +333,43 @@ def day_availability(firm_id, day, *, override=False, with_bookings=False):
 
 
 def _board_chip(b):
-    return {"id": b.id, "bookingNumber": b.booking_number, "status": b.status,
+    return {"id": b.id, "bookingNumber": b.booking_number, "status": b.status, "category": category_of(b),
             "birthdayChild": b.birthday_child, "parentName": b.parent_name, "kidsCount": b.kids_count,
             "packageName": b.package_name, "themeName": b.theme_name, "balanceDue": b.balance_due,
             "attention": b.attention}
+
+
+def shared_availability(firm_id, day, *, override=False, with_bookings=False, exclude_id=None, release=True):
+    """The shared play area's slots for ``day``: each with its status (as a
+    room cell's, plus "full"), how many shared parties it holds and how many
+    more it takes ("N of M parties"). ``exclude_id`` leaves one booking out
+    of the count (the one being moved). Releases lapsed holds first, unless
+    the caller already did (and holds the shared lock: that would commit)."""
+    if release:
+        release_lapsed_holds(firm_id)
+    settings = fm.get_settings(firm_id)
+    now = now_ist()
+    room = shared_room(firm_id)
+    limit = shared_limit(settings)
+    blackouts = _blackouts(firm_id, day, day)
+    by_slot = {}
+    for b in _shared_live(firm_id, day, exclude_id=exclude_id):
+        by_slot.setdefault(b.slot_id, []).append(b)
+    out = []
+    for slot in slots_for(firm_id):
+        if str(day.weekday()) not in (slot.weekdays or ""):
+            continue
+        status, _ = _cell_status(day, slot, room, settings, blackouts, {}, now, override)
+        booked = by_slot.get(slot.id, [])
+        if status in ("available", "too_soon") and len(booked) >= limit:
+            status = "full"
+        entry = {**slot.to_dict(), "display": f"{fmt_time(slot.start_time)} – {fmt_time(slot.end_time)}",
+                 "status": status, "booked": len(booked), "limit": limit, "left": max(0, limit - len(booked))}
+        if with_bookings:
+            entry["bookings"] = [_board_chip(b) for b in booked]
+        out.append(entry)
+    return {"roomId": room.id, "roomName": room.name, "limit": limit, "slots": out,
+            "available": sum(1 for s in out if s["status"] == "available")}
 
 
 def month_calendar(firm_id, year, month, override=False):
@@ -277,7 +378,7 @@ def month_calendar(firm_id, year, month, override=False):
     now = now_ist()
     first = date(year, month, 1)
     last = (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1))
-    rooms = _active(PartyRoom, firm_id)
+    rooms = private_rooms(firm_id)
     slots = slots_for(firm_id)
     blackouts = _blackouts(firm_id, first, last)
     bookings = _live_bookings(firm_id, first, last)
@@ -359,7 +460,7 @@ def price(firm_id, *, day, package, kids, adults, theme=None, services=(), room=
     settings = fm.get_settings(firm_id)
     kids = _int(kids, "the number of children", 1, package.max_kids)
     adults = _int(adults or 0, "the number of adults", 0, 500)
-    if room is not None:
+    if room is not None and not room.shared:
         if kids > room.max_kids:
             raise PartyError(f"The {room.name} fits up to {room.max_kids} children. Please reduce the number of "
                              f"children or choose another room.")
@@ -408,7 +509,7 @@ def resolve_selection(firm_id, data, *, need_slot=True):
     """Looks up and validates everything a quote/hold names."""
     day = parse_day(data.get("date"))
     package = _get(PartyPackage, firm_id, data.get("packageId"), "package")
-    room = _get(PartyRoom, firm_id, data.get("roomId"), "room") if (need_slot or data.get("roomId")) else None
+    room = _room_for(firm_id, package, data.get("roomId"), need_slot)
     slot = _get(PartySlot, firm_id, data.get("slotId"), "time slot") if (need_slot or data.get("slotId")) else None
     theme = None
     if data.get("themeId") not in (None, ""):
@@ -425,6 +526,66 @@ def resolve_selection(firm_id, data, *, need_slot=True):
             seen.add(svc.id)
             services.append(svc)
     return day, package, room, slot, theme, services
+
+
+def _room_for(firm_id, package, room_id, need_slot):
+    """The room a package is booked in: a shared package always goes in the
+    shared play area (the client need not name it), a private one in the
+    private room named. Mixing them up is refused."""
+    if is_shared(package):
+        room = _get(PartyRoom, firm_id, room_id, "room") if room_id not in (None, "") else None
+        if room is not None and not room.shared:
+            raise PartyError(f"The {package.name} package is a shared party, held in the shared play area rather "
+                             f"than a room of its own. Please choose a time in the shared play area.")
+        return room if room is not None else (shared_room(firm_id) if need_slot else None)
+    if not need_slot and room_id in (None, ""):
+        return None
+    room = _get(PartyRoom, firm_id, room_id, "room")
+    if room.shared:
+        raise PartyError(f"The {package.name} package is a private party, so it needs a room of its own. Please "
+                         f"choose one of the party rooms, or a shared package for the shared play area.")
+    return room
+
+
+def _slot_messages(settings, override):
+    min_days = settings.party_min_days_ahead
+    return {
+        "held": "Someone else is completing a booking for this slot right now. Please choose another slot.",
+        "booked": "This slot has just been booked by someone else. Please choose another slot.",
+        "blackout": "The venue is closed for parties on this date. Please choose another date.",
+        "past": "This slot has already started. Please choose a later slot.",
+        "too_soon": (f"Online bookings must be made at least {min_days} day{'s' if min_days != 1 else ''} "
+                     f"in advance. Please choose a later date, or call us to book sooner."),
+        "too_far": (f"Bookings can be taken up to {staff_max_days_ahead(settings)} days in advance. "
+                    f"Please choose an earlier date." if override else
+                    f"Online bookings open {settings.party_max_days_ahead} days in advance. "
+                    f"Please choose an earlier date."),
+        "closed": "This slot is not offered on this day. Please choose another slot.",
+    }
+
+
+def _shared_problem(firm_id, day, slot, settings, override, exclude_id=None):
+    """Why a shared party can't go in ``slot`` on ``day``, or None."""
+    data = shared_availability(firm_id, day, override=override, exclude_id=exclude_id, release=False)
+    entry = next((s for s in data["slots"] if s["id"] == slot.id), None)
+    if entry is None:
+        return "This time slot is not offered on this day. Please choose another slot."
+    if entry["status"] == "available":
+        return None
+    if entry["status"] == "full":
+        booked = entry["booked"]
+        return (f"We are sorry, but the shared play area already has {booked} "
+                f"part{'y' if booked == 1 else 'ies'} at this time, which is as many as we can take. "
+                f"Please choose another time or date.")
+    return _slot_messages(settings, override).get(entry["status"],
+                                                  "This slot is not available. Please choose another slot.")
+
+
+def _serialise_shared(firm_id):
+    """Shared parties have no unique slot lock, so two bookings made at once
+    are taken one after the other: both lock the branch's settings row
+    (MySQL; SQLite runs one writer at a time anyway)."""
+    db.session.query(FmSettings).filter_by(firm_id=firm_id).with_for_update().first()
 
 
 def _id_list(value):
@@ -505,13 +666,22 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
     release_lapsed_holds(firm.id)
     settings = fm.get_settings(firm.id)
     day, package, room, slot, theme, services = resolve_selection(firm.id, data)
-    availability = day_availability(firm.id, day, override=override)
-    cell = None
-    for s in availability["slots"]:
-        if s["id"] == slot.id:
-            cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
-    if cell is None:
-        raise PartyError("This time slot is not offered on this day. Please choose another slot.", 409)
+    shared = is_shared(package)
+    if shared:
+        # Lapsed holds were released above; lock, then count.
+        _serialise_shared(firm.id)
+        problem = _shared_problem(firm.id, day, slot, settings, override)
+        if problem:
+            raise PartyError(problem, 409)
+        cell = {"status": "available"}
+    else:
+        availability = day_availability(firm.id, day, override=override)
+        cell = None
+        for s in availability["slots"]:
+            if s["id"] == slot.id:
+                cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
+        if cell is None:
+            raise PartyError("This time slot is not offered on this day. Please choose another slot.", 409)
     if cell["status"] != "available":
         # The same parent retrying their own unpaid hold gets it back.
         mine = PartyBooking.query.filter_by(slot_lock=lock_key(room.id, day, slot.id), status="pending").first()
@@ -520,20 +690,7 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
             mine.status, mine.slot_lock = "expired", None
             db.session.commit()
         else:
-            min_days = settings.party_min_days_ahead
-            messages = {
-                "held": "Someone else is completing a booking for this slot right now. Please choose another slot.",
-                "booked": "This slot has just been booked by someone else. Please choose another slot.",
-                "blackout": "The venue is closed for parties on this date. Please choose another date.",
-                "past": "This slot has already started. Please choose a later slot.",
-                "too_soon": (f"Online bookings must be made at least {min_days} day{'s' if min_days != 1 else ''} "
-                             f"in advance. Please choose a later date, or call us to book sooner."),
-                "too_far": (f"Bookings can be taken up to {staff_max_days_ahead(settings)} days in advance. "
-                            f"Please choose an earlier date." if override else
-                            f"Online bookings open {settings.party_max_days_ahead} days in advance. "
-                            f"Please choose an earlier date."),
-                "closed": "This slot is not offered on this day. Please choose another slot.",
-            }
+            messages = _slot_messages(settings, override)
             raise PartyError(messages.get(cell["status"], "This slot is not available. Please choose another slot."),
                              409)
 
@@ -554,8 +711,8 @@ def create_booking(firm, data, *, source="online", override=False, client_ip=Non
     booking = PartyBooking(
         firm_id=firm.id,
         booking_number=fm.next_number(PartyBooking, PartyBooking.booking_number, "PTY", firm),
-        public_token=fm.new_token(), status="pending", source=source,
-        slot_lock=lock_key(room.id, day, slot.id),
+        public_token=fm.new_token(), status="pending", source=source, category=category_of(package),
+        slot_lock=None if shared else lock_key(room.id, day, slot.id),
         room_id=room.id, room_name=room.name, party_date=day, slot_id=slot.id,
         start_time=slot.start_time, end_time=slot.end_time,
         birthday_child=child, child_age=age, customer_id=customer.id,
@@ -596,7 +753,17 @@ def _lock(booking):
 
 
 def _retake_lock(booking):
-    """A pending booking whose hold lapsed: take the slot back if still free."""
+    """A pending booking whose hold lapsed: take the slot back if still free
+    (a shared party: if the shared play area still has room at that time)."""
+    if is_shared(booking):
+        _serialise_shared(booking.firm_id)
+        settings = fm.get_settings(booking.firm_id)
+        taken = len(_shared_live(booking.firm_id, booking.party_date, booking.slot_id, exclude_id=booking.id))
+        if taken >= shared_limit(settings):
+            return False
+        if booking.status == "expired":
+            booking.status = "pending"
+        return True
     key = lock_key(booking.room_id, booking.party_date, booking.slot_id)
     holder = PartyBooking.query.filter(PartyBooking.slot_lock == key, PartyBooking.id != booking.id).first()
     if holder is not None:
@@ -632,7 +799,7 @@ def _flag_overpaid(booking):
 def _after_payment(booking, amount, first_payment):
     booking.amount_paid = fm.money(fm.money(booking.amount_paid) + amount)
     if booking.status in ("pending", "expired", "partially_paid", "confirmed"):
-        if booking.slot_lock is None and not _retake_lock(booking):
+        if not holds_place(booking) and not _retake_lock(booking):
             # Money that landed anyway (a webhook racing the hold expiring):
             # never lost, never pretending the slot is held — the parent's page
             # says so (public_view "slotLost") and staff are flagged.
@@ -702,7 +869,7 @@ def payable_problem(order):
         return CANCELLED_UNPAYABLE
     lapsed = booking.status == "pending" and booking.hold_expires_at is not None \
         and booking.hold_expires_at < datetime.utcnow()
-    if booking.status == "expired" or booking.slot_lock is None or lapsed:
+    if booking.status == "expired" or not holds_place(booking) or lapsed:
         return ("Your slot hold expired before the payment was made, so the payment has been stopped and no money "
                 "was taken. Please open your booking to check whether the slot is still free.")
     balance = booking.balance_due
@@ -729,7 +896,7 @@ def start_online_payment(booking, option):
         if booking.hold_expires_at and booking.hold_expires_at < datetime.utcnow() and booking.status == "pending" \
                 and fm.money(booking.amount_paid) <= 0:
             booking.status, booking.slot_lock = "expired", None
-        if booking.slot_lock is None:
+        if not holds_place(booking):
             if not _retake_lock(booking):
                 db.session.commit()
                 raise PartyError("We are sorry, but your hold expired and the slot has since been booked by someone "
@@ -807,19 +974,40 @@ def reschedule(booking, data, override=True):
     _editable(booking)
     firm_id = booking.firm_id
     day = parse_day(data.get("date"))
-    room = _get(PartyRoom, firm_id, data.get("roomId"), "room")
     slot = _get(PartySlot, firm_id, data.get("slotId"), "time slot")
-    key = lock_key(room.id, day, slot.id)
-    if key == booking.slot_lock:
-        raise PartyError("This is already the booking's current slot. Please choose a different date, room or time.")
-    availability = day_availability(firm_id, day, override=override)
-    cell = None
-    for s in availability["slots"]:
-        if s["id"] == slot.id:
-            cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
-    if cell is None or cell["status"] != "available":
-        raise PartyError("The selected slot is not free. Please choose another slot.", 409)
     package = db.session.get(PartyPackage, booking.package_id) if booking.package_id else None
+    if is_shared(booking):
+        # A shared party moves within the shared play area only.
+        room = shared_room(firm_id)
+        if data.get("roomId") not in (None, ""):
+            chosen = _get(PartyRoom, firm_id, data.get("roomId"), "room")
+            if not chosen.shared:
+                raise PartyError("This is a shared party, held in the shared play area. Please choose a time in "
+                                 "the shared play area, not a room.")
+        if day == booking.party_date and slot.id == booking.slot_id and room.id == booking.room_id:
+            raise PartyError("This is already the booking's current slot. Please choose a different date or time.")
+        release_lapsed_holds(firm_id)
+        _serialise_shared(firm_id)
+        problem = _shared_problem(firm_id, day, slot, fm.get_settings(firm_id), override, exclude_id=booking.id)
+        if problem:
+            raise PartyError(problem, 409)
+        key = None
+    else:
+        room = _get(PartyRoom, firm_id, data.get("roomId"), "room")
+        if room.shared:
+            raise PartyError("This is a private party, so it needs a room of its own. Please choose one of the "
+                             "party rooms.")
+        key = lock_key(room.id, day, slot.id)
+        if key == booking.slot_lock:
+            raise PartyError("This is already the booking's current slot. Please choose a different date, room or "
+                             "time.")
+        availability = day_availability(firm_id, day, override=override)
+        cell = None
+        for s in availability["slots"]:
+            if s["id"] == slot.id:
+                cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
+        if cell is None or cell["status"] != "available":
+            raise PartyError("The selected slot is not free. Please choose another slot.", 409)
     if package is None:
         raise PartyError("This booking's package no longer exists. Please modify the booking to choose a current "
                          "package first.")
@@ -872,12 +1060,22 @@ def modify(booking, data):
         if email and not is_valid_email(email):
             raise PartyError("Please enter a valid email address.")
     room = db.session.get(PartyRoom, booking.room_id)
+    move = None
+    if category_of(package) != category_of(booking):
+        move = _kind_change(booking, package, data)
+        room = move["room"]
     priced = price(firm_id, day=booking.party_date, package=package, kids=data.get("kids", booking.kids_count),
                    adults=data.get("adults", booking.adults_count), theme=theme, services=services, room=room)
     before = {"kids": booking.kids_count, "adults": booking.adults_count, "package": booking.package_name,
               "theme": booking.theme_name, "addons": [a["name"] for a in booking.addons],
               "total": fm.money(booking.total)}
     _apply_pricing(booking, priced, package, theme)
+    if move is not None:
+        before["kind"] = category_of(booking)
+        before["room"] = booking.room_name
+        booking.category = category_of(package)
+        booking.room_id, booking.room_name = move["room"].id, move["room"].name
+        booking.slot_lock = move["lock"]
     for key, attr, label, limit in (("parentName", "parent_name", "the parent's name", 200),
                                     ("childName", "birthday_child", "the child's name", 120),
                                     ("notes", "notes", "the notes", 1000),
@@ -889,15 +1087,53 @@ def modify(booking, data):
     fm.audit("party.modify", "party_booking", booking.id, firm_id=firm_id, before=before,
              after={"kids": booking.kids_count, "adults": booking.adults_count, "package": booking.package_name,
                     "theme": booking.theme_name, "addons": [a["name"] for a in booking.addons],
-                    "total": fm.money(booking.total)})
-    db.session.commit()
+                    "total": fm.money(booking.total), "kind": category_of(booking), "room": booking.room_name})
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        raise PartyError("This room has just been taken by another booking. Please choose another room.", 409)
     return booking
+
+
+def _kind_change(booking, package, data):
+    """A modify that switches the package between private and shared moves
+    the party: into the shared play area (if it still has room at that time),
+    or into the private room named by ``roomId`` (if free). Returns the new
+    room and slot lock; changes nothing itself."""
+    firm_id = booking.firm_id
+    if not holds_place(booking):
+        raise PartyError("This booking no longer holds its time slot. Please reschedule it first.", 409)
+    slot = db.session.get(PartySlot, booking.slot_id)
+    if slot is None:
+        raise PartyError("This booking's time slot no longer exists. Please reschedule it first.", 409)
+    if is_shared(package):
+        release_lapsed_holds(firm_id)
+        _serialise_shared(firm_id)
+        problem = _shared_problem(firm_id, booking.party_date, slot, fm.get_settings(firm_id), True,
+                                  exclude_id=booking.id)
+        if problem:
+            raise PartyError(problem, 409)
+        return {"room": shared_room(firm_id), "lock": None}
+    if data.get("roomId") in (None, ""):
+        raise PartyError(f"The {package.name} package is a private party, so it needs a room of its own. Please "
+                         f"choose a free room for it.")
+    room = _room_for(firm_id, package, data.get("roomId"), True)
+    availability = day_availability(firm_id, booking.party_date, override=True)
+    cell = None
+    for s in availability["slots"]:
+        if s["id"] == slot.id:
+            cell = next((c for c in s["rooms"] if c["roomId"] == room.id), None)
+    if cell is None or cell["status"] != "available":
+        raise PartyError(f"The {room.name} is not free at this time. Please choose another room, or reschedule "
+                         f"the party.", 409)
+    return {"room": room, "lock": lock_key(room.id, booking.party_date, slot.id)}
 
 
 def _restatus(booking):
     # A pending booking that already holds money and has a slot again — staff
     # moved a late payer (whose slot was taken) to a free one — is booked now.
-    paid_hold = booking.status == "pending" and booking.slot_lock is not None and net_paid(booking) > 0
+    paid_hold = booking.status == "pending" and holds_place(booking) and net_paid(booking) > 0
     if booking.status in ("partially_paid", "confirmed") or paid_hold:
         booking.status = "confirmed" if net_paid(booking) >= fm.money(booking.total) else "partially_paid"
         if paid_hold:
@@ -1114,12 +1350,14 @@ def public_view(booking):
     # Money taken for a hold whose slot went to someone else (a payment that
     # raced the hold expiring): the page must say exactly that, never "your
     # slot is held" (QA-02).
-    slot_lost = booking.status in ("pending", "expired") and booking.slot_lock is None and net_paid(booking) > 0
+    slot_lost = booking.status in ("pending", "expired") and not holds_place(booking) and net_paid(booking) > 0
     data["slotLost"] = slot_lost
     data["holdSecondsLeft"] = (max(0, int((booking.hold_expires_at - datetime.utcnow()).total_seconds()))
                                if booking.status == "pending" and booking.hold_expires_at and not slot_lost
                                else None)
-    data["slotHeld"] = booking.slot_lock is not None
+    data["slotHeld"] = holds_place(booking)
+    data["kindLabel"] = CATEGORY_LABELS[category_of(booking)]
+    data["kindNote"] = kind_note(booking)
     data["display"] = {"date": fmt_day(booking.party_date),
                        "time": f"{fmt_time(booking.start_time)} – {fmt_time(booking.end_time)}"}
     data["policy"] = cancellation_text(fm.get_settings(booking.firm_id))

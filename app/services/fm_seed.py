@@ -217,3 +217,34 @@ def ensure_merch_and_gifts(firm_id):
     if gifts is not None and gifts.active and not Product.query.filter_by(category_id=gifts.id, active=True).first():
         gifts.active = False
     db.session.commit()
+
+
+SHARED_AREA_NAME = "Shared play area"
+
+
+def ensure_shared_area(firm_id):
+    """Every branch has exactly one active "Shared play area" room, where its
+    non-private (shared) parties are held. Makes it when missing, switches it
+    back on if it was switched off, and switches off any extra shared rooms.
+    Safe to run on every start; commits only when it changed something.
+    Returns the shared room."""
+    rows = PartyRoom.query.filter_by(firm_id=firm_id, shared=True).order_by(PartyRoom.id).all()
+    changed = False
+    if not rows:
+        room = PartyRoom(firm_id=firm_id, name=SHARED_AREA_NAME, shared=True, active=True, sort_order=999,
+                         description="The main play arena, shared with other visitors", max_kids=500,
+                         max_guests=1000, color="#14B8A6")
+        db.session.add(room)
+        changed = True
+    else:
+        room = rows[0]  # the oldest: existing shared bookings point at it
+        if not room.active:
+            room.active = True
+            changed = True
+        for extra in rows:
+            if extra is not room and extra.active:
+                extra.active = False
+                changed = True
+    if changed:
+        db.session.commit()
+    return room

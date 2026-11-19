@@ -237,6 +237,7 @@ body.fm-public {
 .fm-badge-brand { background: var(--fm-brand-soft); color: var(--fm-brand-ink); }
 .fm-badge-banana { background: var(--fm-banana-soft); color: #7a5600; }
 .fm-badge-coral { background: var(--fm-coral-soft); color: #9a2d1b; }
+.fm-badge-violet { background: #ede8fb; color: #6d4ad6; }
 .fm-alert {
   border-radius: var(--fm-radius-sm); padding: 12px 14px; font-size: .95rem;
   background: var(--fm-sky-soft); color: #1d4a99; border: 1px solid #cbdaf7;

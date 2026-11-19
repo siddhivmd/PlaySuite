@@ -11,7 +11,7 @@ from ..models import Firm
 # Rows that describe one thing per branch: kept side by side, tagged.
 TAGGED_LISTS = {"upcoming", "recent", "alerts", "refunds", "inventory"}
 # Rows combined by a key, their numbers added.
-KEYED_LISTS = {"passes": "name", "products": "name", "byPackage": "name", "topCustomers": "customerId"}
+KEYED_LISTS = {"passes": "name", "products": "name", "byPackage": "name", "byCategory": "name", "topCustomers": "customerId"}
 # Values that are not quantities.
 KEEP_FIRST = {"date", "from", "to", "month", "name", "code"}
 

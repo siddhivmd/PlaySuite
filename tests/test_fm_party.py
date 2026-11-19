@@ -24,7 +24,8 @@ def _day(weekday_wanted, min_ahead=5):
 @pytest.fixture
 def setup(app, firms):
     firm = firms[0]
-    rooms = PartyRoom.query.filter_by(firm_id=firm.id).order_by(PartyRoom.sort_order).all()
+    # The private party rooms (not the shared play area, where shared parties go).
+    rooms = PartyRoom.query.filter_by(firm_id=firm.id, shared=False).order_by(PartyRoom.sort_order).all()
     slots = sorted(PartySlot.query.filter_by(firm_id=firm.id).all(), key=lambda s: s.start_time)
     packages = {p.name: p for p in PartyPackage.query.filter_by(firm_id=firm.id).all()}
     addons = {a.name: a for a in PartyAddon.query.filter_by(firm_id=firm.id).all()}

@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from flask import Blueprint, Response, g, jsonify, render_template, request
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from ..extensions import db
 from ..fm_models import BlackoutDate, PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot
@@ -237,6 +237,9 @@ def staff_board():
     try:
         day = pb.parse_day(request.args.get("date") or pb.now_ist().date().isoformat())
         data = pb.day_availability(g.firm_id, day, override=True, with_bookings=True)
+        # The shared play area: its slots with "N of M parties" and the
+        # shared parties in each (non-private packages are booked here).
+        data["shared"] = pb.shared_availability(g.firm_id, day, override=True, with_bookings=True)
     except fm.FmError as exc:
         return _err(exc)
     rows = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,
@@ -247,6 +250,8 @@ def staff_board():
         "kids": sum(b.kids_count for b in rows if b.status != "pending"),
         "value": fm.money(sum(float(b.total) for b in rows if b.status != "pending")),
         "balanceDue": fm.money(sum(max(b.balance_due, 0) for b in rows if b.status != "pending")),
+        "private": len([b for b in rows if b.status != "pending" and not pb.is_shared(b)]),
+        "shared": len([b for b in rows if b.status != "pending" and pb.is_shared(b)]),
     }
     return jsonify(data)
 
@@ -275,6 +280,13 @@ def staff_bookings():
             query = query.filter(PartyBooking.party_date <= pb.parse_day(request.args["to"]))
     except fm.FmError as exc:
         return _err(exc)
+    category = request.args.get("category") or ""
+    if category in ("shared", "non_private"):
+        query = query.filter(PartyBooking.category == pb.SHARED)
+    elif category == "private":
+        query = query.filter(PartyBooking.category != pb.SHARED)
+    elif category not in ("", "all"):
+        return jsonify({"error": "Please choose all, private or shared parties."}), 400
     status = request.args.get("status")
     if status == "upcoming":
         query = query.filter(PartyBooking.status.in_(("pending", "partially_paid", "confirmed")))
@@ -705,8 +717,11 @@ def blackout_create():
             raise pb.PartyError("This date is already closed" + ("" if room_id is None else " for this room") + ".", 409)
     except fm.FmError as exc:
         return _err(exc)
+    # Live parties that day: private ones hold a slot lock, shared ones none.
     clash = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,
-                                      PartyBooking.slot_lock.isnot(None))
+                                      or_(PartyBooking.slot_lock.isnot(None),
+                                          and_(PartyBooking.category == pb.SHARED,
+                                               PartyBooking.status.in_(pb.LIVE_STATUSES))))
     if room_id:
         clash = clash.filter(PartyBooking.room_id == room_id)
     row = BlackoutDate(firm_id=g.firm_id, date=day, room_id=room_id, reason=reason)

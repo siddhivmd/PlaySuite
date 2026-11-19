@@ -97,6 +97,7 @@ function renderTab() {
   } else if (tab === 'parties') {
     const p = d.parties;
     body.innerHTML = `<div class="fm-kpis">${Object.entries(p.byStatus).map(([s, n]) => `<div class="fm-kpi"><div class="fm-kpi-label">${fmTag(s)}</div><div class="fm-kpi-value">${n}</div></div>`).join('') || '<div class="fm-page-sub">There are no parties in this period.</div>'}</div>`
+      + table(['Kind of party', 'Bookings', 'Booked value'], (p.byCategory || []).map((r) => `<tr><td class="adm-fw-600">${r.category === 'non_private' ? '<span class="fm-tag fm-tag-green">🎪 Shared</span>' : '<span class="fm-tag fm-tag-violet">🔒 Private</span>'}</td><td>${r.count}</td><td class="fm-num">${money(r.value)}</td></tr>`).join(''), 'party-kinds.csv', (p.byCategory || []).map((r) => [r.name, r.count, r.value]))
       + table(['Package', 'Bookings', 'Booked value'], p.byPackage.map((r) => `<tr><td class="adm-fw-600">${escapeHtml(r.name)}</td><td>${r.count}</td><td class="fm-num">${money(r.value)}</td></tr>`).join(''), 'party-packages.csv', p.byPackage.map((r) => [r.name, r.count, r.value]))
       + `<div class="fm-grid fm-grid-2">` + table(['Theme', 'Bookings'], p.themes.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-themes.csv', p.themes)
       + table(['Add-on', 'Bookings'], p.addons.map(([n, c]) => `<tr><td>${escapeHtml(n)}</td><td>${c}</td></tr>`).join(''), 'party-addons.csv', p.addons) + `</div>`;
