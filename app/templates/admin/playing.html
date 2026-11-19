@@ -308,11 +308,11 @@ function renderFilteredPlaying() {
     const cancelBtn = (canManage && remainingMs > 0)
       ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askCancel(${item.id})"><i class="bi bi-x-circle"></i> Cancel/Refund</button>`
       : '';
-    // A kid in on a gate ticket or wristband leaves through the gate (the exit
-    // scan checks them out and asks about the return gift). Only a manager
-    // may check them out here: a lost band, or the scanner down.
+    // A kid in on a gate ticket leaves through the gate (the exit
+    // checks them out and asks about the return gift). Only a manager
+    // may check them out here, if the gate cannot.
     const checkoutBtn = (item.gateInside && !canManage)
-      ? `<span class="adm-status-pill" title="Scan their ticket or wristband out at the gate"><i class="bi bi-door-open"></i> Exits at gate</span>`
+      ? `<span class="adm-status-pill" title="Check them out at the gate with the parent's mobile or the ticket number"><i class="bi bi-door-open"></i> Exits at gate</span>`
       : `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>`;
     const tr = document.createElement('tr');
     tr.className = statusClass;
@@ -355,7 +355,7 @@ const LEAVING_CHOICES = [
 ];
 function updateLeavingNote(value) {
   document.getElementById('ccLeavingNote').textContent = value === 'return'
-    ? 'Their time left is kept: scan the ticket at the gate when they come back (uses one re-entry).'
+    ? 'Their time left is kept: check them in at the gate when they come back (uses one re-entry).'
     : 'The ticket is closed: the gate will not let them back in on it.';
 }
 

@@ -1,32 +1,22 @@
-"""Walk-in ticket sales, QR/barcode images and wristbands.
+"""Walk-in ticket sales.
 
 A sale at the counter writes, in one transaction:
 
 * a ``TicketOrder`` (the family, the pass, discount, GST, total, method);
-* one ``GateTicket`` per kid, carrying an unguessable ``token`` — the QR
-  code's payload is ``FMK1:<token>`` and only this server can resolve it;
+* one ``GateTicket`` per kid with a ticket number (TKT-…) and an unguessable
+  ``token``. There are no wristbands and no QR codes on tickets (no scanner
+  hardware): at the gate staff type the parent's mobile number or the ticket
+  number. ``qrPayload`` (``FMK1:<token>``) stays as an internal code the
+  gate also accepts;
 * one ``CheckinSession`` per kid, so the ticket shows on the existing Live
   Floor / Currently Playing screens and in the original play reports. Its
   ``paid_amount`` is the kid's share of the order total;
-* one ``Wristband`` per ticket (assigned at sale, printed on demand);
 * one ``Payment`` row (``source_type="ticket_order"``) for the order total.
 
 Revenue note for reports: the same money therefore appears on the
 CheckinSessions (``paid_amount``) *and* as the ticket_order Payment. A
 consolidated ledger must count ticket revenue once — from ``payments`` —
 and skip CheckinSessions that have a GateTicket (``gate_tickets.checkin_id``).
-
-Wristband hardware
-------------------
-Bands are laid out for direct-thermal wristband printers such as the Zebra
-ZD510-HC (also Zebra HC100, TSC/Honeywell PC42 with wristband cartridges):
-25 mm wide, 254 mm long media, 203/300 dpi. The print page is an HTML page
-sized with ``@page { size: 25mm 254mm }`` and printed through the browser's
-print dialog with the wristband printer as the target (driver installed,
-"actual size"). Silent one-click printing needs Zebra Browser Print or a ZPL
-print service on the counter PC — a post-demo integration; the console's
-"Send to wristband printer" button records the print and is labelled as a
-simulation until that service exists.
 """
 import re
 from datetime import datetime, timedelta
@@ -34,7 +24,7 @@ from datetime import datetime, timedelta
 from flask import g
 
 from ..extensions import db
-from ..fm_models import GateTicket, TicketOrder, TicketType, Wristband
+from ..fm_models import GateTicket, TicketOrder, TicketType
 from ..models import CheckinSession, Child
 from . import fm_common as fm
 from . import pricing
@@ -373,7 +363,7 @@ def sell(firm, admin, data):
                 from .gate import refresh
                 if not refresh(unused, now):
                     raise fm.FmError(
-                        f"{child.name} already has an unused ticket ({unused.ticket_number}). Please scan it at "
+                        f"{child.name} already has an unused ticket ({unused.ticket_number}). Please use it at "
                         f"the gate, or void it before selling a new one.", 409)
             children.append(child)
 
@@ -417,7 +407,6 @@ def sell(firm, admin, data):
             )
             db.session.add(ticket)
             db.session.flush()
-            db.session.add(Wristband(firm_id=firm.id, ticket_id=ticket.id, band_code=new_band_code()))
             tickets.append(ticket)
         for (part_method, amount), ref in zip(parts, refs + [""] * len(parts)):
             fm.record_payment(firm, source_type="ticket_order", source_id=order.id, customer_id=customer.id,
@@ -453,60 +442,13 @@ def order_payload(order):
 
 
 def ticket_payload(ticket):
-    band = wristband_for(ticket.id)
     ticket_type = db.session.get(TicketType, ticket.ticket_type_id) if ticket.ticket_type_id else None
     data = ticket.to_dict()
     data.update({
-        "qrPayload": QR_PREFIX + ticket.token,
-        "qrUrl": f"/t/{ticket.token}/qr.svg",
-        "barcodeUrl": f"/t/{ticket.token}/barcode.svg",
+        "qrPayload": QR_PREFIX + ticket.token,   # internal code the gate accepts; not shown
         "color": ticket_type.color if ticket_type else "#0E7C66",
-        "wristband": band.to_dict() if band else None,
     })
     return data
-
-
-# ── Wristbands ───────────────────────────────────────────────────────────
-
-def new_band_code():
-    for _ in range(20):
-        code = "FM-" + fm.short_code(5)
-        if not Wristband.query.filter_by(band_code=code).first():
-            return code
-    raise fm.FmError("A wristband code could not be created. Please try again.", 503)
-
-
-def wristband_for(ticket_id):
-    return (Wristband.query.filter_by(ticket_id=ticket_id, status="active")
-            .order_by(Wristband.id.desc()).first())
-
-
-def record_print(ticket, admin, template, reason=None, replace=False):
-    """Records a (simulated) wristband print. The first print is free; a
-    reprint needs a manager or a reason, and is audited either way.
-    ``replace`` voids the old band and issues a new code (lost/damaged band)."""
-    band = wristband_for(ticket.id)
-    if band is None:
-        band = Wristband(firm_id=ticket.firm_id, ticket_id=ticket.id, band_code=new_band_code())
-        db.session.add(band)
-        db.session.flush()
-    reason = (reason or "").strip()[:200]
-    if band.print_count > 0:
-        if admin.role not in fm.MANAGERS and not reason:
-            raise fm.FmError("This wristband has already been printed. Please enter a reason for the reprint, "
-                             "or ask a manager to reprint it.", 403)
-        if replace:
-            band.status = "void"
-            band = Wristband(firm_id=ticket.firm_id, ticket_id=ticket.id, band_code=new_band_code())
-            db.session.add(band)
-            db.session.flush()
-        fm.audit("wristband.reprint", "gate_ticket", ticket.id, firm_id=ticket.firm_id,
-                 band=band.band_code, reason=reason or "(manager)", replaced=replace)
-    band.template = template if template in ("standard", "compact") else "standard"
-    band.print_count += 1
-    band.last_printed_at = datetime.utcnow()
-    band.last_printed_by = fm.actor_name()
-    return band
 
 
 def masked_phone(phone):
@@ -514,7 +456,7 @@ def masked_phone(phone):
     return phone[:2] + "••••" + phone[-4:] if len(phone) >= 8 else phone
 
 
-# ── QR / barcode images ──────────────────────────────────────────────────
+# ── QR images (UPI payment and waiver links, scanned by phones) ──────────────────────────────────────────────────
 
 def qr_svg(payload, size=220):
     from reportlab.graphics import renderSVG
@@ -526,15 +468,6 @@ def qr_svg(payload, size=220):
     w, h = x1 - x0, y1 - y0
     drawing = Drawing(size, size, transform=[size / w, 0, 0, size / h, 0, 0])
     drawing.add(widget)
-    return _svg(renderSVG, drawing)
-
-
-def barcode_svg(value):
-    from reportlab.graphics import renderSVG
-    from reportlab.graphics.barcode import createBarcodeDrawing
-
-    drawing = createBarcodeDrawing("Code128", value=value, barHeight=40, barWidth=1.1,
-                                   humanReadable=True, fontSize=9, quiet=True)
     return _svg(renderSVG, drawing)
 
 

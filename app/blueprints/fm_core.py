@@ -40,7 +40,6 @@ _SETTING_FIELDS = {
     "posTabLimit": ("pos_tab_limit", int, 0, 100000),
     "posTabBlockOld": ("pos_tab_block_old", bool, None, None),
     "gateHoldUnpaidTab": ("gate_hold_unpaid_tab", bool, None, None),
-    "useWristbands": ("use_wristbands", bool, None, None),
     "upiVpa": ("upi_vpa", str, 0, 100),
     "upiPayeeName": ("upi_payee_name", str, 0, 100),
     "separateBills": ("separate_bills", bool, None, None),

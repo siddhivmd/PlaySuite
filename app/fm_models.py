@@ -79,8 +79,8 @@ class FmSettings(db.Model):
     # The gate refuses an exit scan while the kid's family has an unpaid tab
     # (a manager's manual exit still lets them out).
     gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
-    # Wristbands printed for each ticket. Off: the ticket on the parent's
-    # phone (or a printed slip), or their mobile number, is used at the gate.
+    # No longer used: wristbands were removed (no scanner hardware); the
+    # column stays so existing databases keep working.
     use_wristbands = db.Column(db.Boolean, nullable=False, default=True)
     # The branch's UPI ID (HDFC merchant VPA) and payee name: the counters show
     # a QR for the exact bill amount when UPI is chosen.
@@ -118,7 +118,6 @@ class FmSettings(db.Model):
             "posTabLimit": self.pos_tab_limit or 0,
             "posTabBlockOld": bool(self.pos_tab_block_old),
             "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
-            "useWristbands": bool(self.use_wristbands),
             "upiVpa": self.upi_vpa or "", "upiPayeeName": self.upi_payee_name or "",
             "separateBills": bool(self.separate_bills),
             "gstin": self.gstin,

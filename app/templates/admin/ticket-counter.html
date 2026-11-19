@@ -1,14 +1,14 @@
 {% extends "admin/base.html" %}
 {% block title %}Ticket Counter | Funkey Monkey{% endblock %}
-{% block description %}Sell walk-in play passes with QR tickets and wristbands.{% endblock %}
+{% block description %}Sell walk-in play passes. At the gate, the parent gives their mobile number or the ticket number.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261117w">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Ticket Counter <div class="fm-page-sub">Walk-in play passes · QR tickets · wristbands</div></div>
+    <div class="adm-topbar-title">Ticket Counter <div class="fm-page-sub">Walk-in play passes · entry by mobile number</div></div>
     <div class="adm-topbar-actions">
-      <a href="/admin/gate" class="adm-btn adm-btn-secondary"><i class="bi bi-qr-code-scan"></i> Gate scanner</a>
+      <a href="/admin/gate" class="adm-btn adm-btn-secondary"><i class="bi bi-door-open"></i> Gate</a>
       <button type="button" class="adm-btn adm-btn-secondary" id="btnNewSale"><i class="bi bi-arrow-counterclockwise"></i> New sale</button>
     </div>
   </header>
@@ -129,7 +129,7 @@
         <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnSell" style="width:100%;margin-top:12px" disabled>
           <i class="bi bi-ticket-perforated"></i> <span id="sellLabel">Take payment &amp; issue tickets</span>
         </button>
-        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The QR ticket is valid for entry until the time printed on it; play time starts at the gate.</p>
+        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The ticket is valid for entry until the time shown on it; play time starts at the gate. At the gate the parent just gives their mobile number or the ticket number.</p>
       </aside>
     </section>
 
@@ -139,8 +139,7 @@
           <h2 class="fm-panel-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-green)"></i> <span id="issuedTitle">Tickets issued</span></h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="adm-btn adm-btn-secondary" id="btnPrintTickets" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print tickets</a>
-            <a class="adm-btn adm-btn-secondary" id="btnPrintBands" target="_blank" rel="noopener"><i class="bi bi-upc-scan"></i> Print wristbands</a>
-            <a class="adm-btn adm-btn-secondary" href="/admin/gate"><i class="bi bi-qr-code-scan"></i> Go to gate</a>
+            <a class="adm-btn adm-btn-secondary" href="/admin/gate"><i class="bi bi-door-open"></i> Go to gate</a>
             <button type="button" class="adm-btn adm-btn-primary" id="btnNextSale"><i class="bi bi-plus-lg"></i> Next sale</button>
           </div>
         </div>
@@ -555,16 +554,13 @@ function showIssued(order) {
   $('issuedTitle').textContent = `${order.tickets.length} ticket${order.tickets.length > 1 ? 's' : ''} issued · ${order.orderNumber}`;
   $('issuedMeta').innerHTML = `${escapeHtml(order.ticketTypeName)} · paid ${fmMoney(order.total)} by ${fmMethod(order.paymentMethod)} · GST incl. ${fmMoney(order.taxAmount, { decimals: 2 })}`;
   $('btnPrintTickets').href = `/admin/print/tickets?order=${order.id}`;
-  $('btnPrintBands').href = `/admin/print/wristbands?order=${order.id}`;
-  $('btnPrintBands').hidden = settings.useWristbands === false;
   $('issuedList').innerHTML = order.tickets.map((t) => `
     <div class="tc-ticket" style="--pass-color:${escapeHtml(t.color)}">
       <div class="tc-ticket-head"><span>${escapeHtml(t.ticketTypeName)}</span><span>${escapeHtml(fmMinutes(t.minutes))}</span></div>
       <div class="tc-ticket-body">
-        <img src="${t.qrUrl}" alt="QR code for ${escapeHtml(t.childName)}">
         <div class="tc-ticket-name">${escapeHtml(t.childName)}</div>
-        <div class="tc-ticket-no">${escapeHtml(t.ticketNumber)}</div>
-        <div class="tc-ticket-no">Band ${escapeHtml(t.wristband ? t.wristband.bandCode : '—')} · valid till ${fmTimeDay(t.validUntil)}</div>
+        <div class="tc-ticket-name" style="font-size:1.4rem;letter-spacing:.04em">${escapeHtml(t.ticketNumber)}</div>
+        <div class="tc-ticket-no">Valid till ${fmTimeDay(t.validUntil)} · at the gate: parent's mobile or this ticket number</div>
       </div>
     </div>`).join('');
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -603,7 +599,7 @@ async function loadSales() {
       <td>${fmMethod(r.paymentMethod)}</td>
       <td>${escapeHtml(r.createdByName || '')}</td>
       <td class="adm-nowrap"><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/tickets?order=${r.id}" target="_blank" rel="noopener" title="Print tickets"><i class="bi bi-printer"></i></a>
-        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/wristbands?order=${r.id}" target="_blank" rel="noopener" title="Print wristbands" ${settings.useWristbands === false ? 'hidden' : ''}><i class="bi bi-upc-scan"></i></a></td>
+</td>
     </tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No sales yet today.</td></tr>';
 }
 

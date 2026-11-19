@@ -1,12 +1,12 @@
 {% extends "admin/base.html" %}
-{% block title %}Gate Scanner | Funkey Monkey{% endblock %}
-{% block description %}Scan QR tickets and wristbands at the entry gate.{% endblock %}
+{% block title %}Gate | Funkey Monkey{% endblock %}
+{% block description %}Let children in and out by the parent's mobile number or the ticket number.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261117g">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Gate Scanner <div class="fm-page-sub">Scan a QR ticket or wristband — the server checks every scan</div></div>
+    <div class="adm-topbar-title">Gate <div class="fm-page-sub">Type the parent's mobile number or the ticket number — the server checks every entry</div></div>
     <div class="adm-topbar-actions">
       <button type="button" class="adm-btn adm-btn-secondary" id="btnFocusMode" title="Hide the menu for a dedicated gate screen"><i class="bi bi-arrows-fullscreen"></i> Gate mode</button>
     </div>
@@ -17,26 +17,20 @@
       <div class="fm-grid">
         <div class="fm-panel">
           <form class="gt-input-row" id="scanForm" autocomplete="off">
-            <label class="fm-visually-hidden" for="scanInput">Scanned code</label>
-            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan a ticket, or type its code or the parent's mobile" autocomplete="off" spellcheck="false" autocapitalize="characters">
+            <label class="fm-visually-hidden" for="scanInput">Mobile number or ticket number</label>
+            <input type="text" class="adm-form-control" id="scanInput" placeholder="Parent's mobile number or ticket number (TKT-…)" autocomplete="off" spellcheck="false" autocapitalize="characters">
             <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg"><i class="bi bi-arrow-return-left"></i> Check</button>
           </form>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px">
             <div><span class="adm-form-label" style="margin-right:6px">Direction</span><span id="dirChoice"></span></div>
-            <button type="button" class="adm-btn adm-btn-secondary" id="btnCamera"><i class="bi bi-camera-video"></i> <span id="cameraLabel">Use camera</span></button>
             <label class="adm-text-secondary" style="display:flex;gap:6px;align-items:center;font-size:.9rem"><input type="checkbox" id="soundOn" checked> Sound</label>
           </div>
-          <div class="gt-camera adm-mt" id="cameraBox" hidden>
-            <video id="cameraVideo" playsinline muted></video>
-            <div class="gt-camera-frame" aria-hidden="true"></div>
-          </div>
-          <div class="adm-text-secondary" id="cameraNote" style="font-size:.85rem;margin-top:6px"></div>
         </div>
 
         <div class="gt-result" id="resultBox" aria-live="assertive" role="status">
-          <div class="gt-result-icon"><i class="bi bi-qr-code-scan"></i></div>
+          <div class="gt-result-icon"><i class="bi bi-door-open"></i></div>
           <div class="gt-result-word">READY</div>
-          <div class="gt-result-msg">Point the scanner at a ticket or wristband.</div>
+          <div class="gt-result-msg">Type the parent's mobile number or the ticket number.</div>
         </div>
       </div>
 
@@ -51,8 +45,8 @@
           </div>
         </div>
         <div class="fm-panel">
-          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-list-check"></i> Recent scans</h2><a href="/admin/entries" class="adm-btn adm-btn-secondary adm-btn-sm">Play sessions</a></div>
-          <ul class="gt-recent" id="recentList"><li class="adm-text-secondary">No scans yet today.</li></ul>
+          <div class="fm-panel-head"><h2 class="fm-panel-title"><i class="bi bi-list-check"></i> Recent entries &amp; exits</h2><a href="/admin/entries" class="adm-btn adm-btn-secondary adm-btn-sm">Play sessions</a></div>
+          <ul class="gt-recent" id="recentList"><li class="adm-text-secondary">No one has come through yet today.</li></ul>
         </div>
       </div>
     </div>
@@ -86,8 +80,8 @@ renderChoiceButtons($('dirChoice'), [
 ], direction, (v) => { direction = v; focusInput(); });
 
 function focusInput() { if (document.activeElement !== $('scanInput') && !document.querySelector('.adm-overlay-modal[style*="flex"]')) $('scanInput').focus(); }
-// Keep the input focused so a USB scanner (a keyboard that types the code and
-// presses Enter) always lands in it, whatever was clicked last.
+// Keep the input focused so the next mobile number or ticket number can be
+// typed straight away, whatever was clicked last.
 document.addEventListener('click', (e) => { if (!e.target.closest('input, button, select, a, label')) focusInput(); });
 setInterval(() => { if (document.visibilityState === 'visible' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((document.activeElement || {}).tagName)) focusInput(); }, 1500);
 
@@ -99,14 +93,13 @@ $('scanForm').addEventListener('submit', (e) => {
 });
 
 async function submitScan(code) {
-  // A double press of a USB scanner: one scan per code per 2.5s. (The camera
-  // has its own, stricter rule: see heldCode below.)
+  // A double press of Enter: one check per code per 2.5s.
   const now = Date.now();
   if (busy || (code === lastCode && now - lastAt < 2500)) return;
   lastCode = code; lastAt = now; busy = true;
   try {
     const res = await apiSend('/api/gate/scan', 'POST', { code, direction });
-    if (!res.ok) throw new Error((res.data && res.data.error) || 'The scan could not be completed. Please try again.');
+    if (!res.ok) throw new Error((res.data && res.data.error) || 'This could not be checked. Please try again.');
     showResult(res.data);
     loadStats();
   } catch (err) {
@@ -132,7 +125,7 @@ function showResult(r) {
   const waiver = r.result === 'no_waiver' && r.waiverUrl
     ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
         <img src="/qr.svg?s=150&path=${encodeURIComponent(r.waiverUrl)}" alt="QR code for the parent to sign the waiver" style="width:120px;height:120px;background:#fff;border-radius:8px;padding:4px">
-        <span style="max-width:220px;text-align:left">Please ask the parent to scan this QR code and sign the waiver, then scan the ticket again.</span></div>` : '';
+        <span style="max-width:220px;text-align:left">Please ask the parent to scan this QR code and sign the waiver, then check the child again.</span></div>` : '';
   // A mobile number with more than one ticket: the operator picks the child.
   const choose = r.result === 'choose' && r.options
     ? `<div class="gt-choose" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.options.map((o) =>
@@ -206,56 +199,6 @@ function feedback(ok) {
   } catch (_) { /* sound is a nicety */ }
 }
 
-// ── Camera scanning (BarcodeDetector) ────────────────────────────────────
-// The browser's own QR reader. Chrome and Edge have it on Android phones and
-// tablets, Macs and Chromebooks -- but not on Windows, even in Chrome.
-let stream = null, detector = null, scanTimer = null;
-// A band held up to the camera is seen four times a second for as long as it
-// stays there. It is scanned once; the same code is only scanned again after
-// it has been out of view for HELD_GONE_MS (otherwise a kid who holds the
-// band still for a few seconds got VALID, then ALREADY USED, ALREADY USED…,
-// each one counted in "Refused today").
-const HELD_GONE_MS = 3000;
-let heldCode = '', heldSeenAt = 0;
-$('btnCamera').addEventListener('click', async () => {
-  if (stream) return stopCamera();
-  if (!('BarcodeDetector' in window)) {
-    $('cameraNote').textContent = 'This browser cannot read QR codes from the camera. Camera scanning works in Chrome or Edge on an Android phone or tablet, a Mac or a Chromebook, but not on Windows. A USB scanner or a typed code always works.';
-    return;
-  }
-  try {
-    detector = new BarcodeDetector({ formats: ['qr_code', 'code_128'] });
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-  } catch (err) {
-    $('cameraNote').textContent = 'The camera could not be opened (' + (err.message || 'permission denied') + '). Please use the scanner or type the code.';
-    stream = null; return;
-  }
-  const video = $('cameraVideo');
-  video.srcObject = stream; await video.play();
-  $('cameraBox').hidden = false; $('cameraLabel').textContent = 'Stop camera';
-  $('cameraNote').textContent = 'Please hold the QR code inside the frame.';
-  heldCode = '';
-  scanTimer = setInterval(async () => {
-    if (busy || video.readyState < 2) return;
-    let codes;
-    try { codes = await detector.detect(video); } catch (_) { return; /* frame not ready */ }
-    const code = codes.length ? codes[0].rawValue : '';
-    const now = Date.now();
-    if (code && code === heldCode) { heldSeenAt = now; return; }   // still the same band in view
-    if (!code) { if (heldCode && now - heldSeenAt > HELD_GONE_MS) heldCode = ''; return; }
-    if (busy) return;
-    heldCode = code; heldSeenAt = now;
-    submitScan(code);
-  }, 250);
-});
-function stopCamera() {
-  clearInterval(scanTimer);
-  heldCode = '';
-  if (stream) stream.getTracks().forEach((t) => t.stop());
-  stream = null;
-  $('cameraBox').hidden = true; $('cameraLabel').textContent = 'Use camera'; $('cameraNote').textContent = '';
-}
-
 $('btnFocusMode').addEventListener('click', () => {
   document.body.classList.toggle('gt-focus');
   if (document.body.classList.contains('gt-focus') && !$('exitFocus')) {
@@ -286,10 +229,9 @@ async function loadStats() {
       <span><strong>${escapeHtml(r.childName || r.rawCode || 'Unknown code')}</strong> · ${escapeHtml((RESULT_UI[r.result] || [, r.result])[1])}${r.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''}
         <div class="adm-text-secondary" style="font-size:.8rem">${escapeHtml(r.message)}</div></span>
       <span class="adm-text-secondary adm-nowrap">${fmTime(r.scannedAt)}</span></li>`).join('')
-    : '<li class="adm-text-secondary">No scans yet today.</li>';
+    : '<li class="adm-text-secondary">No one has come through yet today.</li>';
 }
 
 document.addEventListener('admin-session-ready', () => { startPolling(loadStats, 10000); focusInput(); }, { once: true });
-window.addEventListener('pagehide', stopCamera);
 </script>
 {% endblock %}

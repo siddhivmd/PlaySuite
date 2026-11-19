@@ -52,7 +52,7 @@ const ROLE_INFO = {
   manager: ['Centre Manager', 'Runs the centre: parties, enquiries, discount approval, staff, daily cash check, centre reports'],
   staff: ['Front Desk', 'Check-in, play-time and merchandise billing, tickets and receipts, memberships'],
   cafe_staff: ['Café Manager', 'Café orders and billing, café stock, merchandise sales'],
-  gate_operator: ['Gate Operator', 'Gate scanner and play sessions only'],
+  gate_operator: ['Gate Operator', 'Gate (entry and exit) and play sessions only'],
   party_manager: ['Party Manager', 'Party bookings and party setup, families'],
   retail_staff: ['Retail Staff', 'POS (retail), stock in and adjustments'],
   accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (view only) — no party bookings'],
@@ -65,7 +65,7 @@ function roleLabel(r) { return r === 'super_admin' ? 'Admin' : r === 'kiosk' ? '
 // Mirrors the test plan's role matrix (section 8) and what the server enforces.
 // 1 = can open and use, 0 = hidden and refused, text = allowed with that limit.
 function renderMatrix() {
-  const cols = ['Overview, reports & transactions', 'Ticket counter', 'Gate scanner & play sessions', 'Party bookings', 'Party setup',
+  const cols = ['Overview, reports & transactions', 'Ticket counter', 'Gate & play sessions', 'Party bookings', 'Party setup',
     'Point of sale', 'Products & stock', 'Families', 'Team, messages & audit', 'Passes & waivers', 'Settings', 'Refunds & overrides'];
   const grid = {
     super_admin: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],

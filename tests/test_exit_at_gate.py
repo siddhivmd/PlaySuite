@@ -1,4 +1,4 @@
-"""Ticket and wristband kids leave through the gate.
+"""Ticket kids leave through the gate.
 
 * The Live Floor / phone app check-out refuses a kid inside on a gate
   ticket, unless a manager does it (a lost band, the scanner down).
@@ -37,7 +37,7 @@ def test_staff_cannot_check_out_a_ticket_kid_on_the_live_floor(client, staff, fk
     ticket = entered(client, staff, fkm)
     res = checkout(client, staff, ticket["checkinId"])
     assert res.status_code == 409
-    assert "scan their ticket or wristband out at the gate" in res.get_json()["error"].lower()
+    assert "check them out at the gate" in res.get_json()["error"].lower()
     assert visit(ticket["checkinId"]).status == "checked_in"
 
 

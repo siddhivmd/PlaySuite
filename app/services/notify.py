@@ -48,8 +48,8 @@ TEMPLATES = {
     ),
     "ticket_confirmation": (
         "Your Funkey Monkey play tickets",
-        "Hello {name}, your play tickets are ready: {tickets}. Please show the QR code or wristband "
-        "at the gate. We have received your payment of {amount}. We hope you enjoy your visit.",
+        "Hello {name}, your play tickets are ready: {tickets}. At the gate, just give your mobile "
+        "number or the ticket number. We have received your payment of {amount}. We hope you enjoy your visit.",
     ),
     "waiver_signed": (
         "Funkey Monkey safety waiver received",

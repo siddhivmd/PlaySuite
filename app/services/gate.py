@@ -43,7 +43,7 @@ NOT_REFUSALS = ACCEPTED + ("cancelled",)
 DUPLICATE_WINDOW = timedelta(minutes=2)
 # Refused for expiry: what the gate operator does next.
 NEW_TICKET = "Please send the family to the counter for a new ticket."
-REPLACED_BAND_MESSAGE = "This wristband has been replaced and no longer works. Please scan the child's new band."
+REPLACED_BAND_MESSAGE = "This old code no longer works. Please use the parent's mobile number or the ticket number."
 
 
 def _lookup(firm_id, code):
@@ -496,7 +496,7 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
             return _result(ticket, "unpaid_tab",
                            f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
-                           "Please send the parent to the café counter to pay, then scan again.",
+                           "Please send the parent to the café counter to pay, then check them again.",
                            "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
@@ -516,7 +516,7 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         since = ticket.last_entered_at or ticket.entered_at
         return _result(ticket, "already_used",
                        f"{ticket.child_name} has been inside since "
-                       f"{(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')}. This is a duplicate scan.",
+                       f"{(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')}. They have already come in.",
                        "in", operator, code, manual, now)
     if ticket.status == "expired":
         why = "the play time is over" if ticket.entered_at else "it was not used in time"
@@ -617,7 +617,7 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     if ticket.status == "void":
         raise fm.FmError("This ticket has already been voided. Please refresh the page.", 409)
     if ticket.inside:
-        raise fm.FmError("Please scan the child out before voiding the ticket.", 409)
+        raise fm.FmError("Please check the child out at the gate before voiding the ticket.", 409)
     reason = (reason or "").strip()[:200]
     if not reason:
         raise fm.FmError("Please enter a reason for voiding the ticket.")
@@ -726,7 +726,7 @@ def close_previous_days(now=None):
                 db.session.add(GateScan(
                     firm_id=ticket.firm_id, ticket_id=ticket_id, raw_code=ticket.ticket_number, direction="out",
                     result="exit",
-                    message="The child was not scanned out, so the visit was closed at the end of the play time.",
+                    message="The child was not checked out at the gate, so the visit was closed at the end of the play time.",
                     manual=True, operator_name="End-of-day close", scanned_at=exit_at,
                 ))
             return bool(won)

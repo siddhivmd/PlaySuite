@@ -31,8 +31,5 @@ def test_a_mobile_with_no_ticket(client, staff, fkm):
     assert res["result"] == "invalid" and "mobile number" in res["message"]
 
 
-def test_the_wristband_setting(client, manager, fkm):
-    assert client.get("/api/fm/settings", headers=manager).get_json()["useWristbands"] is True
-    res = client.patch("/api/fm/settings", json={"useWristbands": False}, headers=manager)
-    assert res.status_code == 200, res.get_json()
-    assert client.get("/api/fm/settings", headers=manager).get_json()["useWristbands"] is False
+def test_there_is_no_wristband_setting(client, manager, fkm):
+    assert "useWristbands" not in client.get("/api/fm/settings", headers=manager).get_json()

@@ -272,7 +272,7 @@ def open_session_error(child, firm):
                                      GateTicket.entered_at.is_(None)).first()
     if unused is not None:
         return VisitError(
-            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}). Please scan it at the gate, "
+            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}). Please use it at the gate, "
                  f"or void it before checking in another way.",
             code="KID_HAS_UNUSED_TICKET", checkinId=open_session.id,
         )
@@ -571,7 +571,7 @@ def gate_exit_guard(checkin, role):
     if inside is not None:
         raise VisitError(
             409, f"{checkin.child_name} came in on a gate ticket ({inside.ticket_number}). "
-                 "Please scan their ticket or wristband out at the gate.",
+                 "Please check them out at the gate with the parent's mobile number or the ticket number.",
             code="EXIT_AT_GATE",
         )
 

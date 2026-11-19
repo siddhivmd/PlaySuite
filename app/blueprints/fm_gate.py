@@ -1,12 +1,11 @@
-"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, QR codes,
-wristbands, the gate scanner, play sessions and digital waivers.
+"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, the gate
+(the parent's mobile number or the ticket number is typed in; no wristbands
+or ticket QR codes), play sessions and digital waivers.
 
 Pages
     GET  /admin/ticket-counter · /admin/gate · /admin/entries · /admin/ticketing-setup
     GET  /admin/print/tickets?ids=…        printable tickets (A6-ish cards)
-    GET  /admin/print/wristbands?ids=…     25 mm × 254 mm thermal wristbands
-Public (no sign-in; addressed by unguessable token)
-    GET  /t/<token>/qr.svg · /t/<token>/barcode.svg
+Public (no sign-in)
     GET  /api/public/waiver                 active waiver text
     POST /api/public/waivers                sign the waiver
 Staff API — see the route docstrings below.
@@ -16,7 +15,7 @@ from datetime import timedelta
 from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
-from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
+from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature
 from ..models import CheckinSession, Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
@@ -70,12 +69,7 @@ def page_print_tickets():
     return render_template("admin/print-tickets.html", active_page="ticket-counter")
 
 
-@gate_bp.route("/admin/print/wristbands")
-def page_print_wristbands():
-    return render_template("admin/print-wristbands.html", active_page="ticket-counter")
-
-
-# ── Public: QR / barcode images, waiver ──────────────────────────────────
+# ── Public: QR images (waiver links), waiver ──────────────────────────────────
 
 def _svg(body):
     return Response(body, mimetype="image/svg+xml", headers={"Cache-Control": "private, max-age=86400"})
@@ -93,26 +87,6 @@ def _qr_size(default):
     if not raw.isdigit() or not QR_MIN_SIZE <= int(raw) <= QR_MAX_SIZE:
         raise fm.FmError(f"The QR size (s) must be a whole number from {QR_MIN_SIZE} to {QR_MAX_SIZE}.")
     return int(raw)
-
-
-@gate_bp.route("/t/<token>/qr.svg")
-def ticket_qr(token):
-    ticket = GateTicket.query.filter_by(token=token.lower()).first()
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found."}), 404
-    try:
-        size = _qr_size(220)
-    except fm.FmError as exc:
-        return _fail(exc)
-    return _svg(ticketing.qr_svg(ticketing.QR_PREFIX + ticket.token, size=size))
-
-
-@gate_bp.route("/t/<token>/barcode.svg")
-def ticket_barcode(token):
-    ticket = GateTicket.query.filter_by(token=token.lower()).first()
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found."}), 404
-    return _svg(ticketing.barcode_svg(ticket.ticket_number))
 
 
 @gate_bp.route("/api/payments/upi-qr", methods=["GET"])
@@ -530,30 +504,7 @@ def get_ticket(ticket_id):
     data["secondsLeft"] = gate.seconds_left(ticket) if ticket.entered_at else None
     data["scans"] = [s.to_dict() for s in GateScan.query.filter_by(ticket_id=ticket.id)
                      .order_by(GateScan.scanned_at.desc()).limit(30)]
-    data["wristbands"] = [b.to_dict() for b in Wristband.query.filter_by(ticket_id=ticket.id)
-                          .order_by(Wristband.id.desc())]
     return jsonify(data)
-
-
-@gate_bp.route("/api/tickets/<int:ticket_id>/wristband/print", methods=["POST"])
-@role_required(*fm.GATE)
-@firm_required
-def print_wristband(ticket_id):
-    """Records a wristband print (simulated printer). Body: template,
-    reason (needed for a reprint unless manager), replace (new band code)."""
-    ticket = _ticket_or_404(ticket_id)
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
-    if ticket.status == "void":
-        return jsonify({"error": "This ticket has been voided, so its wristband cannot be printed."}), 409
-    data = request.get_json(silent=True) or {}
-    try:
-        band = ticketing.record_print(ticket, g.current_admin, data.get("template") or "standard",
-                                      reason=data.get("reason"), replace=bool(data.get("replace")))
-        db.session.commit()
-    except fm.FmError as exc:
-        return _fail(exc)
-    return jsonify({**band.to_dict(), "simulated": True})
 
 
 # ── Gate ─────────────────────────────────────────────────────────────────

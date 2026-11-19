@@ -24,8 +24,7 @@
       <section aria-label="Products">
         <div class="pos-search">
           <i class="bi bi-search" aria-hidden="true"></i>
-          <input type="search" id="posSearch" placeholder="Search products, or scan a barcode / wristband" autocomplete="off" aria-label="Search products or scan a code">
-          <span class="pos-scan-hint" id="scanHint" aria-hidden="true"><i class="bi bi-upc-scan"></i> Scanner ready</span>
+          <input type="search" id="posSearch" placeholder="Search products by name or code" autocomplete="off" aria-label="Search products">
         </div>
         <div class="pos-chips" id="posChips" role="tablist" aria-label="Categories"></div>
         <div class="pos-grid" id="posGrid"></div>
@@ -63,12 +62,11 @@
   <div class="fm-modal">
     <div class="fm-modal-head">Link a family or play session <button class="fm-modal-close" data-close="linkModal" aria-label="Close">&times;</button></div>
     <div class="fm-modal-body">
-      <label class="adm-form-label" for="linkSearch">Mobile number, name, ticket number, wristband code or party booking number</label>
+      <label class="adm-form-label" for="linkSearch">Mobile number, name, ticket number or party booking number</label>
       <div style="display:flex;gap:8px;">
         <input type="search" class="adm-form-control" id="linkSearch" autocomplete="off" placeholder="e.g. 98765 43210 or TKT-FKM-…">
         <button type="button" class="adm-btn adm-btn-primary" id="btnLinkFind">Find</button>
       </div>
-      <div class="adm-text-secondary" style="font-size:.85rem;margin-top:6px;"><i class="bi bi-upc-scan"></i> You can also scan the child's wristband to link it instantly.</div>
       <div class="fm-error" id="linkError"></div>
       <div id="linkResults" style="margin-top:10px;"></div>
     </div>
@@ -433,7 +431,7 @@
     const el = $('posLink');
     if (!state.link) {
       el.innerHTML = `<div class="pos-link-empty">
-        <button type="button" class="adm-btn adm-btn-secondary" id="btnLink"><i class="bi bi-person-plus"></i> Link family / wristband</button></div>`;
+        <button type="button" class="adm-btn adm-btn-secondary" id="btnLink"><i class="bi bi-person-plus"></i> Link family</button></div>`;
       $('btnLink').onclick = openLink;
       return;
     }
@@ -489,7 +487,7 @@
     if (r.type === 'ticket') {
       applyLink(r.context, { checkinId: r.checkinId, gateTicketId: r.ticketId });
       const s = (r.context.activeSessions || []).find((x) => x.checkinId === r.checkinId);
-      flash(`Linked ${s ? s.childName : 'wristband'} · ${r.context.customer.phone}`);
+      flash(`Linked ${s ? s.childName : 'family'} · ${r.context.customer.phone}`);
     } else if (r.type === 'party') {
       if (r.context) applyLink(r.context, { partyBookingId: r.partyBookingId });
       flash(`Linked party ${r.booking.bookingNumber}`);
@@ -814,7 +812,7 @@
 
   $('btnTab').onclick = async () => {
     if (!state.cart.length) return;
-    if (!state.link) { flash('Please link a family or scan a wristband to add this bill to their tab.', true); openLink(); return; }
+    if (!state.link) { flash('Please link a family to add this bill to their tab.', true); openLink(); return; }
     const who = state.link.checkinId ? (state.link.context.activeSessions.find((s) => s.checkinId === state.link.checkinId) || {}).childName : null;
     const owed = state.link.context.tab || { count: 0, total: 0 };
     const since = oldTabSince(owed);
