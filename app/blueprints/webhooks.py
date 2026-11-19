@@ -1,6 +1,7 @@
-"""Meta WhatsApp Cloud API webhook — delivery/read status callbacks.
+"""Meta WhatsApp Cloud API webhook — delivery/read status callbacks, and
+incoming messages that become leads on the Meta AI Ads page.
 
-Two responsibilities:
+Responsibilities:
 1. GET: the one-time verification handshake Meta performs when the webhook
    URL is registered in the app dashboard.
 2. POST: ongoing delivery-status events. Used to upgrade a Cancellation's
@@ -15,6 +16,11 @@ anyone could post fake "failed"/"delivered" statuses, so set it on any server
 connected to Meta; left blank (development, the simulated demo) POSTs are
 accepted unsigned as before, and the damage is still limited to a boolean
 flag on a matching message id.
+
+3. POST: messages people send to the business number (often from a
+   click-to-WhatsApp ad) are stored as leads (services.leads.whatsapp) --
+   only from a signed POST, or in MOCK_META_LEADS mode, never unsigned on a
+   live server.
 """
 import hashlib
 import hmac
@@ -57,7 +63,17 @@ def whatsapp_status_callback():
     if secret and not _signature_ok(secret):
         logger.warning("WhatsApp webhook refused: missing or wrong X-Hub-Signature-256")
         return jsonify({"error": "The X-Hub-Signature-256 header is missing or does not match the request body."}), 401
-    payload = request.get_json(silent=True) or {}
+    process_payload(request.get_json(silent=True) or {}, signed=bool(secret))
+
+    # Meta only cares that this returns 200 promptly; retries otherwise.
+    return jsonify({"ok": True})
+
+
+def process_payload(payload, signed):
+    """Everything a WhatsApp webhook body carries, once its signature has been
+    checked (``signed``: it was checked against WHATSAPP_APP_SECRET). Also
+    called by the Meta AI Ads page's "Simulate WhatsApp message" in mock mode,
+    so a pretend message takes exactly the path a real one does."""
     try:
         for entry in payload.get("entry", []):
             for change in entry.get("changes", []):
@@ -65,9 +81,26 @@ def whatsapp_status_callback():
                     _apply_status(status)
     except Exception:
         logger.exception("Failed to process WhatsApp webhook payload")
+    _incoming_leads(payload, signed=signed)
 
-    # Meta only cares that this returns 200 promptly; retries otherwise.
-    return jsonify({"ok": True})
+
+def _incoming_leads(payload, signed):
+    """Messages *from* customers become leads on the Meta AI Ads page
+    (services.leads.whatsapp). Only from a signed webhook -- or in mock mode
+    (development, tests) -- since a lead is something staff act on: unsigned,
+    anyone could post fake ones. Statuses above are unaffected by this."""
+    try:
+        from ..services.leads import whatsapp
+
+        if not whatsapp.incoming_messages(payload):
+            return
+        if not signed and not current_app.config.get("MOCK_META_LEADS", True):
+            logger.error("WhatsApp messages not stored as leads: WHATSAPP_APP_SECRET is not set")
+            return
+        whatsapp.ingest(payload)
+    except Exception:  # noqa: BLE001 -- Meta only needs a 200
+        db.session.rollback()
+        logger.exception("Failed to store WhatsApp messages as leads")
 
 
 def _apply_status(status):

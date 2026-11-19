@@ -1,4 +1,4 @@
-"""Leads from Meta lead-form ads: webhook -> event bus -> leads, the page's
+"""Meta AI Ads leads from Meta lead forms: webhook -> event bus -> leads, the page's
 actions, who sees what, and live updates."""
 import hashlib
 import hmac
@@ -79,9 +79,10 @@ def test_a_signed_webhook_fetches_and_stores_the_lead(client, firms, from_meta):
     lead = only_lead()
     assert (lead.name, lead.phone, lead.email, lead.city) == ("Meera Joshi", "9820123456", "meera.j@gmail.com", "Borivali")
     assert lead.platform == "instagram" and lead.ad_name == "Christmas Party Offer"
-    assert lead.form_name == "Birthday Party Enquiry" and lead.status == "NEW" and not lead.is_test
+    assert lead.form_name == "Birthday Party Enquiry" and lead.status == "NOT_REPLIED" and not lead.is_test
+    assert lead.source == "meta_form" and lead.outcome is None
     assert {"question": "Number of kids", "answer": "12", "key": "number_of_kids?"} in lead.answers
-    assert [h.to_status for h in LeadStatusHistory.query.all()] == ["NEW"]
+    assert [h.to_status for h in LeadStatusHistory.query.all()] == ["NOT_REPLIED"]
 
 
 def test_a_lead_is_stored_once(client, firms, from_meta):
@@ -150,8 +151,8 @@ def test_add_test_lead_only_in_mock_mode_for_admins(client, admin, manager, app)
 def test_status_assign_details_and_seen(client, admin, manager, firms):
     lead = add_test(client, admin)
     url = f"/api/leads/{lead['id']}"
-    assert client.post(f"{url}/status", json={"status": "QUOTED"}, headers=admin).get_json()["status"] == "QUOTED"
-    assert client.post(f"{url}/status", json={"status": "WON"}, headers=admin).status_code == 400
+    assert client.post(f"{url}/status", json={"status": "REPLIED"}, headers=admin).get_json()["status"] == "REPLIED"
+    assert client.post(f"{url}/status", json={"status": "QUOTED"}, headers=admin).status_code == 400   # an old status
     mgr = next(m["id"] for b in client.get("/api/leads/meta", headers=admin).get_json()["branches"]
                if b["id"] == firms[0].id for m in b["managers"])
     sent = client.post(f"{url}/assign", json={"centreId": firms[0].id, "managerId": mgr}, headers=admin).get_json()
@@ -163,7 +164,7 @@ def test_status_assign_details_and_seen(client, admin, manager, firms):
     assert client.patch(url, json={"notes": "<b>"}, headers=admin).status_code == 400
     assert client.post(f"{url}/seen", headers=admin).get_json()["isNew"] is False
     history = client.get(url, headers=admin).get_json()["history"]
-    assert [h["toStatus"] for h in history] == ["NEW", "QUOTED"]
+    assert [h["toStatus"] for h in history] == ["NOT_REPLIED", "REPLIED"]
 
 
 def test_a_manager_sees_only_their_branch(client, admin, manager, other_manager, firms):
@@ -173,7 +174,7 @@ def test_a_manager_sees_only_their_branch(client, admin, manager, other_manager,
     client.post(f"/api/leads/{lead['id']}/assign", json={"centreId": firms[0].id}, headers=admin)
     assert client.get("/api/leads", headers=manager).get_json()["total"] == 1
     assert client.get("/api/leads", headers=other_manager).get_json()["total"] == 0
-    assert client.post(f"/api/leads/{lead['id']}/status", json={"status": "CONTACTED"}, headers=manager).status_code == 200
+    assert client.post(f"/api/leads/{lead['id']}/status", json={"status": "REPLIED"}, headers=manager).status_code == 200
     assert client.post(f"/api/leads/{lead['id']}/assign", json={"centreId": firms[1].id}, headers=manager).status_code == 403
 
 
@@ -207,7 +208,8 @@ def test_seed_leads(app, firms):
     make_user("mgr1@fm.in", "manager", firms[0].id)
     assert app.test_cli_runner().invoke(args=["seed-leads"]).exit_code == 0
     db.session.expire_all()
-    assert sorted(l.status for l in Lead.query.all()) == ["BOOKED", "CONTACTED", "LOST", "NEW", "QUOTED"]
+    assert sorted((l.status, l.outcome or "") for l in Lead.query.all()) == [
+        ("NOT_REPLIED", ""), ("NOT_REPLIED", ""), ("REPLIED", ""), ("REPLIED", "BOOKED"), ("REPLIED", "NOT_INTERESTED")]
     assert app.test_cli_runner().invoke(args=["seed-leads"]).output.count("skipped") == 5
 
 

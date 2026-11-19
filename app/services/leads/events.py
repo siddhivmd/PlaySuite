@@ -46,6 +46,8 @@ class LeadStatusChanged(Event):
     to_status: str
     by_user_id: Optional[int]
     note: str = ""
+    from_outcome: Optional[str] = None
+    to_outcome: Optional[str] = None
 
 
 @dataclass(frozen=True)

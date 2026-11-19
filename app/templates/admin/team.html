@@ -10,8 +10,8 @@
   <div class="adm-content">
     <div class="adm-table-wrap" style="margin-bottom:20px">
       <table class="adm-table adm-table-simple">
-        <thead><tr><th>Name</th><th>Email (login)</th><th>Role</th><th>Status</th><th>Since</th><th class="adm-col-action">Actions</th></tr></thead>
-        <tbody id="tmBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
+        <thead><tr><th>Name</th><th>Email (login)</th><th>Role</th><th>Branch</th><th>Status</th><th>Since</th><th class="adm-col-action">Actions</th></tr></thead>
+        <tbody id="tmBody"><tr><td colspan="7" class="adm-table-empty">Loading…</td></tr></tbody>
       </table>
     </div>
 
@@ -32,6 +32,8 @@
         <div><label class="adm-form-label" for="tmName">Full name</label><input class="adm-form-control" id="tmName" maxlength="120"></div>
         <div><label class="adm-form-label" for="tmEmail">Email (used to sign in)</label><input class="adm-form-control" id="tmEmail" type="email" maxlength="255"></div>
         <div><label class="adm-form-label" for="tmRole">Role</label><select class="adm-form-select" id="tmRole"></select></div>
+        <!-- The Admin chooses the branch; a Centre Manager adds to their own. -->
+        <div id="tmFirmWrap" hidden><label class="adm-form-label" for="tmFirm">Branch</label><select class="adm-form-select" id="tmFirm"></select></div>
         <div><label class="adm-form-label" for="tmPassword" id="tmPasswordLabel">Password</label><input class="adm-form-control" id="tmPassword" type="password" minlength="6" autocomplete="new-password"></div>
       </div>
       <div class="fm-error" id="tmError"></div>
@@ -55,7 +57,7 @@ const ROLE_INFO = {
   retail_staff: ['Retail Staff', 'POS (retail), stock in and adjustments'],
 };
 const MANAGER_CAN = ['staff', 'cafe_staff', 'retail_staff'];
-let users = [], editing = null;
+let users = [], editing = null, firms = [];
 
 function roleLabel(r) { return r === 'super_admin' ? 'Admin' : r === 'kiosk' ? 'Kiosk tablet' : (ROLE_INFO[r] || [r])[0]; }
 
@@ -83,15 +85,17 @@ function render() {
     const editable = me === 'super_admin' || MANAGER_CAN.includes(u.role);
     return `<tr>
       <td class="adm-fw-600">${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${escapeHtml(roleLabel(u.role))}</td>
+      <td>${escapeHtml(u.firmName || '—')}</td>
       <td>${u.active ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Disabled</span>'}</td>
       <td>${escapeHtml(u.createdAt || '—')}</td>
       <td class="adm-nowrap">${editable ? `<button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${u.id}" type="button">Edit</button>
         <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${u.id}" type="button">${u.active ? 'Disable' : 'Enable'}</button>` : ''}</td></tr>`;
-  }).join('') : '<tr><td colspan="6" class="adm-table-empty">No team members have been added yet.</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="adm-table-empty">No team members have been added yet.</td></tr>';
 }
 
 async function load() {
-  const rows = await apiGet('/api/auth/users');
+  const [rows, firmRows] = await Promise.all([apiGet('/api/auth/users'), apiGet('/api/firms')]);
+  firms = (firmRows || []).filter((f) => f.active);
   users = (rows || []).filter((u) => u.role !== 'super_admin');
   render();
 }
@@ -107,6 +111,12 @@ function openModal(user) {
   $('tmEmail').disabled = !!user;
   $('tmRole').value = user ? user.role : 'staff';
   $('tmRole').disabled = !!user && me !== 'super_admin';
+  // New accounts only: the Admin picks the branch (defaults to the one open now).
+  $('tmFirmWrap').hidden = !!user || me !== 'super_admin';
+  if (!user && me === 'super_admin') {
+    const current = Number(getActiveFirmId && getActiveFirmId()) || (firms[0] && firms[0].id);
+    $('tmFirm').innerHTML = firms.map((f) => `<option value="${f.id}" ${f.id === current ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('');
+  }
   $('tmPassword').value = '';
   $('tmPasswordLabel').textContent = user ? 'New password (leave blank to keep the current one)' : 'Password';
   $('tmError').textContent = '';
@@ -135,7 +145,9 @@ $('tmSave').addEventListener('click', async () => {
       await fmSend(`/api/auth/users/${editing.id}`, 'PATCH', body);
     } else {
       if (!body.password || body.password.length < 6) throw new Error('Please choose a password of at least 6 characters.');
-      await fmSend('/api/auth/users', 'POST', Object.assign(body, { email: $('tmEmail').value.trim(), role: $('tmRole').value }));
+      const extra = { email: $('tmEmail').value.trim(), role: $('tmRole').value };
+      if (getAdminRole() === 'super_admin' && $('tmFirm').value) extra.firmId = Number($('tmFirm').value);
+      await fmSend('/api/auth/users', 'POST', Object.assign(body, extra));
     }
     fmCloseModal('tmModal');
     showToast('The team member has been saved.');

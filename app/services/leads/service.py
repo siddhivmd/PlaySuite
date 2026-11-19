@@ -15,7 +15,7 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from ...extensions import db
-from ...lead_models import STATUSES, Lead, LeadStatusHistory
+from ...lead_models import OUTCOMES, SOURCES, STATUSES, Lead, LeadStatusHistory
 from ...models import AdminUser, Customer, Firm
 from . import meta
 from .bus import bus
@@ -23,7 +23,7 @@ from .events import LeadAssigned, LeadCreated, LeadReceived, LeadStatusChanged, 
 
 logger = logging.getLogger("leads")
 
-MANAGER_ROLES = ("manager", "party_manager")
+MANAGER_ROLES = ("manager",)   # a Centre Manager
 PAGE_ROLES = ("super_admin",) + MANAGER_ROLES
 PLATFORMS = {"fb": "facebook", "facebook": "facebook", "ig": "instagram", "instagram": "instagram"}
 
@@ -125,7 +125,7 @@ def _meta_time(value):
         return datetime.utcnow()
 
 
-def save_lead(raw, *, is_test=False, form_name=None):
+def save_lead(raw, *, is_test=False, form_name=None, note=None, submitted_at=None):
     """Stores one lead from Meta's shape ({id, created_time, field_data, ad_name,
     campaign_name, form_id, platform, ...}). Returns ``(lead, created)``; a lead
     already stored (by its Meta id) is returned untouched."""
@@ -146,12 +146,13 @@ def save_lead(raw, *, is_test=False, form_name=None):
         adset_name=str(raw.get("adset_name") or "")[:200] or None,
         campaign_name=str(raw.get("campaign_name") or "")[:200] or None,
         is_test=bool(is_test), answers_json=json.dumps(answers), customer_id=customer.id if customer else None,
-        status="NEW", submitted_at=_meta_time(raw.get("created_time")), **details)
+        source="meta_form", status="NOT_REPLIED",
+        submitted_at=submitted_at or _meta_time(raw.get("created_time")), **details)
     db.session.add(lead)
     try:
         db.session.flush()
-        db.session.add(LeadStatusHistory(lead_id=lead.id, from_status=None, to_status="NEW",
-                                         note="Lead form submitted" + (" (test)" if is_test else "")))
+        db.session.add(LeadStatusHistory(lead_id=lead.id, from_status=None, to_status="NOT_REPLIED",
+                                         note=note or ("Lead form submitted" + (" (test)" if is_test else ""))))
         db.session.commit()
     except IntegrityError:  # the same lead arrived twice at once
         db.session.rollback()
@@ -232,7 +233,8 @@ def import_recent(days=90):
 # ── Who may see and do what ─────────────────────────────────────────────
 
 def visible(query, admin):
-    """Super Admins see every lead; a manager only their branch's."""
+    """The Admin (super_admin) sees every lead; a Centre Manager only the
+    leads sent to their centre; anyone else none."""
     if admin.role == "super_admin":
         return query
     if admin.role in MANAGER_ROLES and admin.firm_id:
@@ -247,11 +249,17 @@ def get_visible(admin, lead_id):
     return lead
 
 
-def list_leads(admin, *, status=None, centre_id=None, campaign=None, form=None, platform=None,
-               date_from=None, date_to=None, q=None, page=1, per_page=50):
+def _filtered(admin, *, status=None, outcome=None, source=None, centre_id=None, campaign=None, form=None,
+              platform=None, date_from=None, date_to=None, q=None):
     query = visible(Lead.query, admin)
     if status:
         query = query.filter(Lead.status == status)
+    if outcome == "none":
+        query = query.filter(Lead.outcome.is_(None))
+    elif outcome:
+        query = query.filter(Lead.outcome == outcome)
+    if source:
+        query = query.filter(Lead.source == source)
     if centre_id == "none":
         query = query.filter(Lead.firm_id.is_(None))
     elif centre_id:
@@ -272,9 +280,48 @@ def list_leads(admin, *, status=None, centre_id=None, campaign=None, form=None, 
         if digits(q):
             conditions.append(Lead.phone.like(f"%{digits(q)}%"))
         query = query.filter(or_(*conditions))
+    return query
+
+
+def list_leads(admin, *, page=1, per_page=50, **filters):
+    query = _filtered(admin, **filters)
     total = query.count()
     rows = query.order_by(Lead.submitted_at.desc(), Lead.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
-    return {"items": [r.to_dict() for r in rows], "total": total, "page": page, "perPage": per_page}
+    # The tiles count the same leads, whatever reply status / outcome is picked.
+    tile_filters = {k: v for k, v in filters.items() if k not in ("status", "outcome")}
+    return {"items": [r.to_dict() for r in rows], "total": total, "page": page, "perPage": per_page,
+            "summary": summary(_filtered(admin, **tile_filters))}
+
+
+def export_rows(admin, **filters):
+    """Every lead matching the filters (newest first, at most 5000), for CSV."""
+    return (_filtered(admin, **filters).order_by(Lead.submitted_at.desc(), Lead.id.desc()).limit(5000).all())
+
+
+IST = timedelta(hours=5, minutes=30)
+
+
+def week_start(now=None):
+    """Monday 00:00 India time, as naive UTC."""
+    local = (now or datetime.utcnow()) + IST
+    monday = datetime.combine(local.date() - timedelta(days=local.weekday()), datetime.min.time())
+    return monday - IST
+
+
+def summary(query):
+    """The page's tiles: not replied, replied, booked, this week, by source."""
+    def count(*conditions):
+        return query.filter(*conditions).order_by(None).count()
+    return {"total": count(), "notReplied": count(Lead.status == "NOT_REPLIED"),
+            "replied": count(Lead.status == "REPLIED"), "booked": count(Lead.outcome == "BOOKED"),
+            "notInterested": count(Lead.outcome == "NOT_INTERESTED"),
+            "thisWeek": count(Lead.submitted_at >= week_start()),
+            "bySource": {s: count(Lead.source == s) for s in SOURCES}}
+
+
+def unreplied_count(admin):
+    """For the sidebar badge: leads this person can see that nobody has replied to."""
+    return visible(Lead.query, admin).filter(Lead.status == "NOT_REPLIED").count()
 
 
 def filter_options(admin):
@@ -302,31 +349,78 @@ def managers_by_branch():
 
 # ── Actions ─────────────────────────────────────────────────────────────
 
-def change_status(lead, admin, to_status, note=""):
-    if to_status not in STATUSES:
-        raise LeadError("Please choose a valid status.")
-    if to_status == lead.status:
+_UNSET = object()
+
+
+def set_reply(lead, admin, status=None, outcome=_UNSET, note=""):
+    """Marks the lead replied / not replied and sets or clears its outcome.
+
+    * ``status`` -- "REPLIED" or "NOT_REPLIED" (None keeps it; giving an
+      outcome to a lead nobody has replied to marks it replied).
+    * ``outcome`` -- "BOOKED", "NOT_INTERESTED", or None to clear it (left
+      out: kept). Going back to NOT_REPLIED clears the outcome.
+
+    Replying records who and when; going back to Not replied clears them (the
+    history keeps both). Every change -- or a note on its own -- is one
+    history entry.
+    """
+    if status is not None and status not in STATUSES:
+        raise LeadError("Please choose Replied or Not replied.")
+    if outcome is not _UNSET and outcome is not None and outcome not in OUTCOMES:
+        raise LeadError("Please choose Booked, Not interested or no outcome.")
+    note = (note or "")[:300]
+    new_outcome = lead.outcome if outcome is _UNSET else outcome
+    new_status = status or lead.status
+    if status is None and new_outcome and lead.status != "REPLIED":
+        new_status = "REPLIED"
+    if new_status == "NOT_REPLIED":
+        if outcome is not _UNSET and outcome is not None:
+            raise LeadError("A lead nobody has replied to cannot have an outcome. "
+                            "Please mark it as replied first.")
+        new_outcome = None
+    if new_status == lead.status and new_outcome == lead.outcome and not note:
         return lead
-    from_status = lead.status
-    lead.status = to_status
+    from_status, from_outcome = lead.status, lead.outcome
+    if new_status == "REPLIED" and lead.status != "REPLIED":
+        lead.replied_by_user_id = admin.id if admin else None
+        lead.replied_at = datetime.utcnow()
+    elif new_status == "NOT_REPLIED":
+        lead.replied_by_user_id = None
+        lead.replied_at = None
+    lead.status, lead.outcome = new_status, new_outcome
     db.session.commit()
-    bus.emit(LeadStatusChanged(lead_id=lead.id, from_status=from_status, to_status=to_status,
-                               by_user_id=admin.id if admin else None, note=(note or "")[:300]))
+    bus.emit(LeadStatusChanged(lead_id=lead.id, from_status=from_status, to_status=new_status,
+                               by_user_id=admin.id if admin else None, note=note,
+                               from_outcome=from_outcome, to_outcome=new_outcome))
     return lead
 
 
+def change_status(lead, admin, to_status, note=""):
+    """Replied / not replied only (the outcome is kept, or cleared by Not replied)."""
+    return set_reply(lead, admin, status=to_status, note=note)
+
+
+def centre_managers(firm_id):
+    return (AdminUser.query.filter(AdminUser.active.is_(True), AdminUser.role.in_(MANAGER_ROLES),
+                                   AdminUser.firm_id == firm_id).order_by(AdminUser.id).all())
+
+
 def assign(lead, admin, firm_id, manager_id=None):
+    """Sends the lead to a centre and its Centre Manager (the one chosen, or
+    the centre's first active manager when none is chosen). Admin only."""
     if admin.role != "super_admin":
-        raise LeadError("Only an Admin can send a lead to a branch.", 403)
+        raise LeadError("Only the Admin can send a lead to a centre.", 403)
     firm = db.session.get(Firm, firm_id) if firm_id else None
     if firm is None or not firm.active:
-        raise LeadError("Please choose an active branch.")
+        raise LeadError("Please choose an active centre.")
     manager = None
     if manager_id:
         manager = db.session.get(AdminUser, manager_id)
         if (manager is None or not manager.active or manager.role not in MANAGER_ROLES
                 or manager.firm_id != firm.id):
-            raise LeadError("Please choose a manager of that branch.")
+            raise LeadError("Please choose a manager of that centre.")
+    else:
+        manager = next(iter(centre_managers(firm.id)), None)
     lead.firm_id = firm.id
     lead.assigned_manager_id = manager.id if manager else None
     db.session.commit()

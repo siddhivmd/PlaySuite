@@ -268,6 +268,17 @@ def _ensure_schema(app):
         ("party_bookings", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
         ("party_rooms", "shared", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("fm_settings", "party_shared_per_slot", "INT NOT NULL DEFAULT 4"),
+        # Meta AI Ads leads: where a lead came from (lead form or WhatsApp),
+        # who replied and when, and the reply status + outcome that replace
+        # the old five statuses. ``leads.outcome`` is added last: its
+        # after_add converts the old statuses once (see below).
+        ("leads", "source", "VARCHAR(12) NOT NULL DEFAULT 'meta_form'"),
+        ("leads", "replied_by_user_id", "INT NULL"),
+        ("leads", "replied_at", "DATETIME NULL"),
+        ("leads", "last_message_at", "DATETIME NULL"),
+        ("lead_status_history", "from_outcome", "VARCHAR(16) NULL"),
+        ("lead_status_history", "to_outcome", "VARCHAR(16) NULL"),
+        ("leads", "outcome", "VARCHAR(16) NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
@@ -282,6 +293,8 @@ def _ensure_schema(app):
         ("package_purchases", "ix_package_purchases_firm_child", ("firm_id", "child_id"), False),
         # Reception finds a family by its alternate number too.
         ("customers", "ix_customers_alt_phone", ("alt_phone",), False),
+        # Meta AI Ads: the source filter.
+        ("leads", "ix_leads_source", ("source",), False),
     ]
     # Run once, only by the startup that actually adds the column -- never
     # again afterwards, so switching a zone off (or on) later is not undone by
@@ -301,6 +314,26 @@ def _ensure_schema(app):
             "UPDATE system_config SET new_features = 1 "
             "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
         ),
+        # Old lead statuses -> reply status + outcome, once:
+        # NEW -> NOT_REPLIED; CONTACTED/QUOTED -> REPLIED;
+        # BOOKED -> REPLIED + BOOKED; LOST -> REPLIED + NOT_INTERESTED.
+        # A replied lead's "when" is its last change (the best record there is).
+        ("leads", "outcome"): [
+            "UPDATE leads SET outcome = 'BOOKED' WHERE status = 'BOOKED'",
+            "UPDATE leads SET outcome = 'NOT_INTERESTED' WHERE status = 'LOST'",
+            "UPDATE leads SET replied_at = updated_at "
+            "WHERE status IN ('CONTACTED', 'QUOTED', 'BOOKED', 'LOST') AND replied_at IS NULL",
+            "UPDATE leads SET status = 'REPLIED' WHERE status IN ('CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+            "UPDATE leads SET status = 'NOT_REPLIED' WHERE status = 'NEW'",
+            "UPDATE lead_status_history SET to_outcome = 'BOOKED' WHERE to_status = 'BOOKED'",
+            "UPDATE lead_status_history SET to_outcome = 'NOT_INTERESTED' WHERE to_status = 'LOST'",
+            "UPDATE lead_status_history SET from_outcome = 'BOOKED' WHERE from_status = 'BOOKED'",
+            "UPDATE lead_status_history SET from_outcome = 'NOT_INTERESTED' WHERE from_status = 'LOST'",
+            "UPDATE lead_status_history SET to_status = CASE WHEN to_status = 'NEW' THEN 'NOT_REPLIED' "
+            "ELSE 'REPLIED' END WHERE to_status IN ('NEW', 'CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+            "UPDATE lead_status_history SET from_status = CASE WHEN from_status = 'NEW' THEN 'NOT_REPLIED' "
+            "ELSE 'REPLIED' END WHERE from_status IN ('NEW', 'CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+        ],
     }
     try:
         with app.app_context():
@@ -322,8 +355,10 @@ def _ensure_schema(app):
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {quoted} {ddl_type}"))
                 followup = after_add.get((table, column))
                 if followup:
+                    # One statement, or several run together in one transaction.
                     with db.engine.begin() as conn:
-                        conn.execute(text(followup))
+                        for statement in ([followup] if isinstance(followup, str) else followup):
+                            conn.execute(text(statement))
             for table, index_name, index_columns, unique in pending_indexes:
                 if table not in existing_tables:
                     continue
@@ -609,13 +644,28 @@ def _security_headers(response):
 def _register_cli(app):
     @app.cli.command("seed-leads")
     def seed_leads():
-        """Sample leads for the demo, one per status (MOCK_META_LEADS only)."""
+        """Sample Meta AI Ads leads for the demo (MOCK_META_LEADS only)."""
         from .services.leads.demo import seed
 
         if not app.config.get("MOCK_META_LEADS", True):
             raise click.ClickException("MOCK_META_LEADS is off: sample leads are only made in mock mode.")
         for line in seed():
             click.echo(line)
+
+    @app.cli.command("leads-demo")
+    @click.option("--count", default=25, show_default=True, help="How many sample leads to make (up to 100).")
+    @click.option("--reset", is_flag=True, help="Remove the sample/test leads already there first.")
+    def leads_demo(count, reset):
+        """Meta AI Ads sample leads (Meta form and WhatsApp, spread over the
+        last 14 days and the centres) in whatever database the app points at.
+        MOCK_META_LEADS only. Example: DEMO=1 flask --app wsgi leads-demo --reset"""
+        from .services.leads.demo import generate_samples, remove_samples
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: sample leads are only made in mock mode.")
+        if reset:
+            click.echo(f"Removed {remove_samples()} sample lead(s).")
+        click.echo(f"Added {generate_samples(count=count)} sample lead(s).")
 
     @app.cli.command("add-test-lead")
     @click.option("--name", required=True)

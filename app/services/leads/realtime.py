@@ -1,7 +1,7 @@
-"""Socket.IO for the Leads page (namespace ``/leads``).
+"""Socket.IO for the Meta AI Ads page (namespace ``/leads``).
 
 A connection is accepted only with a valid login token (the admin API's JWT,
-sent as ``auth: {token}``) from a Super Admin, Manager or Party Manager.
+sent as ``auth: {token}``) from an Admin or a Centre Manager.
 
 * ``admins``            -- Super Admins: every lead.
 * ``centre:<firm_id>``  -- that branch's managers: its leads only.
@@ -20,7 +20,7 @@ from ...extensions import db, socketio
 logger = logging.getLogger("leads.realtime")
 
 NAMESPACE = "/leads"
-ROLES = ("super_admin", "manager", "party_manager")
+ROLES = ("super_admin", "manager")
 
 
 def admin_for_token(token):

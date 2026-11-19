@@ -1,44 +1,58 @@
 {% extends "admin/base.html" %}
-{% block title %}Leads | Funkey Monkey{% endblock %}
-{% block description %}Leads from Meta lead-form ads on Facebook and Instagram, live: details, branch and status.{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-leads.css') }}?v=20261119a">{% endblock %}
-{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'party_manager'];</script>{% endblock %}
+{% block title %}Meta AI Ads | Funkey Monkey{% endblock %}
+{% block description %}Meta AI Ads: leads from Meta lead forms and WhatsApp, live. Reply, send to a centre and record the outcome.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-leads.css') }}?v=20261119c">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Leads <div class="fm-page-sub">From Meta lead-form ads, live</div></div>
+    <div class="adm-topbar-title">Meta AI Ads <div class="fm-page-sub">Leads from Meta lead forms and WhatsApp, live</div></div>
     <div class="adm-topbar-actions">
       <span class="ld-live" id="liveState"><span class="ld-live-dot"></span><span id="liveText">Connecting…</span></span>
-      <button type="button" class="adm-btn adm-btn-secondary" id="btnTest" hidden><i class="bi bi-plus-lg"></i> <span>Add test lead</span></button>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnExport"><i class="bi bi-download"></i> <span>Export CSV</span></button>
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnImport" hidden><i class="bi bi-upload"></i> <span>Import CSV</span></button>
     </div>
   </header>
 
   <div class="adm-content">
-    <div class="fm-tabs" role="tablist">
-      <button type="button" class="active" data-view="board" role="tab" aria-selected="true"><i class="bi bi-kanban"></i> Board</button>
-      <button type="button" data-view="table" role="tab" aria-selected="false"><i class="bi bi-list-ul"></i> Table</button>
+    <div class="ld-mock" id="mockBar" hidden>
+      <div><strong>Trying it out (mock mode).</strong> Meta and WhatsApp are not connected yet, so you can use sample leads. Sample leads are tagged "Sample".</div>
+      <div class="ld-actions">
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSamples"><i class="bi bi-magic"></i> Generate sample leads</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSimWa"><i class="bi bi-whatsapp"></i> Simulate WhatsApp message</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnTest"><i class="bi bi-plus-lg"></i> Add test lead (Meta form)</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnRemoveSamples"><i class="bi bi-trash"></i> Remove sample leads</button>
+      </div>
+    </div>
+
+    <div class="ld-tiles" id="tiles" aria-label="Summary">
+      <button type="button" class="ld-tile is-red" data-tile="NOT_REPLIED"><span class="ld-tile-num" id="tNotReplied">0</span><span>Not replied</span></button>
+      <button type="button" class="ld-tile is-green" data-tile="REPLIED"><span class="ld-tile-num" id="tReplied">0</span><span>Replied</span></button>
+      <button type="button" class="ld-tile is-violet" data-tile="BOOKED"><span class="ld-tile-num" id="tBooked">0</span><span>Booked</span></button>
+      <button type="button" class="ld-tile" data-tile="WEEK"><span class="ld-tile-num" id="tWeek">0</span><span>This week</span></button>
+      <button type="button" class="ld-tile" data-tile="meta_form"><span class="ld-tile-num" id="tMeta">0</span><span><i class="bi bi-ui-checks"></i> Meta form</span></button>
+      <button type="button" class="ld-tile" data-tile="whatsapp"><span class="ld-tile-num" id="tWa">0</span><span><i class="bi bi-whatsapp"></i> WhatsApp</span></button>
     </div>
 
     <div class="fm-toolbar">
       <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, email or city" maxlength="80"></div>
-      <div><label class="adm-form-label" for="fStatus">Status</label><select class="adm-form-select" id="fStatus"><option value="">All statuses</option></select></div>
-      <div id="fCentreWrap"><label class="adm-form-label" for="fCentre">Branch</label><select class="adm-form-select" id="fCentre"><option value="">All branches</option><option value="none">Not sent to a branch</option></select></div>
+      <div><label class="adm-form-label" for="fStatus">Reply status</label><select class="adm-form-select" id="fStatus"><option value="">All</option><option value="NOT_REPLIED">Not replied</option><option value="REPLIED">Replied</option></select></div>
+      <div><label class="adm-form-label" for="fOutcome">Outcome</label><select class="adm-form-select" id="fOutcome"><option value="">All</option><option value="BOOKED">Booked</option><option value="NOT_INTERESTED">Not interested</option><option value="none">No outcome yet</option></select></div>
+      <div id="fCentreWrap"><label class="adm-form-label" for="fCentre">Centre</label><select class="adm-form-select" id="fCentre"><option value="">All centres</option><option value="none">Not sent to a centre</option></select></div>
+      <div><label class="adm-form-label" for="fSource">Source</label><select class="adm-form-select" id="fSource"><option value="">Meta form &amp; WhatsApp</option><option value="meta_form">Meta form</option><option value="whatsapp">WhatsApp</option></select></div>
       <div><label class="adm-form-label" for="fCampaign">Campaign</label><select class="adm-form-select" id="fCampaign"><option value="">All campaigns</option></select></div>
-      <div><label class="adm-form-label" for="fPlatform">From</label><select class="adm-form-select" id="fPlatform"><option value="">Facebook &amp; Instagram</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option></select></div>
-      <div><label class="adm-form-label" for="fFrom">Submitted from</label><input type="date" class="adm-form-control" id="fFrom"></div>
+      <div><label class="adm-form-label" for="fFrom">Received from</label><input type="date" class="adm-form-control" id="fFrom"></div>
       <div><label class="adm-form-label" for="fTo">to</label><input type="date" class="adm-form-control" id="fTo"></div>
+      <div><button type="button" class="adm-btn adm-btn-secondary" id="fClear"><i class="bi bi-x-circle"></i> Clear</button></div>
     </div>
 
-    <section id="viewBoard"><div class="ld-board" id="board"></div></section>
-    <section id="viewTable" hidden>
-      <div class="adm-table-wrap">
-        <table class="adm-table adm-table-simple">
-          <thead><tr><th>Name</th><th>Mobile</th><th>Email</th><th>City</th><th>Campaign / ad</th><th>Status</th><th>Branch</th><th>Submitted</th></tr></thead>
-          <tbody id="tableBody"></tbody>
-        </table>
-      </div>
-      <div class="fm-page-sub" id="tableFoot" style="margin-top:8px"></div>
-    </section>
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple ld-table">
+        <thead><tr><th>Source</th><th>Name</th><th>Mobile</th><th>City</th><th>Centre</th><th>Received</th><th>Status</th><th>Outcome</th></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="fm-page-sub" id="tableFoot" style="margin-top:8px"></div>
   </div>
 </main>
 
@@ -56,17 +70,30 @@
   <div class="ld-panel-body">
     <div class="ld-stack">
       <div class="ld-box">
-        <h3>Contact</h3>
+        <h3>Reply</h3>
         <div class="ld-actions">
           <a class="adm-btn adm-btn-primary" id="aCall"><i class="bi bi-telephone"></i> Call</a>
-          <a class="adm-btn adm-btn-secondary" id="aWa" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp</a>
+          <a class="adm-btn ld-wa" id="aWa" target="_blank" rel="noopener"><i class="bi bi-whatsapp"></i> WhatsApp</a>
           <a class="adm-btn adm-btn-secondary" id="aMail"><i class="bi bi-envelope"></i> Email</a>
         </div>
-        <div class="fm-page-sub">Opens your phone, WhatsApp or email app. Nothing is sent from here.</div>
+        <div class="fm-page-sub">Opens your phone, WhatsApp or email app with a short message ready. Nothing is sent from here. After replying, please mark the lead as replied below.</div>
       </div>
       <div class="ld-box">
-        <h3>What they filled in</h3>
-        <dl class="ld-answers" id="answers"></dl>
+        <h3>Reply status</h3>
+        <div id="rNow"></div>
+        <div><label class="adm-form-label" for="rOutcome">Outcome</label>
+          <select class="adm-form-select" id="rOutcome"><option value="">No outcome yet</option><option value="BOOKED">Booked</option><option value="NOT_INTERESTED">Not interested</option></select></div>
+        <div><label class="adm-form-label" for="rNote">Note (optional)</label>
+          <textarea class="adm-form-control" id="rNote" maxlength="300" rows="2" placeholder="e.g. Spoke to the mother, party on 12 Dec for 15 kids"></textarea></div>
+        <div class="ld-actions">
+          <button type="button" class="adm-btn adm-btn-primary" id="rReplied"><i class="bi bi-check2-circle"></i> Mark as replied</button>
+          <button type="button" class="adm-btn adm-btn-secondary" id="rNotReplied"><i class="bi bi-arrow-counterclockwise"></i> Mark as not replied</button>
+        </div>
+        <div class="fm-error" id="rError"></div>
+      </div>
+      <div class="ld-box">
+        <h3 id="answersTitle">What they filled in</h3>
+        <div id="answers"></div>
       </div>
       <div class="ld-box">
         <h3>Where it came from</h3>
@@ -74,39 +101,72 @@
       </div>
     </div>
     <div class="ld-stack">
-      <div class="ld-box">
-        <h3>Status</h3>
-        <select class="adm-form-select" id="pStatus" aria-label="Status"></select>
-      </div>
       <div class="ld-box" id="assignBox">
-        <h3>Send to centre manager</h3>
+        <h3>Centre</h3>
         <div id="assignNow" class="fm-page-sub"></div>
         <div id="assignForm" style="display:grid;gap:8px">
-          <div><label class="adm-form-label" for="aCentre">Branch</label><select class="adm-form-select" id="aCentre"></select></div>
-          <div><label class="adm-form-label" for="aManager">Manager</label><select class="adm-form-select" id="aManager"></select></div>
-          <button type="button" class="adm-btn adm-btn-primary" id="aSend"><i class="bi bi-person-check"></i> Send to centre manager</button>
+          <div><label class="adm-form-label" for="aCentre">Send to centre</label><select class="adm-form-select" id="aCentre"></select></div>
+          <div><label class="adm-form-label" for="aManager">Centre Manager</label><select class="adm-form-select" id="aManager"></select></div>
+          <button type="button" class="adm-btn adm-btn-primary" id="aSend"><i class="bi bi-send"></i> Send to centre</button>
           <div class="fm-error" id="aError"></div>
         </div>
       </div>
       <div class="ld-box">
         <h3>Lead details</h3>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="ld-grid2">
           <div><label class="adm-form-label" for="dName">Name</label><input class="adm-form-control" id="dName" maxlength="200"></div>
           <div><label class="adm-form-label" for="dPhone">Mobile</label><input class="adm-form-control" id="dPhone" maxlength="13" inputmode="numeric"></div>
           <div><label class="adm-form-label" for="dEmail">Email</label><input class="adm-form-control" id="dEmail" type="email" maxlength="255"></div>
           <div><label class="adm-form-label" for="dCity">City</label><input class="adm-form-control" id="dCity" maxlength="120"></div>
         </div>
-        <div><label class="adm-form-label" for="dNotes">Notes</label><textarea class="adm-form-control" id="dNotes" maxlength="2000" rows="3" placeholder="e.g. Called, wants a quote for 15 kids"></textarea></div>
+        <div><label class="adm-form-label" for="dNotes">Notes</label><textarea class="adm-form-control" id="dNotes" maxlength="2000" rows="3" placeholder="e.g. Wants a quote for 15 kids"></textarea></div>
         <div style="display:flex;justify-content:end"><button type="button" class="adm-btn adm-btn-secondary" id="dSave"><i class="bi bi-check2"></i> Save</button></div>
         <div class="fm-error" id="dError"></div>
       </div>
       <div class="ld-box">
-        <h3>Status history</h3>
+        <h3>History</h3>
         <ul class="ld-timeline" id="history"></ul>
       </div>
     </div>
   </div>
 </aside>
+
+<!-- Admin: leads downloaded from Meta's Leads Center. -->
+<div class="adm-overlay-modal" id="importOverlay" style="display:none;">
+  <div class="adm-confirm-card" style="max-width:480px">
+    <div class="adm-confirm-title">Import leads from Meta (CSV)</div>
+    <div class="fm-page-sub">In Meta Business Suite, open <strong>Leads Center</strong> (or the form's <strong>Download leads</strong>), download the CSV and choose it here. Leads already on this page are skipped. Up to 2 MB.</div>
+    <div class="adm-form-stack adm-mt">
+      <div><label class="adm-form-label" for="iFile">CSV file</label><input type="file" class="adm-form-control" id="iFile" accept=".csv,.tsv,.txt,text/csv"></div>
+      <div class="fm-page-sub" id="iResult" aria-live="polite"></div>
+      <div class="fm-error" id="iError"></div>
+    </div>
+    <div class="adm-confirm-actions">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" id="iCancel">Close</button>
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="iSave">Import</button>
+    </div>
+  </div>
+</div>
+
+<!-- MOCK_META_LEADS: a pretend incoming WhatsApp message through the WhatsApp webhook's own code. -->
+<div class="adm-overlay-modal" id="waOverlay" style="display:none;">
+  <div class="adm-confirm-card" style="max-width:480px">
+    <div class="adm-confirm-title">Simulate a WhatsApp message</div>
+    <div class="fm-page-sub">As if someone messaged your business WhatsApp number. A new mobile makes a new lead; the same mobile again (within 30 days) adds the message to its lead.</div>
+    <div class="adm-form-stack adm-mt">
+      <div class="ld-grid2">
+        <div><label class="adm-form-label" for="wName">Their WhatsApp name</label><input class="adm-form-control" id="wName" maxlength="200" value="Kavya Menon"></div>
+        <div><label class="adm-form-label" for="wPhone">Mobile</label><input class="adm-form-control" id="wPhone" maxlength="13" inputmode="numeric" value="9800012345"></div>
+      </div>
+      <div><label class="adm-form-label" for="wText">Message</label><textarea class="adm-form-control" id="wText" maxlength="1000" rows="3">Hi, I saw your ad, what is the price for a birthday party for 15 kids?</textarea></div>
+      <div class="fm-error" id="wError"></div>
+    </div>
+    <div class="adm-confirm-actions">
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-lg" id="wCancel">Close</button>
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="wSend">Send message</button>
+    </div>
+  </div>
+</div>
 
 <!-- MOCK_META_LEADS: a pretend lead-form submission through the same code as a real one. -->
 <div class="adm-overlay-modal" id="testOverlay" style="display:none;">
@@ -114,7 +174,7 @@
     <div class="adm-confirm-title">Add a test lead</div>
     <div class="fm-page-sub">Mock mode: as if someone filled in your ad's form. It goes through the same code a real lead does.</div>
     <div class="adm-form-stack adm-mt">
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <div class="ld-grid2">
         <div><label class="adm-form-label" for="tName">Full name</label><input class="adm-form-control" id="tName" maxlength="200" value="Meera Joshi"></div>
         <div><label class="adm-form-label" for="tPhone">Mobile</label><input class="adm-form-control" id="tPhone" maxlength="13" inputmode="numeric" value="9820123456"></div>
         <div><label class="adm-form-label" for="tEmail">Email</label><input class="adm-form-control" id="tEmail" maxlength="255" value="meera.j@gmail.com"></div>
@@ -139,12 +199,14 @@
 <script src="{{ url_for('static', filename='vendor/socketio/socket.io.min.js') }}?v=4.8.1"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const STATUS_LABEL = { NEW: 'New', CONTACTED: 'Contacted', QUOTED: 'Quoted', BOOKED: 'Booked', LOST: 'Lost' };
-const STATUS_TAG = { NEW: 'fm-tag-blue', CONTACTED: 'fm-tag-violet', QUOTED: 'fm-tag-yellow', BOOKED: 'fm-tag-green', LOST: 'fm-tag-muted' };
+const STATUS_LABEL = { NOT_REPLIED: 'Not replied', REPLIED: 'Replied' };
+const STATUS_TAG = { NOT_REPLIED: 'fm-tag-red', REPLIED: 'fm-tag-green' };
+const OUTCOME_LABEL = { BOOKED: 'Booked', NOT_INTERESTED: 'Not interested' };
+const OUTCOME_TAG = { BOOKED: 'fm-tag-violet', NOT_INTERESTED: 'fm-tag-muted' };
+const SOURCE_LABEL = { meta_form: 'Meta form', whatsapp: 'WhatsApp' };
 
 let meta = null;
 let items = new Map();
-let view = 'board';
 let current = null;
 let socket = null;
 
@@ -153,11 +215,22 @@ function prettyPhone(p) {
   const d = String(p || '').replace(/\D/g, '');
   return d.length === 10 ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : (d ? `+${d}` : '');
 }
-function waNumber(p) { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? `91${d}` : d; }
-function srcIcon(l) {
-  return l.platform === 'instagram'
-    ? '<i class="bi bi-instagram ld-src instagram" title="Instagram" aria-label="Instagram"></i>'
-    : '<i class="bi bi-facebook ld-src facebook" title="Facebook" aria-label="Facebook"></i>';
+// A 10-digit Indian mobile gets 91 in front; anything else is used as it is.
+function waNumber(p) {
+  let d = String(p || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  if (d.length === 12 && d.startsWith('91')) return d;
+  return d.length === 10 ? `91${d}` : d;
+}
+function firstName(l) { return String(l.name || '').trim().split(/\s+/)[0] || 'there'; }
+function replyText(l) {
+  const from = l.centreName ? `Funkey Monkey ${l.centreName}` : 'Funkey Monkey';
+  return `Hello ${firstName(l)}, thank you for your interest in ${from}! We would be happy to help you plan your child's play visit or birthday party. Please let us know a convenient time to talk, or reply here with your questions.`;
+}
+function sourceBadge(l) {
+  if (l.source === 'whatsapp') return '<span class="ld-badge ld-badge-wa"><i class="bi bi-whatsapp"></i> WhatsApp</span>';
+  const icon = l.platform === 'instagram' ? 'bi-instagram' : 'bi-facebook';
+  return `<span class="ld-badge ld-badge-meta"><i class="bi ${icon}"></i> Meta form</span>`;
 }
 function when(iso) {
   if (!iso) return '';
@@ -168,20 +241,24 @@ function when(iso) {
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
+function longWhen(iso) { return iso ? parseUTCDate(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''; }
 function statusTag(s) { return `<span class="fm-tag ${STATUS_TAG[s] || 'fm-tag-muted'}">${escapeHtml(STATUS_LABEL[s] || s)}</span>`; }
+function outcomeTag(o) { return o ? `<span class="fm-tag ${OUTCOME_TAG[o] || 'fm-tag-muted'}">${escapeHtml(OUTCOME_LABEL[o] || o)}</span>` : '<span class="fm-page-sub">—</span>'; }
 
-// ── Filters and list ────────────────────────────────────────────────────
+// ── Filters, tiles and list ─────────────────────────────────────────────
 function filters() {
-  return { q: $('fQ').value.trim(), status: $('fStatus').value, centre: $('fCentre').value,
-           campaign: $('fCampaign').value, platform: $('fPlatform').value, from: $('fFrom').value, to: $('fTo').value };
+  return { q: $('fQ').value.trim(), status: $('fStatus').value, outcome: $('fOutcome').value, centre: $('fCentre').value,
+           source: $('fSource').value, campaign: $('fCampaign').value, from: $('fFrom').value, to: $('fTo').value };
 }
 function matches(l) {
   const f = filters();
   if (f.status && l.status !== f.status) return false;
+  if (f.outcome === 'none' && l.outcome) return false;
+  if (f.outcome && f.outcome !== 'none' && l.outcome !== f.outcome) return false;
+  if (f.source && l.source !== f.source) return false;
   if (f.centre === 'none' && l.centreId) return false;
   if (f.centre && f.centre !== 'none' && String(l.centreId) !== f.centre) return false;
   if (f.campaign && l.campaignName !== f.campaign) return false;
-  if (f.platform && l.platform !== f.platform) return false;
   if (f.q) {
     const q = f.q.toLowerCase(), d = f.q.replace(/\D/g, '');
     if (![l.name, l.email, l.city].some((v) => (v || '').toLowerCase().includes(q)) && !(d && l.phone.includes(d))) return false;
@@ -194,91 +271,50 @@ async function loadList() {
   try {
     const data = await fmGet(`/api/leads?${p}`);
     items = new Map(data.items.map((l) => [l.id, l]));
+    renderTiles(data.summary);
     render();
     $('tableFoot').textContent = data.total > data.items.length ? `Showing the latest ${data.items.length} of ${data.total}.` : `${data.total} lead${data.total === 1 ? '' : 's'}.`;
   } catch (err) { showToast(err.message); }
 }
+let reloadTimer = null;
+function scheduleReload() { clearTimeout(reloadTimer); reloadTimer = setTimeout(loadList, 600); }
+
+function renderTiles(s) {
+  if (!s) return;
+  $('tNotReplied').textContent = s.notReplied; $('tReplied').textContent = s.replied; $('tBooked').textContent = s.booked;
+  $('tWeek').textContent = s.thisWeek; $('tMeta').textContent = s.bySource.meta_form || 0; $('tWa').textContent = s.bySource.whatsapp || 0;
+}
 function sorted() { return [...items.values()].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)); }
 function render() {
-  const unseen = [...items.values()].filter((l) => l.isNew).length;
-  document.title = `${unseen ? `(${unseen}) ` : ''}Leads | Funkey Monkey`;
-  if (view === 'board') renderBoard(); else renderTable();
-}
-
-function cardHtml(l) {
-  const branch = l.centreName ? `<span class="fm-tag fm-tag-muted"><i class="bi bi-shop"></i> ${escapeHtml(l.centreName)}</span>` : '<span class="fm-tag fm-tag-red">No branch yet</span>';
-  return `<div class="ld-card-top"><div><div class="ld-name">${srcIcon(l)} ${escapeHtml(l.name || 'No name')}</div>
-      <div class="ld-phone">${escapeHtml(prettyPhone(l.phone))}</div></div>${l.isNew ? '<span class="ld-new">New</span>' : ''}</div>
-    <div class="ld-meta">${l.email ? `<span><i class="bi bi-envelope"></i> ${escapeHtml(l.email)}</span>` : ''}${l.city ? `<span><i class="bi bi-geo-alt"></i> ${escapeHtml(l.city)}</span>` : ''}</div>
-    <div class="ld-meta">${l.campaignName || l.adName ? `<span><i class="bi bi-megaphone"></i> ${escapeHtml(l.adName || l.campaignName)}</span>` : ''}${l.isTest ? '<span class="fm-tag fm-tag-yellow">Test</span>' : ''}</div>
-    <div class="ld-meta">${branch}<span>${escapeHtml(when(l.submittedAt))}</span></div>`;
-}
-function renderBoard() {
-  const board = $('board');
-  board.innerHTML = '';
-  meta.statuses.forEach((status) => {
-    const list = sorted().filter((l) => l.status === status);
-    const col = document.createElement('div');
-    col.className = 'ld-col';
-    col.innerHTML = `<div class="ld-col-head"><span>${escapeHtml(STATUS_LABEL[status])}</span><span>${list.length}</span></div>`;
-    list.forEach((l) => col.appendChild(makeCard(l)));
-    if (!list.length) col.insertAdjacentHTML('beforeend', '<div class="fm-page-sub" style="padding:6px">No leads</div>');
-    col.addEventListener('dragover', (ev) => { ev.preventDefault(); col.classList.add('is-over'); });
-    col.addEventListener('dragleave', () => col.classList.remove('is-over'));
-    col.addEventListener('drop', (ev) => {
-      ev.preventDefault(); col.classList.remove('is-over');
-      const id = Number(ev.dataTransfer.getData('text/plain'));
-      const l = items.get(id);
-      if (l && l.status !== status) changeStatus(id, status);
-    });
-    board.appendChild(col);
-  });
-}
-function makeCard(l) {
-  const card = document.createElement('div');
-  card.className = `ld-card${l.isNew ? ' is-unseen' : ''}`;
-  card.tabIndex = 0; card.draggable = true; card.dataset.id = l.id;
-  card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open lead ${l.name || ''}`);
-  card.innerHTML = cardHtml(l);
-  card.addEventListener('click', () => openLead(l.id));
-  card.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openLead(l.id); } });
-  card.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/plain', String(l.id)));
-  return card;
-}
-function renderTable() {
+  const waiting = [...items.values()].filter((l) => l.status === 'NOT_REPLIED').length;
+  document.title = `${waiting ? `(${waiting}) ` : ''}Meta AI Ads | Funkey Monkey`;
   const rows = sorted();
-  $('tableBody').innerHTML = rows.length ? rows.map((l) => `<tr data-id="${l.id}" style="cursor:pointer" tabindex="0">
-      <td class="adm-fw-600">${srcIcon(l)} ${escapeHtml(l.name || 'No name')} ${l.isNew ? '<span class="ld-new">New</span>' : ''}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Test</span>' : ''}</td>
-      <td class="ld-phone">${escapeHtml(prettyPhone(l.phone))}</td>
-      <td>${escapeHtml(l.email || '—')}</td><td>${escapeHtml(l.city || '—')}</td>
-      <td>${escapeHtml(l.campaignName || '—')}${l.adName ? `<div class="fm-page-sub">${escapeHtml(l.adName)}</div>` : ''}</td>
-      <td>${statusTag(l.status)}</td>
-      <td>${escapeHtml(l.centreName || '—')}${l.assignedManagerName ? `<div class="fm-page-sub">${escapeHtml(l.assignedManagerName)}</div>` : ''}</td>
-      <td>${escapeHtml(when(l.submittedAt))}</td></tr>`).join('')
+  $('tableBody').innerHTML = rows.length ? rows.map((l) => `<tr data-id="${Number(l.id)}" class="${l.isNew ? 'is-unseen' : ''}" tabindex="0" role="button" aria-label="Open lead ${escapeHtml(l.name || '')}">
+      <td data-label="Source">${sourceBadge(l)}</td>
+      <td data-label="Name" class="adm-fw-600">${escapeHtml(l.name || 'No name')} ${l.isNew ? '<span class="ld-new">New</span>' : ''}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Sample</span>' : ''}${l.campaignName || l.adName ? `<div class="fm-page-sub">${escapeHtml(l.campaignName || l.adName)}</div>` : ''}</td>
+      <td data-label="Mobile" class="ld-phone">${escapeHtml(prettyPhone(l.phone) || '—')}</td>
+      <td data-label="City">${escapeHtml(l.city || '—')}</td>
+      <td data-label="Centre">${l.centreName ? escapeHtml(l.centreName) : '<span class="fm-tag fm-tag-yellow">Not sent yet</span>'}${l.assignedManagerName ? `<div class="fm-page-sub">${escapeHtml(l.assignedManagerName)}</div>` : ''}</td>
+      <td data-label="Received">${escapeHtml(when(l.lastMessageAt || l.submittedAt))}</td>
+      <td data-label="Status">${statusTag(l.status)}</td>
+      <td data-label="Outcome">${outcomeTag(l.outcome)}</td></tr>`).join('')
     : '<tr><td colspan="8" class="adm-table-empty">No leads match these filters.</td></tr>';
   $('tableBody').querySelectorAll('tr[data-id]').forEach((tr) => {
     tr.addEventListener('click', () => openLead(Number(tr.dataset.id)));
-    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') openLead(Number(tr.dataset.id)); });
+    tr.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openLead(Number(tr.dataset.id)); } });
   });
 }
-function upsert(l, flash) {
-  if (!matches(l)) { items.delete(l.id); render(); return; }
-  items.set(l.id, l);
+function upsert(l) {
+  if (!matches(l)) items.delete(l.id); else items.set(l.id, l);
   render();
-  if (flash && view === 'board') { const card = document.querySelector(`.ld-card[data-id="${l.id}"]`); if (card) card.classList.add('is-flash'); }
-}
-async function changeStatus(id, status) {
-  try {
-    upsert(await fmSend(`/api/leads/${id}/status`, 'POST', { status }));
-    if (current && current.id === id) refreshCurrent();
-  } catch (err) { showToast(err.message); }
+  scheduleReload();   // the tiles catch up
 }
 
 // ── The lead panel ──────────────────────────────────────────────────────
 async function openLead(id) {
   try { current = await fmGet(`/api/leads/${id}`); } catch (err) { return showToast(err.message); }
   $('panel').hidden = false; $('panelBackdrop').hidden = false;
+  $('rNote').value = ''; $('rError').textContent = '';
   renderPanel();
   if (current.isNew) fmSend(`/api/leads/${id}/seen`, 'POST', {}).then((l) => { current.isNew = false; upsert(l); }).catch(() => {});
   history.replaceState(null, '', `?lead=${id}`);
@@ -292,44 +328,76 @@ function closePanel() { $('panel').hidden = true; $('panelBackdrop').hidden = tr
 function dl(pairs) {
   return pairs.filter(([, v]) => v).map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('') || '<dd>—</dd>';
 }
+function historyLine(h) {
+  const parts = [];
+  if (h.fromStatus !== h.toStatus) parts.push(`${h.fromStatus ? `${escapeHtml(STATUS_LABEL[h.fromStatus] || h.fromStatus)} → ` : ''}<strong>${escapeHtml(STATUS_LABEL[h.toStatus] || h.toStatus)}</strong>`);
+  if ((h.fromOutcome || null) !== (h.toOutcome || null)) parts.push(`Outcome: <strong>${escapeHtml(OUTCOME_LABEL[h.toOutcome] || 'none')}</strong>`);
+  if (!parts.length) parts.push('Note');
+  return `<li>${parts.join(' · ')}${h.note ? `<div>${escapeHtml(h.note)}</div>` : ''}<small>${escapeHtml(h.changedByName)} · ${escapeHtml(longWhen(h.changedAt))}</small></li>`;
+}
 function renderPanel() {
   const l = current;
-  $('pName').innerHTML = `${srcIcon(l)} ${escapeHtml(l.name || 'No name')}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Test lead</span>' : ''}`;
-  $('pSub').textContent = `${prettyPhone(l.phone)} · submitted ${parseUTCDate(l.submittedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`;
-  $('aCall').href = l.phone ? `tel:${prettyPhone(l.phone).replace(/\s/g, '')}` : '#';
-  $('aCall').hidden = !l.phone;
-  $('aWa').href = `https://wa.me/${waNumber(l.phone)}`; $('aWa').hidden = !l.phone;
-  $('aMail').href = l.email ? `mailto:${l.email}` : '#'; $('aMail').hidden = !l.email;
-  $('answers').innerHTML = dl(l.answers.map((a) => [a.question, a.answer]));
-  $('source').innerHTML = dl([['Platform', l.platform === 'instagram' ? 'Instagram' : 'Facebook'], ['Campaign', l.campaignName],
-    ['Ad set', l.adsetName], ['Ad', l.adName], ['Form', l.formName]]);
-  $('pStatus').innerHTML = meta.statuses.map((s) => `<option value="${s}" ${s === l.status ? 'selected' : ''}>${escapeHtml(STATUS_LABEL[s])}</option>`).join('');
-  $('assignNow').textContent = l.centreName ? `Sent to ${l.centreName}${l.assignedManagerName ? ` · ${l.assignedManagerName}` : ''}.` : 'Not sent to a branch yet.';
+  $('pName').innerHTML = `${sourceBadge(l)} ${escapeHtml(l.name || 'No name')}${l.isTest ? ' <span class="fm-tag fm-tag-yellow">Sample</span>' : ''}`;
+  $('pSub').textContent = `${prettyPhone(l.phone)} · received ${longWhen(l.submittedAt)}`;
+  const text = replyText(l);
+  $('aCall').href = l.phone ? `tel:+${waNumber(l.phone)}` : '#'; $('aCall').hidden = !l.phone;
+  $('aWa').href = `https://wa.me/${waNumber(l.phone)}?text=${encodeURIComponent(text)}`; $('aWa').hidden = !l.phone;
+  $('aMail').href = l.email ? `mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent('Your enquiry with Funkey Monkey')}&body=${encodeURIComponent(`${text}\n\nWarm regards,\nFunkey Monkey`)}` : '#';
+  $('aMail').hidden = !l.email;
+
+  $('rNow').innerHTML = `${statusTag(l.status)} ${l.outcome ? outcomeTag(l.outcome) : ''}
+    <div class="fm-page-sub">${l.status === 'REPLIED' ? `Replied by ${escapeHtml(l.repliedByName || 'someone')}${l.repliedAt ? ` · ${escapeHtml(longWhen(l.repliedAt))}` : ''}` : 'Nobody has replied yet.'}</div>`;
+  $('rOutcome').value = l.outcome || '';
+  $('rReplied').innerHTML = l.status === 'REPLIED' ? '<i class="bi bi-check2"></i> Save outcome and note' : '<i class="bi bi-check2-circle"></i> Mark as replied';
+  $('rNotReplied').hidden = l.status !== 'REPLIED';
+
+  const messages = l.answers.filter((a) => a.key === 'whatsapp_message');
+  const others = l.answers.filter((a) => a.key !== 'whatsapp_message');
+  $('answersTitle').textContent = l.source === 'whatsapp' ? 'Their messages' : 'What they filled in';
+  $('answers').innerHTML = (messages.length ? `<ul class="ld-messages">${messages.map((m) => `<li><div>${escapeHtml(m.answer || '')}</div><small>${escapeHtml(m.at ? longWhen(m.at) : '')}</small></li>`).join('')}</ul>` : '')
+    + (others.length || !messages.length ? `<dl class="ld-answers">${dl(others.map((a) => [a.question, a.answer]))}</dl>` : '');
+  $('source').innerHTML = dl([['Source', SOURCE_LABEL[l.source] || l.source],
+    ['Platform', { instagram: 'Instagram', facebook: 'Facebook', whatsapp: 'WhatsApp' }[l.platform] || l.platform],
+    ['Campaign', l.campaignName], ['Ad set', l.adsetName], ['Ad', l.adName], ['Ad id', l.adId], ['Form', l.formName]]);
+
+  $('assignNow').textContent = l.centreName ? `Sent to ${l.centreName}${l.assignedManagerName ? ` · ${l.assignedManagerName}` : ''}.` : 'Not sent to a centre yet.';
   $('assignForm').hidden = !meta.canAssign;
   if (meta.canAssign) {
-    $('aCentre').innerHTML = '<option value="">Choose a branch</option>' + meta.branches.map((b) => `<option value="${b.id}" ${b.id === l.centreId ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('');
+    $('aCentre').innerHTML = '<option value="">Please choose a centre</option>' + meta.branches.map((b) => `<option value="${Number(b.id)}" ${b.id === l.centreId ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('');
     paintManagers(l.assignedManagerId);
   }
   $('dName').value = l.name || ''; $('dPhone').value = l.phone || ''; $('dEmail').value = l.email || '';
   $('dCity').value = l.city || ''; $('dNotes').value = l.notes || '';
   $('dError').textContent = ''; $('aError').textContent = '';
-  $('history').innerHTML = l.history.map((h) => `<li>${h.fromStatus ? `${escapeHtml(STATUS_LABEL[h.fromStatus] || h.fromStatus)} → ` : ''}<strong>${escapeHtml(STATUS_LABEL[h.toStatus] || h.toStatus)}</strong>
-      ${h.note ? `<div>${escapeHtml(h.note)}</div>` : ''}<small>${escapeHtml(h.changedByName)} · ${escapeHtml(parseUTCDate(h.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</small></li>`).join('');
+  $('history').innerHTML = l.history.map(historyLine).join('');
 }
 function paintManagers(selected) {
   const branch = meta.branches.find((b) => String(b.id) === $('aCentre').value);
-  $('aManager').innerHTML = '<option value="">Any manager of the branch</option>' + (branch ? branch.managers : []).map((m) =>
-    `<option value="${m.id}" ${m.id === selected ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+  const managers = branch ? branch.managers : [];
+  $('aManager').innerHTML = (managers.length ? '<option value="">The centre\'s manager (chosen for you)</option>' : '<option value="">This centre has no manager yet</option>')
+    + managers.map((m) => `<option value="${Number(m.id)}" ${m.id === selected ? 'selected' : ''}>${escapeHtml(m.name)}</option>`).join('');
+}
+async function saveReply(status) {
+  $('rError').textContent = '';
+  const body = { note: $('rNote').value.trim() };
+  if (status === 'REPLIED') { body.status = 'REPLIED'; body.outcome = $('rOutcome').value || null; } else body.status = 'NOT_REPLIED';
+  try {
+    const l = await fmSend(`/api/leads/${current.id}/status`, 'POST', body);
+    $('rNote').value = '';
+    upsert(l); refreshCurrent();
+    showToast(status === 'REPLIED' ? 'Saved. Thank you for replying.' : 'Marked as not replied.');
+  } catch (err) { $('rError').textContent = err.message; }
 }
 
 $('pClose').addEventListener('click', closePanel);
 $('panelBackdrop').addEventListener('click', closePanel);
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && current) closePanel(); });
-$('pStatus').addEventListener('change', () => changeStatus(current.id, $('pStatus').value));
+$('rReplied').addEventListener('click', () => saveReply('REPLIED'));
+$('rNotReplied').addEventListener('click', () => saveReply('NOT_REPLIED'));
 $('aCentre').addEventListener('change', () => paintManagers(null));
 $('aSend').addEventListener('click', async () => {
   $('aError').textContent = '';
-  if (!$('aCentre').value) { $('aError').textContent = 'Please choose a branch.'; return; }
+  if (!$('aCentre').value) { $('aError').textContent = 'Please choose a centre.'; return; }
   try {
     const l = await fmSend(`/api/leads/${current.id}/assign`, 'POST', { centreId: Number($('aCentre').value), managerId: Number($('aManager').value) || null });
     upsert(l); refreshCurrent();
@@ -365,17 +433,50 @@ function connectSocket() {
   socket.on('disconnect', () => setLive(false, 'Reconnecting…'));
   socket.on('connect_error', () => setLive(false, 'Refreshing every 20s'));
   socket.on('lead:created', (d) => {
-    upsert(d.lead, true);
-    const src = d.lead.platform === 'instagram' ? 'Instagram' : 'Facebook';
-    toast(`New ${src} lead: ${d.lead.name || 'No name'}${d.lead.adName ? ` (${d.lead.adName})` : ''}`, leadLine(d.lead), d.lead.id);
+    upsert(d.lead);
+    toast(`New ${SOURCE_LABEL[d.lead.source] || 'Meta'} lead: ${d.lead.name || 'No name'}${d.lead.adName ? ` (${d.lead.adName})` : ''}`, leadLine(d.lead), d.lead.id);
   });
   ['lead:updated', 'lead:assigned', 'lead:status_changed'].forEach((name) => socket.on(name, (d) => {
     upsert(d.lead);
     if (current && current.id === d.lead.id) refreshCurrent();
   }));
-  socket.on('lead:for_you', (d) => toast('A lead was sent to you', `${d.lead.name || 'No name'} · ${leadLine(d.lead)}`, d.lead.id));
+  socket.on('lead:for_you', (d) => toast('A lead was sent to your centre. Please reply soon.', `${d.lead.name || 'No name'} · ${leadLine(d.lead)}`, d.lead.id));
 }
 startPolling(() => { if (!socket || !socket.connected) loadList(); }, 20000);
+
+// ── Import and export ───────────────────────────────────────────────────
+$('btnImport').addEventListener('click', () => { $('iError').textContent = ''; $('iResult').textContent = ''; $('iFile').value = ''; $('importOverlay').style.display = 'flex'; });
+$('iCancel').addEventListener('click', () => { $('importOverlay').style.display = 'none'; });
+$('iSave').addEventListener('click', async () => {
+  $('iError').textContent = ''; $('iResult').textContent = '';
+  const file = $('iFile').files[0];
+  if (!file) { $('iError').textContent = 'Please choose a CSV file.'; return; }
+  if (file.size > 2 * 1024 * 1024) { $('iError').textContent = 'The file is too large. Please upload a CSV of up to 2 MB.'; return; }
+  const form = new FormData();
+  form.append('file', file);
+  $('iSave').disabled = true;
+  try {
+    const res = await fetch('/api/leads/import', { method: 'POST', headers: adminAuthHeaders(), body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'The file could not be imported. Please try again.');
+    $('iResult').innerHTML = `<strong>${Number(data.added)}</strong> lead${data.added === 1 ? '' : 's'} added, <strong>${Number(data.skipped)}</strong> skipped (already here or missing details).`
+      + (data.problems && data.problems.length ? `<ul>${data.problems.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>` : '');
+    loadList();
+  } catch (err) { $('iError').textContent = err.message; } finally { $('iSave').disabled = false; }
+});
+$('btnExport').addEventListener('click', async () => {
+  const p = new URLSearchParams();
+  Object.entries(filters()).forEach(([k, v]) => { if (v) p.set(k, v); });
+  try {
+    const res = await fetch(`/api/leads/export.csv?${p}`, { headers: adminAuthHeaders() });
+    if (!res.ok) { const data = await res.json().catch(() => ({})); throw new Error(data.error || 'The export failed. Please try again.'); }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = 'meta-ai-ads-leads.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (err) { showToast(err.message); }
+});
 
 // ── Add test lead (MOCK_META_LEADS) ─────────────────────────────────────
 $('btnTest').addEventListener('click', () => { $('tError').textContent = ''; $('testOverlay').style.display = 'flex'; $('tName').focus(); });
@@ -391,24 +492,60 @@ $('tSave').addEventListener('click', async () => {
   } catch (err) { $('tError').textContent = err.message; }
 });
 
+// ── Mock mode: sample leads and a pretend WhatsApp message ──────────────
+$('btnSamples').addEventListener('click', async () => {
+  $('btnSamples').disabled = true;
+  try {
+    const res = await fmSend('/api/leads/samples', 'POST', {});
+    showToast(`${res.added} sample leads added.`);
+    loadList();
+  } catch (err) { showToast(err.message); } finally { $('btnSamples').disabled = false; }
+});
+$('btnRemoveSamples').addEventListener('click', async () => {
+  if (!window.confirm('Remove all sample and test leads? Real leads are not touched.')) return;
+  try {
+    const res = await fmSend('/api/leads/samples', 'DELETE', {});
+    showToast(`${res.removed} sample lead${res.removed === 1 ? '' : 's'} removed.`);
+    if (current) closePanel();
+    loadList();
+  } catch (err) { showToast(err.message); }
+});
+$('btnSimWa').addEventListener('click', () => { $('wError').textContent = ''; $('waOverlay').style.display = 'flex'; $('wText').focus(); });
+$('wCancel').addEventListener('click', () => { $('waOverlay').style.display = 'none'; });
+$('wSend').addEventListener('click', async () => {
+  $('wError').textContent = '';
+  try {
+    const res = await fmSend('/api/leads/simulate-whatsapp', 'POST', { name: $('wName').value, phone: $('wPhone').value, message: $('wText').value });
+    $('waOverlay').style.display = 'none';
+    showToast(res.created ? `New WhatsApp lead: ${res.lead.name || 'No name'}.` : `Message added to ${res.lead.name || 'the'} lead.`);
+    if (!socket || !socket.connected) loadList();
+  } catch (err) { $('wError').textContent = err.message; }
+});
+
 // ── Start ───────────────────────────────────────────────────────────────
-document.querySelectorAll('.fm-tabs button[data-view]').forEach((b) => b.addEventListener('click', () => {
-  view = b.dataset.view;
-  document.querySelectorAll('.fm-tabs button[data-view]').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', String(x === b)); });
-  $('viewBoard').hidden = view !== 'board'; $('viewTable').hidden = view !== 'table';
-  render();
+document.querySelectorAll('#tiles [data-tile]').forEach((tile) => tile.addEventListener('click', () => {
+  const t = tile.dataset.tile;
+  if (t === 'NOT_REPLIED' || t === 'REPLIED') { $('fStatus').value = $('fStatus').value === t ? '' : t; $('fOutcome').value = ''; }
+  else if (t === 'BOOKED') { $('fOutcome').value = $('fOutcome').value === 'BOOKED' ? '' : 'BOOKED'; $('fStatus').value = ''; }
+  else if (t === 'WEEK') { const monday = new Date(); monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7)); const iso = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`; $('fFrom').value = $('fFrom').value === iso ? '' : iso; $('fTo').value = ''; }
+  else { $('fSource').value = $('fSource').value === t ? '' : t; }
+  loadList();
 }));
 let searchTimer = null;
 $('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 300); });
-['fStatus', 'fCentre', 'fCampaign', 'fPlatform', 'fFrom', 'fTo'].forEach((id) => $(id).addEventListener('change', loadList));
+['fStatus', 'fOutcome', 'fCentre', 'fSource', 'fCampaign', 'fFrom', 'fTo'].forEach((id) => $(id).addEventListener('change', loadList));
+$('fClear').addEventListener('click', () => {
+  ['fQ', 'fStatus', 'fOutcome', 'fCentre', 'fSource', 'fCampaign', 'fFrom', 'fTo'].forEach((id) => { $(id).value = ''; });
+  loadList();
+});
 
 document.addEventListener('admin-session-ready', async () => {
   try { meta = await fmGet('/api/leads/meta'); } catch (err) { return showToast(err.message); }
-  $('fStatus').insertAdjacentHTML('beforeend', meta.statuses.map((s) => `<option value="${s}">${escapeHtml(STATUS_LABEL[s])}</option>`).join(''));
-  if (meta.canAssign) $('fCentre').insertAdjacentHTML('beforeend', meta.branches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join(''));
+  if (meta.canAssign) $('fCentre').insertAdjacentHTML('beforeend', meta.branches.map((b) => `<option value="${Number(b.id)}">${escapeHtml(b.name)}</option>`).join(''));
   else $('fCentreWrap').hidden = true;
   $('fCampaign').insertAdjacentHTML('beforeend', meta.campaigns.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join(''));
-  $('btnTest').hidden = !(meta.mock && meta.canAssign);
+  $('mockBar').hidden = !(meta.mock && meta.canAssign);
+  $('btnImport').hidden = !meta.canAssign;
   await loadList();
   connectSocket();
   const open = new URLSearchParams(location.search).get('lead');

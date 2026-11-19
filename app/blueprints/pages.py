@@ -252,8 +252,8 @@ def admin_events():
 
 @pages_bp.route("/admin/leads")
 def admin_leads():
-    """Leads from Meta lead-form ads, live: board, details, branch and status
-    (blueprints/leads.py)."""
+    """Meta AI Ads: leads from Meta lead forms and WhatsApp, live -- reply status,
+    centre and outcome (blueprints/leads.py)."""
     return render_template("admin/leads.html", active_page="leads")
 
 
@@ -294,6 +294,12 @@ def admin_reports():
 @pages_bp.route("/admin/team")
 def admin_team():
     return render_template("admin/team.html", active_page="team")
+
+
+@pages_bp.route("/admin/branches")
+def admin_branches():
+    """Every centre (Admin only): add a branch, edit it, close or reopen it."""
+    return render_template("admin/branches.html", active_page="branches")
 
 
 @pages_bp.route("/admin/messages")
