@@ -56,24 +56,25 @@ def _ticket_inside(client, staff, fkm, **kw):  # noqa: F811
 # ── QA-08 replaced wristbands ────────────────────────────────────────────
 
 def test_a_replaced_band_is_refused_at_the_gate_and_the_pos(client, staff, manager, fkm):  # noqa: F811
+    # Wristbands are no longer made, but an old band code still in the
+    # database must keep being refused once it was replaced.
     sign_waiver(client)
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    old_band = ticket["wristband"]["bandCode"]
-    url = f"/api/tickets/{ticket['id']}/wristband/print"
-    assert client.post(url, json={}, headers=staff).status_code == 200
-    new_band = client.post(url, json={"replace": True, "reason": "Lost band"}, headers=manager).get_json()["bandCode"]
-    assert new_band != old_band
+    old_band, new_band = "FM-OLD01", "FM-NEW01"
+    db.session.add(Wristband(firm_id=fkm.id, ticket_id=ticket["id"], band_code=old_band, status="void"))
+    db.session.add(Wristband(firm_id=fkm.id, ticket_id=ticket["id"], band_code=new_band))
+    db.session.commit()
 
     refused = scan(client, staff, old_band, "in")
     assert refused["result"] == "void" and not refused["accepted"]
-    assert "wristband has been replaced" in refused["message"]
+    assert "old code no longer works" in refused["message"]
     assert not db.session.get(GateTicket, ticket["id"]).inside
     assert scan(client, staff, new_band, "in")["result"] == "valid"
 
     make_user("cafe@fm.in", "cafe_staff", fkm.id)
     cafe = headers(login(client, "cafe@fm.in"))
     pos_old = client.get(f"/api/pos/resolve?code={old_band}", headers=cafe)
-    assert pos_old.status_code == 409 and "old wristband" in pos_old.get_json()["error"]
+    assert pos_old.status_code == 409 and "old code no longer works" in pos_old.get_json()["error"]
     pos_new = client.get(f"/api/pos/resolve?code={new_band}", headers=cafe)
     assert pos_new.status_code == 200 and pos_new.get_json()["ticketId"] == ticket["id"]
 
@@ -309,12 +310,10 @@ def test_a_past_day_lists_only_that_days_tickets(client, staff, fkm):  # noqa: F
 
 def test_bad_query_parameters_are_400_not_500(client, staff, fkm):  # noqa: F811
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    for url in ("/qr.svg?path=/waiver&s=abc", "/qr.svg?path=/waiver&s=0", "/qr.svg?path=/waiver&s=99999",
-                f"/t/{ticket['token']}/qr.svg?s=abc", f"/t/{ticket['token']}/qr.svg?s=0"):
+    for url in ("/qr.svg?path=/waiver&s=abc", "/qr.svg?path=/waiver&s=0", "/qr.svg?path=/waiver&s=99999"):
         response = client.get(url)
         assert response.status_code == 400 and "QR size" in response.get_json()["error"], url
     assert client.get("/qr.svg?path=/waiver&s=300").status_code == 200
-    assert client.get(f"/t/{ticket['token']}/qr.svg?s=120").status_code == 200
     assert client.get("/api/tickets/print-data?order=abc", headers=staff).status_code == 400
     for day in ("0001-01-01", "9999-12-31", "2026-02-30"):
         response = client.get(f"/api/gate/entries?date={day}", headers=staff)
@@ -431,8 +430,8 @@ def test_a_live_floor_cancel_voids_the_gate_ticket_without_a_second_refund(clien
     assert stats["insideNow"] == 0 and stats["refusedToday"] == refused_before
     again = scan(client, staff, ticket["qrPayload"], "in")
     assert again["result"] == "void" and "Kid unwell" in again["message"]
-    band = scan(client, staff, ticket["wristband"]["bandCode"], "in")
-    assert band["result"] == "void"
+    by_number = scan(client, staff, ticket["ticketNumber"], "in")
+    assert by_number["result"] == "void"
 
 
 def test_cancelling_a_visit_before_the_gate_voids_its_ticket_too(client, staff, manager, fkm):  # noqa: F811

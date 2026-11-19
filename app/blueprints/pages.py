@@ -177,19 +177,19 @@ def admin_cancellations():
 
 @pages_bp.route("/admin/inventory")
 def admin_inventory():
-    """Gift and socks stock for the active zone, with the low-stock alert
-    card. Manager and Super Admin only — staff don't get a sidebar link to
-    this, even though they can read the gift catalog itself (the checkout
-    autosuggest needs it)."""
-    return render_template("admin/inventory.html", active_page="inventory")
+    """The old Gifts & Socks page is gone: socks and gifts are products in the
+    till's Retail category "Merchandise & gifts", with their stock on
+    Products & Stock."""
+    return redirect("/admin/products")
 
 
 @pages_bp.route("/admin/packages")
 def admin_packages():
-    """Hour-based Package Plans, the Sell Package flow and purchase history.
-    Every role: Staff sell packages and look up purchases; adding and
+    """Hour packages were removed (Memberships replace them): the old address
+    goes to the Memberships page. Hours a family already bought are still
+    spent at check-in (services.packages).
     editing plans and the revenue figures are the Admin's and Manager's."""
-    return render_template("admin/packages.html", active_page="packages")
+    return redirect("/admin/memberships")
 
 
 # ---------- Super Admin only ----------
@@ -239,6 +239,12 @@ def admin_checkin_requests():
     return render_template("admin/checkin-requests.html", active_page="checkin-requests")
 
 
+@pages_bp.route("/admin/memberships")
+def admin_memberships():
+    """Membership plans and members (services.memberships)."""
+    return render_template("admin/memberships.html", active_page="memberships")
+
+
 @pages_bp.route("/admin/events")
 def admin_events():
     return render_template("admin/events.html", active_page="events")
@@ -285,7 +291,8 @@ def admin_team():
 
 @pages_bp.route("/admin/messages")
 def admin_messages():
-    return render_template("admin/messages.html", active_page="messages")
+    """The Messages page was removed; the old address opens the Overview."""
+    return redirect("/admin/overview")
 
 
 @pages_bp.route("/admin/audit")
@@ -310,4 +317,6 @@ def admin_select_firm():
 
 @pages_bp.route("/admin")
 def admin_home_redirect():
-    return redirect(url_for("pages.admin_register_kid"))
+    # One way in: the Ticket Counter sells, the Gate lets in. The old Quick
+    # Check-in page is hidden from the menu.
+    return redirect("/admin/ticket-counter")

@@ -1,13 +1,13 @@
 {% extends "public/base.html" %}
 {% block title %}Book a Birthday Party | Funkey Monkey{% endblock %}
-{% block description %}Book your child's birthday party at Funkey Monkey online — live availability, packages, themes and add-ons.{% endblock %}
+{% block description %}Request your child's birthday party at Funkey Monkey online — private or shared parties, packages, themes and add-ons.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-party.css') }}?v=20261113a">{% endblock %}
 {% block content %}
 <section class="fp-hero">
   <div class="fm-container">
     <span class="fm-eyebrow">🎉 Birthday parties</span>
     <h1>Plan the party they will remember</h1>
-    <p>Choose a date, package and theme, and secure your slot in minutes. Availability is shown live, so there is no need to call.</p>
+    <p>Tell us the kind of party, the date and time you would like, and the theme. Our party team checks availability and confirms it with you, then you pay the deposit online.</p>
   </div>
 </section>
 
@@ -31,7 +31,7 @@
         <ul class="fm-summary" id="asideLines"></ul>
         <div class="fp-total-row"><span>Total <span class="fm-small fm-muted">(incl. GST)</span></span><strong id="asideTotal">—</strong></div>
         <div class="fm-small fm-muted" id="asideDeposit"></div>
-        <div class="fp-trust">🔒 Your slot is held while you pay. Date changes are free, subject to availability.</div>
+        <div class="fp-trust">📨 Nothing to pay now. We confirm your party first, then send you a link to pay the deposit.</div>
       </div>
     </aside>
   </div>
@@ -53,22 +53,22 @@
 (() => {
   const API = '/api/public/party';
   const STEPS = [
-    { key: 'date', title: 'Choose your party date', sub: 'Green days have free slots. Weekends fill up quickly, so we recommend booking early.' },
-    { key: 'slot', title: 'Choose a time', sub: '' },
-    { key: 'room', title: 'Choose your party room', sub: 'Each room is private for your group.' },
+    { key: 'category', title: 'What kind of party?', sub: '' },
     { key: 'package', title: 'Choose a package', sub: 'All prices include GST.' },
+    { key: 'date', title: 'Which date would you like?', sub: 'Weekends fill up quickly, so we recommend asking early.' },
+    { key: 'slot', title: 'What time would you prefer?', sub: 'We will confirm the exact time with you.' },
     { key: 'guests', title: 'How many guests?', sub: '' },
     { key: 'theme', title: 'Choose a theme', sub: 'We decorate the room to match.' },
     { key: 'extras', title: 'Make it extra special', sub: 'Optional — add as many as you like.' },
     { key: 'details', title: 'Your details', sub: 'We will send the confirmation to your mobile number and email address.' },
-    { key: 'review', title: 'Review and pay', sub: 'Please check everything, then secure your slot.' },
+    { key: 'review', title: 'Review and send your request', sub: 'Please check everything. Nothing is paid now.' },
   ];
   const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
   const S = {
-    step: 0, config: null, month: null, calendar: null, availability: null, quote: null, busy: false,
-    date: null, slotId: null, roomId: null, packageId: null, kids: null, adults: 6, themeId: null,
+    step: 0, config: null, quote: null, busy: false, sent: null,
+    category: null, date: null, slotId: null, anyTime: false, packageId: null, kids: null, adults: 6, themeId: null,
     serviceIds: [], details: { parentName: '', phone: '', email: '', childName: '', childAge: '', notes: '' },
     paymentOption: 'deposit', accept: false,
   };
@@ -78,9 +78,12 @@
   const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
   const fmtDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1, d)); return dt.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
   const pkg = () => S.config && S.config.packages.find((p) => p.id === S.packageId);
-  const room = () => S.config && S.config.rooms.find((r) => r.id === S.roomId);
+  const room = () => null;   // the party team chooses the room
   const theme = () => S.config && S.config.themes.find((t) => t.id === S.themeId);
-  const slot = () => S.availability && S.availability.slots.find((s) => s.id === S.slotId);
+  const slot = () => S.config && S.config.slots.find((s) => s.id === S.slotId);
+  const slotText = (s) => `${s.label} (${s.startTime}–${s.endTime})`;
+  const CATS = { private: ['🔒', 'Private party', 'The party area is yours alone for the party.'],
+                 non_private: ['🎪', 'Non-private party', 'Your party is held in a shared area, alongside regular visitors.'] };
   const children = (n) => `${n} ${Number(n) === 1 ? 'child' : 'children'}`;
   const adults = (n) => `${n} ${Number(n) === 1 ? 'adult' : 'adults'}`;
   const hours = (h) => `${h} ${h === 1 ? 'hour' : 'hours'}`;
@@ -110,7 +113,7 @@
     }, 150);
   }
   function quoteBody() {
-    return { date: S.date, roomId: S.roomId, slotId: S.slotId, packageId: S.packageId, kids: S.kids, adults: S.adults, themeId: S.themeId, serviceIds: S.serviceIds };
+    return { date: S.date, packageId: S.packageId, kids: S.kids, adults: S.adults, themeId: S.themeId, serviceIds: S.serviceIds };
   }
 
   // ── Summary (aside + bar) ────────────────────────────────────────────
@@ -118,8 +121,8 @@
     const p = pkg(), r = room(), t = theme(), sl = slot();
     const items = [
       ['📅', S.date ? `<strong>${esc(fmtDate(S.date))}</strong>` : '', 'Date'],
-      ['⏰', sl ? `<strong>${esc(sl.display)}</strong>` : '', 'Time'],
-      ['🏠', r ? `<strong>${esc(r.name)}</strong>` : '', 'Room'],
+      ['🎉', S.category ? `<strong>${esc(CATS[S.category][1])}</strong>` : '', 'Kind of party'],
+      ['⏰', sl ? `<strong>${esc(slotText(sl))}</strong>` : (S.anyTime ? 'Any time' : ''), 'Time'],
       ['🎁', p ? `<strong>${esc(p.name)}</strong> package` : '', 'Package'],
       ['👧', p && S.kids ? `<strong>${children(S.kids)}</strong> · <strong>${adults(S.adults)}</strong>` : '', 'Guests'],
       ['🎨', t ? `<strong>${esc(t.emoji + ' ' + t.name)}</strong> theme` : (S.step > 5 ? 'No theme' : ''), 'Theme'],
@@ -128,19 +131,17 @@
     const q = S.quote;
     $('asideLines').innerHTML = q ? q.lines.map((l) => `<li><span>${esc(l.label)}</span><span class="fm-num">${money(l.amount)}</span></li>`).join('') : '';
     $('asideTotal').textContent = q ? money(q.total) : '—';
-    $('asideDeposit').textContent = q && q.depositDue ? `Secure your slot today with a ${q.depositPercent}% deposit of ${money(q.depositDue)}.` : '';
-    const onReview = STEPS[S.step].key === 'review';
-    const pay = q ? (onReview && S.paymentOption === 'full' ? q.total : (onReview ? q.depositDue || q.total : q.total)) : null;
-    $('barLabel').textContent = q ? (onReview ? (S.paymentOption === 'full' || !q.depositDue ? 'Pay now' : 'Deposit now') : 'Total incl. GST') : (S.date ? fmtDate(S.date) : 'Your party');
-    $('barTotal').textContent = q ? money(pay) : '—';
+    $('asideDeposit').textContent = q && q.depositDue ? `Deposit after we confirm: ${money(q.depositDue)}.` : '';
+    $('barLabel').textContent = q ? 'Estimate incl. GST' : (S.date ? fmtDate(S.date) : 'Your party');
+    $('barTotal').textContent = q ? money(q.total) : '—';
   }
 
   // ── Steps ────────────────────────────────────────────────────────────
   function stepValid() {
     switch (STEPS[S.step].key) {
-      case 'date': return !!S.date;
-      case 'slot': return !!S.slotId;
-      case 'room': return !!S.roomId;
+      case 'category': return !!S.category;
+      case 'date': return !!S.date && !dateProblem(S.date);
+      case 'slot': return !!S.slotId || S.anyTime;
       case 'package': return !!S.packageId;
       case 'guests': return !!S.kids;
       case 'theme': case 'extras': return true;
@@ -157,8 +158,8 @@
     // On the details step Continue stays pressable: pressing it says what is
     // missing, where a greyed-out button explained nothing (QA-47).
     next.disabled = STEPS[S.step].key === 'details' ? S.busy : !stepValid();
-    next.innerHTML = S.busy ? '<span class="fm-spinner"></span> Securing your slot…'
-      : onReview ? `🔒 Pay ${S.quote ? money(S.paymentOption === 'full' || !S.quote.depositDue ? S.quote.total : S.quote.depositDue) : ''}` : 'Continue';
+    next.innerHTML = S.busy ? '<span class="fm-spinner"></span> Sending your request…'
+      : onReview ? '📨 Send request' : 'Continue';
     next.classList.toggle('fm-btn-banana', onReview);
     next.classList.toggle('fm-btn-primary', !onReview);
     $('progress').innerHTML = STEPS.map((_, i) => `<span class="${i < S.step ? 'is-done' : i === S.step ? 'is-current' : ''}"></span>`).join('');
@@ -168,8 +169,7 @@
   function header() {
     const st = STEPS[S.step];
     let sub = st.sub;
-    if (st.key === 'slot' && S.date) sub = `Available times on ${fmtDate(S.date)}.`;
-    if (st.key === 'date' && pkg()) sub = `${sub} You have chosen the ${pkg().name} package. You can change it at step 4.`;
+    if (st.key === 'slot' && S.date) sub = `Our party times on ${fmtDate(S.date)}. We will confirm the exact time with you.`;
     if (st.key === 'guests' && pkg()) sub = `The ${pkg().name} package includes ${children(pkg().includedKids)}. Each extra child costs ${money(pkg().extraKidPrice)}.`;
     return `<h2 class="fp-step-title">${esc(st.title)}</h2>${sub ? `<p class="fp-step-sub">${esc(sub)}</p>` : ''}`;
   }
@@ -178,9 +178,9 @@
     const body = $('stepBody');
     const key = STEPS[S.step].key;
     let html = header();
-    if (key === 'date') html += renderCalendar();
+    if (key === 'category') html += renderCategories();
+    if (key === 'date') html += renderDate();
     if (key === 'slot') html += renderSlots();
-    if (key === 'room') html += renderRooms();
     if (key === 'package') html += renderPackages();
     if (key === 'guests') html += renderGuests();
     if (key === 'theme') html += renderThemes();
@@ -193,117 +193,54 @@
     renderSummary();
   }
 
-  // Date
-  function renderCalendar() {
-    const cal = S.calendar;
-    if (!cal) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
-    const [y, m] = cal.month.split('-').map(Number);
-    const today = cal.today;
-    const firstDow = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
-    const [ty, tm] = today.split('-').map(Number);
-    const atStart = y * 12 + m <= ty * 12 + tm;
-    const maxAhead = cal.rules.maxDaysAhead;
-    const limit = new Date(Date.UTC(ty, tm - 1, Number(today.slice(8))) + maxAhead * 86400000);
-    const atEnd = y * 12 + m >= limit.getUTCFullYear() * 12 + limit.getUTCMonth() + 1;
-    let cells = DOW.map((d) => `<div class="fp-cal-dow">${d}</div>`).join('');
-    for (let i = 0; i < firstDow; i++) cells += '<div></div>';
-    const TITLES = { available: 'Slots available', few: 'Only a few slots left', sold_out: 'Fully booked', blackout: 'Closed for parties', closed: 'No party slots', past: '', out_of_window: 'Not open for online booking' };
-    cal.days.forEach((d) => {
-      const n = Number(d.date.slice(8));
-      const ok = d.state === 'available' || d.state === 'few';
-      const cls = ['fp-day', 'is-' + d.state, d.date === S.date ? 'is-selected' : '', d.date === today ? 'is-today' : ''].join(' ');
-      cells += `<button type="button" class="${cls}" data-date="${d.date}" ${ok ? '' : 'disabled'} title="${esc(TITLES[d.state] || '')}" aria-label="${esc(fmtDate(d.date) + (TITLES[d.state] ? ', ' + TITLES[d.state] : ''))}">${n}${ok ? `<small>${d.free} free</small>` : ''}</button>`;
-    });
-    return `
-      <div class="fp-cal-head">
-        <button type="button" class="fp-cal-nav" data-month="-1" ${atStart ? 'disabled' : ''} aria-label="Previous month">‹</button>
-        <h3>${MONTHS[m - 1]} ${y}</h3>
-        <button type="button" class="fp-cal-nav" data-month="1" ${atEnd ? 'disabled' : ''} aria-label="Next month">›</button>
-      </div>
-      <div class="fp-cal-grid">${cells}</div>
-      <div class="fp-legend">
-        <span><i style="background:#f4fbf8;border-color:#cfe9e1"></i>Available</span>
-        <span><i style="background:var(--fm-banana-soft);border-color:#f3dc8f"></i>Few left</span>
-        <span><i style="background:transparent;border-color:#e7e3da"></i>Unavailable</span>
-      </div>
-      <p class="fm-small fm-muted" style="margin-top:12px">Online bookings can be made from ${cal.rules.minDaysAhead} day${cal.rules.minDaysAhead === 1 ? '' : 's'} to ${cal.rules.maxDaysAhead} days in advance. If you need an earlier date, please call us at the venue.</p>`;
+  // Category
+  function renderCategories() {
+    const offered = new Set(S.config.packages.map((p) => p.category || 'private'));
+    return `<div class="fm-grid fm-grid-2">${Object.entries(CATS).filter(([k]) => offered.has(k)).map(([k, [emoji, name, desc]]) => `
+      <label class="fm-option ${S.category === k ? 'is-selected' : ''}">
+        <input type="radio" name="category" value="${k}" ${S.category === k ? 'checked' : ''}><span class="fm-option-check">✓</span>
+        <span class="fm-option-emoji">${emoji}</span><div class="fp-theme-name">${esc(name)}</div><div class="fp-theme-desc">${esc(desc)}</div></label>`).join('')}</div>`;
   }
 
-  async function loadCalendar(month) {
-    S.calendar = null;
-    if (STEPS[S.step].key === 'date') renderStep();
-    try {
-      S.calendar = await getJson(`${API}/calendar?month=${month}`);
-      S.month = S.calendar.month;
-    } catch (e) { showError(e.message); }
-    if (STEPS[S.step].key === 'date') renderStep();
+  // Date: any day in the booking window -- availability is checked by the party team.
+  function todayIst() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()); }
+  function addDays(iso, n) { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) + n * 86400000).toISOString().slice(0, 10); }
+  function dateProblem(iso) {
+    const r = S.config.rules, min = addDays(todayIst(), r.minDaysAhead), max = addDays(todayIst(), r.maxDaysAhead);
+    if (iso < min) return `Please choose a date from ${fmtDate(min)}, or call us for an earlier party.`;
+    if (iso > max) return `We take requests up to ${r.maxDaysAhead} days ahead. Please choose an earlier date.`;
+    return '';
+  }
+  function renderDate() {
+    const r = S.config.rules;
+    const min = addDays(todayIst(), r.minDaysAhead), max = addDays(todayIst(), r.maxDaysAhead);
+    return `<div class="fm-field" style="max-width:320px"><label class="fm-label" for="partyDate">Party date</label>
+      <input class="fm-input" type="date" id="partyDate" min="${min}" max="${max}" value="${esc(S.date || '')}"></div>
+      ${S.date && dateProblem(S.date) ? `<div class="fm-error">${esc(dateProblem(S.date))}</div>` : ''}
+      <p class="fm-small fm-muted">Requests can be made from ${r.minDaysAhead} day${r.minDaysAhead === 1 ? '' : 's'} to ${r.maxDaysAhead} days in advance.</p>`;
   }
 
-  function shiftMonth(delta) {
-    const [y, m] = S.month.split('-').map(Number);
-    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-    loadCalendar(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  // Time: the party slots on that weekday, or "any time".
+  function slotsOn(iso) {
+    if (!iso) return S.config.slots;
+    const [y, m, d] = iso.split('-').map(Number);
+    const wd = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+    return S.config.slots.filter((s) => !s.weekdays || String(s.weekdays).includes(String(wd)));
   }
-
-  // Slot
   function renderSlots() {
-    const av = S.availability;
-    if (!av) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
-    if (!av.slots.length) return '<div class="fm-empty">There are no party slots on this day. Please choose another date.</div>';
-    return `<div class="fm-grid">${av.slots.map((s) => {
-      const free = s.available, total = s.rooms.length;
-      const cls = free === 0 ? 'is-none' : free <= 1 ? 'is-low' : '';
-      return `<label class="fm-option ${free ? '' : 'is-disabled'} ${s.id === S.slotId ? 'is-selected' : ''}">
-        <input type="radio" name="slot" value="${s.id}" ${s.id === S.slotId ? 'checked' : ''} ${free ? '' : 'disabled'}>
-        <span class="fm-option-check">✓</span>
-        <div class="fp-slot" style="padding-right:34px">
-          <div><div class="fp-slot-time">${esc(s.display)}</div><div class="fp-slot-label">${esc(s.label)}</div></div>
-          <div class="fp-free ${cls}">${free ? `${free} of ${total} rooms free` : 'Fully booked'}</div>
-        </div>
-      </label>`;
-    }).join('')}</div>`;
-  }
-
-  async function loadAvailability() {
-    S.availability = null;
-    renderStep();
-    try {
-      S.availability = await getJson(`${API}/availability?date=${S.date}`);
-    } catch (e) { showError(e.message); }
-    // Drop picks that are no longer free.
-    const sl = slot();
-    if (!sl || !sl.available) { S.slotId = null; S.roomId = null; }
-    else if (S.roomId && !sl.rooms.some((c) => c.roomId === S.roomId && c.status === 'available')) S.roomId = null;
-    renderStep();
-  }
-
-  // Room
-  function renderRooms() {
-    const sl = slot();
-    if (!sl) return '';
-    return `<div class="fm-grid">${S.config.rooms.map((r) => {
-      const cell = sl.rooms.find((c) => c.roomId === r.id);
-      const free = cell && cell.status === 'available';
-      const label = !cell ? '' : cell.status === 'held' ? 'Being booked right now' : cell.status === 'booked' ? 'Booked' : free ? 'Available' : 'Unavailable';
-      return `<label class="fm-option ${free ? '' : 'is-disabled'} ${r.id === S.roomId ? 'is-selected' : ''}">
-        <input type="radio" name="room" value="${r.id}" ${r.id === S.roomId ? 'checked' : ''} ${free ? '' : 'disabled'}>
-        <span class="fm-option-check">✓</span>
-        <div class="fp-room">
-          <span class="fp-room-swatch" style="background:${esc(r.color)}"></span>
-          <div style="padding-right:30px">
-            <div class="fp-room-name">${esc(r.name)}</div>
-            <div class="fm-small fm-muted">${esc(r.description)}</div>
-            <div class="fp-cap"><span>👧 Up to ${children(r.maxKids)}</span><span>👪 ${r.maxGuests} guests in total</span><span class="fm-badge ${free ? 'fm-badge-brand' : 'fm-badge-coral'}">${esc(label)}</span></div>
-          </div>
-        </div>
-      </label>`;
-    }).join('')}</div>`;
+    const list = slotsOn(S.date);
+    const any = `<label class="fm-option ${S.anyTime ? 'is-selected' : ''}"><input type="radio" name="slot" value="any" ${S.anyTime ? 'checked' : ''}><span class="fm-option-check">✓</span>
+      <div class="fp-slot" style="padding-right:34px"><div><div class="fp-slot-time">Any time</div><div class="fp-slot-label">We will suggest the best time</div></div></div></label>`;
+    return `<div class="fm-grid">${list.map((s) => `<label class="fm-option ${s.id === S.slotId ? 'is-selected' : ''}">
+        <input type="radio" name="slot" value="${s.id}" ${s.id === S.slotId ? 'checked' : ''}><span class="fm-option-check">✓</span>
+        <div class="fp-slot" style="padding-right:34px"><div><div class="fp-slot-time">${esc(s.startTime)}–${esc(s.endTime)}</div><div class="fp-slot-label">${esc(s.label)}</div></div></div>
+      </label>`).join('')}${any}</div>`;
   }
 
   // Package
   function renderPackages() {
     const wk = isWeekend();
-    return `<div class="fm-grid fm-grid-3" style="padding-top:8px">${S.config.packages.map((p) => {
+    return `<div class="fm-grid fm-grid-3" style="padding-top:8px">${S.config.packages.filter((p) => (p.category || 'private') === S.category).map((p) => {
       const price = wk && p.weekendPrice != null ? p.weekendPrice : p.price;
       const r = room();
       const fits = !r || Math.min(p.includedKids, p.maxKids) <= r.maxKids;
@@ -324,7 +261,7 @@
   function guestLimits() {
     const p = pkg(), r = room();
     const maxKids = Math.min(p ? p.maxKids : 99, r ? r.maxKids : 99);
-    const maxAdults = Math.max(0, (r ? r.maxGuests : 99) - (S.kids || 0));
+    const maxAdults = 50;
     return { maxKids, maxAdults };
   }
   function renderGuests() {
@@ -339,7 +276,6 @@
         <div><h4>Adults</h4><p>Parents and guardians — no charge · max ${maxAdults}</p></div>
         <div class="fm-stepper-input"><button type="button" data-step="adults" data-d="-1" ${S.adults <= 0 ? 'disabled' : ''} aria-label="Fewer adults">−</button><output aria-live="polite">${S.adults}</output><button type="button" data-step="adults" data-d="1" ${S.adults >= maxAdults ? 'disabled' : ''} aria-label="More adults">+</button></div>
       </div>
-      <p class="fm-small fm-muted">The ${esc(room().name)} fits ${room().maxGuests} guests in total.</p>
     </div>`;
   }
 
@@ -393,21 +329,14 @@
 
   // Review
   function renderReview() {
-    const q = S.quote, p = pkg(), r = room(), sl = slot(), t = theme(), d = S.details;
+    const q = S.quote, p = pkg(), sl = slot(), t = theme(), d = S.details;
     if (!q) return '<div class="fm-empty"><span class="fm-spinner fm-spinner-dark"></span></div>';
     const extras = S.config.services.filter((s) => S.serviceIds.includes(s.id));
     const policy = S.config.rules.cancellationPolicy;
-    const opts = q.depositDue && q.depositDue < q.total ? `
-      <div class="fp-pay-options">
-        <label class="fm-option ${S.paymentOption === 'deposit' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="deposit" ${S.paymentOption === 'deposit' ? 'checked' : ''}><span class="fm-option-check">✓</span>
-          <div style="padding-right:30px"><strong>Pay a ${q.depositPercent}% deposit</strong><div class="fm-option-price">${money(q.depositDue)}</div><div class="fm-small fm-muted">Balance of ${money(q.total - q.depositDue)} payable at the venue or online later</div></div></label>
-        <label class="fm-option ${S.paymentOption === 'full' ? 'is-selected' : ''}"><input type="radio" name="payopt" value="full" ${S.paymentOption === 'full' ? 'checked' : ''}><span class="fm-option-check">✓</span>
-          <div style="padding-right:30px"><strong>Pay in full</strong><div class="fm-option-price">${money(q.total)}</div><div class="fm-small fm-muted">Nothing more to pay on the day</div></div></label>
-      </div>` : '';
     return `<div class="fp-review-grid">
-        <div class="fp-review-block"><h4>When and where <button type="button" data-goto="0">Change</button></h4>
-          <p><strong>${esc(fmtDate(S.date))}</strong></p><p>${esc(sl.display)} · ${esc(r.name)}</p></div>
-        <div class="fp-review-block"><h4>Party <button type="button" data-goto="3">Change</button></h4>
+        <div class="fp-review-block"><h4>When <button type="button" data-goto="2">Change</button></h4>
+          <p><strong>${esc(fmtDate(S.date))}</strong></p><p>${sl ? esc(slotText(sl)) : 'Any time'} · ${esc(CATS[S.category][1])}</p></div>
+        <div class="fp-review-block"><h4>Party <button type="button" data-goto="1">Change</button></h4>
           <p><strong>${esc(p.name)} package</strong> · ${children(S.kids)}, ${adults(S.adults)}</p>
           <p>${t ? esc(t.emoji + ' ' + t.name + ' theme') : 'No theme'}${extras.length ? ' · ' + extras.map((e) => esc(e.name)).join(', ') : ''}</p></div>
         <div class="fp-review-block"><h4>Birthday star <button type="button" data-goto="7">Change</button></h4>
@@ -420,26 +349,24 @@
           <li class="fm-summary-total"><span>Total (incl. GST)</span><span>${money(q.total)}</span></li></ul>
         <div class="fp-gst">Includes GST ${money(q.taxAmount)} — ${q.gst.rows.map((g) => `${g.rate}%: CGST ${money(g.cgst)} + SGST ${money(g.sgst)}`).join(' · ')}</div>
       </div>
-      <h3 style="margin:20px 0 6px">How would you like to pay?</h3>${opts}
+      <div class="fm-alert" style="margin:16px 0 12px">📨 This is a request: nothing is paid now. Our party team will check availability and confirm with you${q.depositDue ? `, then send you a link to pay the deposit of <strong>${money(q.depositDue)}</strong>` : ''}.</div>
       <div class="fm-alert" style="margin-bottom:12px">📌 ${esc(policy)}</div>
       <label class="fm-checkline"><input type="checkbox" id="acceptTerms" ${S.accept ? 'checked' : ''}>
-        <span>I agree to the booking terms and cancellation policy, and confirm the details above are correct.</span></label>
-      <p class="fm-small fm-muted" style="margin-top:10px">Your slot is held for ${S.config.rules.holdMinutes} minutes while you pay.</p>`;
+        <span>I agree to the booking terms and cancellation policy, and confirm the details above are correct.</span></label>`;
   }
 
   // ── Events ───────────────────────────────────────────────────────────
   function bindStep(key) {
     const body = $('stepBody');
     if (key === 'date') {
-      body.querySelectorAll('[data-date]').forEach((b) => b.addEventListener('click', () => {
-        if (S.date !== b.dataset.date) { S.date = b.dataset.date; S.slotId = null; S.roomId = null; S.availability = null; refreshQuote(); }
-        showError(''); go(1);
-      }));
-      body.querySelectorAll('[data-month]').forEach((b) => b.addEventListener('click', () => shiftMonth(Number(b.dataset.month))));
+      $('partyDate').addEventListener('change', (e) => {
+        S.date = e.target.value || null; S.slotId = null; S.anyTime = false;
+        refreshQuote(); renderStep(); if (S.date && dateProblem(S.date)) showError(dateProblem(S.date)); else showError('');
+      });
     }
     const radio = (name, fn) => body.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener('change', () => fn(i.value)));
-    radio('slot', (v) => { S.slotId = Number(v); S.roomId = null; renderStep(); });
-    radio('room', (v) => { S.roomId = Number(v); clampGuests(); refreshQuote(); renderStep(); });
+    radio('category', (v) => { if (S.category !== v) { S.category = v; S.packageId = null; S.kids = null; refreshQuote(); } renderStep(); });
+    radio('slot', (v) => { if (v === 'any') { S.anyTime = true; S.slotId = null; } else { S.anyTime = false; S.slotId = Number(v); } renderStep(); });
     radio('package', (v) => { S.packageId = Number(v); if (!S.kids) S.kids = Math.min(pkg().includedKids, guestLimits().maxKids); clampGuests(); refreshQuote(); renderStep(); });
     radio('theme', (v) => { S.themeId = v ? Number(v) : null; refreshQuote(); renderStep(); });
     radio('payopt', (v) => { S.paymentOption = v; renderStep(); });
@@ -507,8 +434,7 @@
   function onEnter() {
     showError('');
     const key = STEPS[S.step].key;
-    if (key === 'slot' && (!S.availability || S.availability.date !== S.date)) { loadAvailability(); }
-    else renderStep();
+    renderStep();
     if (key === 'review') refreshQuote();
     const top = document.getElementById('progress').getBoundingClientRect().top + window.scrollY - 76;
     if (S.step > 0 && window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' });
@@ -523,36 +449,38 @@
     S.busy = true; renderNav();
     try {
       const d = S.details;
-      const res = await post(`${API}/hold`, Object.assign(quoteBody(), {
+      const res = await post(`${API}/requests`, Object.assign(quoteBody(), {
+        category: S.category, slotId: S.slotId || null, preferredTime: S.anyTime ? 'Any time' : '',
         parentName: d.parentName.trim(), phone: d.phone.trim(), email: d.email.trim(), childName: d.childName.trim(),
-        childAge: d.childAge === '' ? null : Number(d.childAge), notes: d.notes.trim(), acceptTerms: S.accept, paymentOption: S.paymentOption,
+        childAge: d.childAge === '' ? null : Number(d.childAge), notes: d.notes.trim(), acceptTerms: S.accept,
       }));
-      window.location.href = res.checkout.checkoutUrl;
+      showSent(res);
     } catch (e) {
-      S.busy = false;
-      if (e.status === 409) {
-        S.step = 1; S.slotId = null; S.roomId = null; S.availability = null;
-        await loadAvailability();
-        showError(e.message);
-        loadCalendar(S.month);
-      } else { renderNav(); showError(e.message); }
+      S.busy = false; renderNav(); showError(e.message);
     }
   });
+
+  function showSent(res) {
+    $('stepBody').innerHTML = `<div class="fm-empty" style="text-align:left">
+      <h2 class="fp-step-title">🎉 Thank you! Your request has been sent.</h2>
+      <p>Your request number is <strong>${esc(res.requestNumber)}</strong>. Our party team will check availability for
+      <strong>${esc(fmtDate(res.preferredDate))}</strong> and contact you on your mobile number shortly.</p>
+      <p>Once it is confirmed, we will send you a link to pay the deposit online.</p></div>`;
+    document.querySelector('.fm-sticky-bar').hidden = true;
+    $('progress').innerHTML = ''; $('stepLabel').textContent = 'Request sent';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   // ── Boot ─────────────────────────────────────────────────────────────
   (async () => {
     try {
       S.config = await getJson(`${API}/config`);
-      if (!S.config.packages.length || !S.config.rooms.length) throw new Error('Online party booking is not open yet. Please call us to book.');
+      if (!S.config.packages.length) throw new Error('Online party requests are not open yet. Please call us to book.');
       // "Check dates" on a package (/party/book?package=N) arrives with it chosen (QA-34).
       const wanted = Number(new URLSearchParams(window.location.search).get('package'));
       const chosen = wanted && S.config.packages.find((p) => p.id === wanted);
-      if (chosen) { S.packageId = chosen.id; S.kids = chosen.includedKids; }
-      const today = new Date();
-      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(today).slice(0, 7);
-      await loadCalendar(fmt);
-      // Jump to next month automatically if this month has nothing left.
-      if (S.calendar && !S.calendar.days.some((d) => d.state === 'available' || d.state === 'few')) shiftMonth(1);
+      if (chosen) { S.category = chosen.category || 'private'; S.packageId = chosen.id; S.kids = chosen.includedKids; S.step = 2; }
+      renderStep();
     } catch (e) {
       $('stepBody').innerHTML = `<div class="fm-empty">${esc(e.message)}</div>`;
     }

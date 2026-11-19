@@ -50,12 +50,12 @@ const TABS = {
   packages: {
     label: 'Packages', icon: 'bi-gift', add: 'Add package', kind: 'packages', list: (c) => c.packages,
     hint: 'Prices include GST. The weekend price applies on Saturdays and Sundays.',
-    cols: ['Package', 'Weekday', 'Weekend', 'Children incl. / max', 'Extra child', 'Duration', 'Status'],
-    row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
-    fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, leave blank for the weekday price)', 'money?'],
+    cols: ['Package', 'Kind', 'Weekday', 'Weekend', 'Children incl. / max', 'Extra child', 'Duration', 'Status'],
+    row: (p) => [`<strong>${escapeHtml(p.name)}</strong>${p.popular ? ' <span class="fm-tag fm-tag-yellow">★ Popular</span>' : ''}<div class="fm-page-sub">${escapeHtml(p.tagline)}</div>`, p.category === 'non_private' ? '<span class="fm-tag fm-tag-green">🎪 Shared</span>' : '<span class="fm-tag fm-tag-violet">🔒 Private</span>', fmMoney(p.price), p.weekendPrice != null ? fmMoney(p.weekendPrice) : '—', `${p.includedKids} / ${p.maxKids}`, fmMoney(p.extraKidPrice), fmMinutes(p.durationMinutes), yes(p.active)],
+    fields: [['name', 'Name', 'text'], ['tagline', 'Tagline', 'text'], ['category', 'Kind of party', 'category'], ['price', 'Weekday price (₹)', 'money'], ['weekendPrice', 'Weekend price (₹, leave blank for the weekday price)', 'money?'],
       ['includedKids', 'Children included', 'int'], ['maxKids', 'Maximum children', 'int'], ['extraKidPrice', 'Price per extra child (₹)', 'money'], ['durationMinutes', 'Duration (minutes)', 'int'],
       ['gstRate', 'GST rate', 'gst'], ['sortOrder', 'Display order', 'int'], ['inclusions', 'Inclusions (one per line)', 'lines'], ['popular', 'Mark as most popular', 'bool'], ['active', 'Active (shown online)', 'bool']],
-    defaults: { gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false, inclusions: [] },
+    defaults: { category: 'private', gstRate: 18, includedKids: 15, maxKids: 25, durationMinutes: 180, extraKidPrice: 0, sortOrder: 0, active: true, popular: false, inclusions: [] },
   },
   themes: {
     label: 'Themes', icon: 'bi-stars', add: 'Add theme', kind: 'addons', list: (c) => c.themes, fixed: { kind: 'theme', unit: 'flat' },
@@ -145,6 +145,7 @@ function fieldHtml([key, label, type], value) {
   // undefined, so "Add package" threw and never opened (QA-07).
   if (type === 'lines') input = `<textarea class="adm-form-control" id="${id}" rows="5">${escapeHtml(Array.isArray(value) ? value.join('\n') : value || '')}</textarea>`;
   else if (type === 'gst') input = `<select class="adm-form-select" id="${id}">${GST.map((g) => `<option value="${g}" ${Number(value) === g ? 'selected' : ''}>${g}%</option>`).join('')}</select>`;
+  else if (type === 'category') input = `<select class="adm-form-select" id="${id}"><option value="private" ${value !== 'non_private' ? 'selected' : ''}>Private party (the area to themselves)</option><option value="non_private" ${value === 'non_private' ? 'selected' : ''}>Non-private party (shared area)</option></select>`;
   else if (type === 'unit') input = `<select class="adm-form-select" id="${id}"><option value="flat" ${value === 'flat' ? 'selected' : ''}>Flat, once per party</option><option value="per_kid" ${value === 'per_kid' ? 'selected' : ''}>Per child</option></select>`;
   else if (type === 'room') input = `<select class="adm-form-select" id="${id}"><option value="">All rooms</option>${catalog.rooms.map((r) => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('')}</select>`;
   else if (type === 'weekdays') input = `<div class="pa-weekdays">${WEEKDAYS.map((d, i) => `<label><input type="checkbox" class="wd" value="${i}" ${String(value || '').includes(String(i)) ? 'checked' : ''}> ${d}</label>`).join('')}</div>`;
@@ -163,6 +164,7 @@ function readField([key, , type]) {
   if (['money', 'int', 'gst'].includes(type)) return el.value === '' ? null : Number(el.value);
   if (type === 'lines') return el.value.split('\n').map((s) => s.trim()).filter(Boolean);
   if (type === 'room') return el.value ? Number(el.value) : null;
+  if (type === 'category') return el.value;
   return el.value.trim();
 }
 
@@ -199,30 +201,34 @@ $('eSave').addEventListener('click', async () => {
 
 // ── Rules ─────────────────────────────────────────────────────────────
 const RULES = [
-  ['partyDepositPercent', 'Deposit to confirm (%)', 'The share of the total paid online to secure the slot.'],
+  ['partyDepositMode', 'Deposit type', 'A fixed amount (for example ₹5,000) or a share of the total.'],
+  ['partyDepositAmount', 'Fixed deposit (₹)', 'Used when the deposit type is a fixed amount. Never more than the party total.'],
+  ['partyDepositPercent', 'Deposit to confirm (%)', 'Used when the deposit type is a percentage of the total.'],
   ['partyHoldMinutes', 'Slot hold while paying (minutes)', 'The slot is released automatically if payment is not completed in time.'],
   ['partyMinDaysAhead', 'Minimum notice (days)', 'Online bookings must be made at least this many days in advance.'],
   ['partyMaxDaysAhead', 'Booking window (days ahead)', 'How many days in advance parents can book online.'],
   ['partyFreeCancelDays', 'Free cancellation (days before)', 'A full refund is given if the booking is cancelled at least this many days before the party.'],
   ['partyOpenTime', 'Party hours open', ''],
   ['partyCloseTime', 'Party hours close', ''],
+  ['partySharedPerSlot', 'Shared parties per time slot', 'How many shared (non-private) parties the shared play area takes at the same time. Private parties have a room each and are not counted.'],
 ];
 async function renderRules() {
   let s;
   try { s = await fmGet('/api/fm/settings'); } catch (e) { showToast(e.message); return; }
   $('rulesForm').innerHTML = RULES.map(([k, label, help]) => `<div><label class="adm-form-label" for="r_${k}">${label}</label>
-    <input class="adm-form-control" id="r_${k}" type="${k.endsWith('Time') ? 'time' : 'number'}" value="${escapeHtml(s[k])}" ${k.endsWith('Time') ? '' : 'min="0" step="1"'}>
+    ${k === 'partyDepositMode' ? `<select class="adm-form-select" id="r_${k}"><option value="fixed" ${s[k] === 'fixed' ? 'selected' : ''}>Fixed amount</option><option value="percent" ${s[k] !== 'fixed' ? 'selected' : ''}>Percentage of the total</option></select>`
+      : `<input class="adm-form-control" id="r_${k}" type="${k.endsWith('Time') ? 'time' : 'number'}" value="${escapeHtml(s[k])}" ${k.endsWith('Time') ? '' : 'min="0" step="1"'}>`}
     ${help ? `<div class="fm-page-sub">${help}</div>` : ''}</div>`).join('');
   $('rulesError').textContent = '';
   // Party Managers may change the party rules (the server limits them to the party* keys).
   const canSave = ['super_admin', 'manager', 'party_manager'].includes(getAdminRole());
   $('rulesSave').hidden = !canSave;
-  $('rulesForm').querySelectorAll('input').forEach((i) => { i.disabled = !canSave; });
+  $('rulesForm').querySelectorAll('input, select').forEach((i) => { i.disabled = !canSave; });
   if (!canSave) $('rulesError').textContent = 'Only a Super Admin, Branch Manager or Party Manager can change the booking rules.';
 }
 $('rulesSave').addEventListener('click', async () => {
   const body = {};
-  RULES.forEach(([k]) => { const v = $('r_' + k).value; body[k] = k.endsWith('Time') ? v : Number(v); });
+  RULES.forEach(([k]) => { const v = $('r_' + k).value; body[k] = k.endsWith('Time') || k === 'partyDepositMode' ? v : Number(v); });
   try { await fmSend('/api/fm/settings', 'PATCH', body); showToast('The booking rules have been saved.'); $('rulesError').textContent = ''; } catch (e) { $('rulesError').textContent = e.message; }
 });
 

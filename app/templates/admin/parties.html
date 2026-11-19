@@ -15,10 +15,21 @@
 
   <div class="adm-content">
     <div class="fm-tabs" role="tablist">
+      <button type="button" data-tab="requests"><i class="bi bi-envelope-paper"></i> Requests <span class="fm-tag fm-tag-red" id="reqCount" hidden>0</span></button>
       <button type="button" class="active" data-tab="board"><i class="bi bi-grid-3x3-gap"></i> Day board</button>
       <button type="button" data-tab="list"><i class="bi bi-list-ul"></i> All bookings</button>
       <button type="button" data-tab="attention"><i class="bi bi-exclamation-triangle"></i> Needs attention <span class="fm-tag fm-tag-red" id="attnCount" hidden>0</span></button>
     </div>
+
+    <!-- Customers' requests from the website (availability is not shown to
+         them): confirm in the room and slot you choose, or decline. -->
+    <section id="tabRequests" hidden>
+      <div class="fm-toolbar"><div><label class="adm-form-label" for="reqStatus">Show</label>
+        <select class="adm-form-select" id="reqStatus"><option value="new">New requests</option><option value="confirmed">Confirmed</option><option value="declined">Declined</option><option value="all">All</option></select></div></div>
+      <div class="adm-table-wrap"><table class="adm-table adm-table-simple">
+        <thead><tr><th>Request</th><th>Preferred date &amp; time</th><th>Kind</th><th>Package &amp; guests</th><th>Child</th><th>Parent</th><th class="fm-num">Estimate</th><th></th></tr></thead>
+        <tbody id="reqBody"></tbody></table></div>
+    </section>
 
     <section id="tabBoard">
       <div class="fm-panel-head">
@@ -33,7 +44,7 @@
       <div class="fm-kpis" id="boardKpis"></div>
       <div class="fm-panel">
         <div class="pa-board-wrap"><table class="pa-board" id="board"></table></div>
-        <div class="fm-page-sub" style="margin-top:8px">Click a booking to open it, or a free cell to book that slot.</div>
+        <div class="fm-page-sub" style="margin-top:8px">Private parties have a room each; shared parties are held in the shared play area, a few at a time. Click a booking to open it, or a free cell to book that slot.</div>
       </div>
     </section>
 
@@ -48,12 +59,14 @@
             <option value="confirmed">Confirmed</option><option value="completed">Completed</option>
             <option value="cancelled">Cancelled</option><option value="refunded">Refunded</option><option value="expired">Expired holds</option>
           </select></div>
+        <div><label class="adm-form-label" for="fCategory">Kind</label>
+          <select class="adm-form-select" id="fCategory"><option value="">All</option><option value="private">🔒 Private</option><option value="shared">🎪 Shared</option></select></div>
         <div class="fm-grow"><label class="adm-form-label" for="fQ">Search</label><input type="search" class="adm-form-control" id="fQ" placeholder="Name, mobile, child or booking number"></div>
         <button class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
       </div>
       <div class="adm-table-wrap">
         <table class="adm-table adm-table-simple">
-          <thead><tr><th>Date</th><th>Time</th><th>Room</th><th>Booking</th><th>Child</th><th>Parent</th><th>Package</th><th>Children</th><th class="fm-num">Total</th><th class="fm-num">Balance</th><th>Status</th></tr></thead>
+          <thead><tr><th>Date</th><th>Time</th><th>Kind</th><th>Room</th><th>Booking</th><th>Child</th><th>Parent</th><th>Package</th><th>Children</th><th class="fm-num">Total</th><th class="fm-num">Balance</th><th>Status</th></tr></thead>
           <tbody id="listBody"></tbody>
         </table>
       </div>
@@ -105,6 +118,12 @@ const paDays = (n) => `${n} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
 // What a board cell that cannot be booked shows (the status itself is a code).
 const PA_CELL_LABELS = { held: 'On hold', booked: 'Booked', blackout: 'Closed', past: 'Past', too_far: 'Too far ahead', too_soon: 'Too soon', closed: 'Not offered' };
 const paCellLabel = (status) => PA_CELL_LABELS[status] || status.replace('_', ' ');
+// Private (a room to itself) or shared (the shared play area) party.
+const KIND_BADGE = { private: '<span class="fm-tag fm-tag-violet">🔒 Private</span>', non_private: '<span class="fm-tag fm-tag-green">🎪 Shared</span>' };
+const kindBadge = (cat) => KIND_BADGE[cat === 'non_private' ? 'non_private' : 'private'];
+const isShared = (cat) => cat === 'non_private';
+const pkgKind = (packageId) => { const p = catalog && catalog.packages.find((x) => x.id === packageId); return p ? (p.category || 'private') : 'private'; };
+const partiesLeft = (sl) => `${sl.booked} of ${sl.limit} parties${sl.left ? ` · ${sl.left} more possible` : ' · full'}`;
 const timeLabel = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 // ── Tabs ──────────────────────────────────────────────────────────────
@@ -112,8 +131,9 @@ document.querySelectorAll('.fm-tabs [data-tab]').forEach((btn) => btn.addEventLi
   document.querySelectorAll('.fm-tabs [data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
   activeTab = btn.dataset.tab;
   $('tabBoard').hidden = activeTab !== 'board';
-  $('tabList').hidden = activeTab === 'board';
-  if (activeTab === 'board') loadBoard(); else loadList();
+  $('tabList').hidden = activeTab === 'board' || activeTab === 'requests';
+  $('tabRequests').hidden = activeTab !== 'requests';
+  if (activeTab === 'requests') loadRequests(); else if (activeTab === 'board') loadBoard(); else loadList();
 }));
 
 // ── Board ─────────────────────────────────────────────────────────────
@@ -124,7 +144,7 @@ async function loadBoard() {
   const s = data.summary;
   $('boardTitle').textContent = fmDate(boardDay, { weekday: 'long' }) + (data.blackout ? ` · Closed for parties${data.blackoutReason ? ': ' + data.blackoutReason : ''}` : '');
   $('boardKpis').innerHTML = [
-    ['bi-balloon-heart', 'Parties', s.bookings, `${s.pending} awaiting payment`, 'fm-kpi-accent'],
+    ['bi-balloon-heart', 'Parties', s.bookings, `${s.private || 0} private · ${s.shared || 0} shared · ${s.pending} awaiting payment`, 'fm-kpi-accent'],
     ['bi-people', 'Children expected', s.kids, '', 'fm-kpi-violet'],
     ['bi-currency-rupee', 'Booked value', fmMoney(s.value), 'incl. GST', 'fm-kpi-green'],
     ['bi-hourglass-split', 'Balance to collect', fmMoney(s.balanceDue), '', 'fm-kpi-banana'],
@@ -140,7 +160,7 @@ async function loadBoard() {
       if (cell.booking) {
         const b = cell.booking;
         return `<td class="pa-cell"><button class="pa-chip st-${b.status} ${b.attention ? 'has-attention' : ''}" data-open="${b.id}">
-          <strong>${escapeHtml(b.birthdayChild)}${b.attention ? ' ⚠' : ''}</strong>
+          <strong>${escapeHtml(b.birthdayChild)}${b.attention ? ' ⚠' : ''}</strong> ${kindBadge(b.category)}
           <span>${escapeHtml(b.packageName)} · ${paChildren(b.kidsCount)}${b.themeName ? ' · ' + escapeHtml(b.themeName) : ''}</span>
           <span>${b.status === 'pending' ? 'Awaiting payment' : b.balanceDue > 0 ? 'Due ' + fmMoney(b.balanceDue) : 'Paid in full'}</span></button></td>`;
       }
@@ -149,12 +169,29 @@ async function loadBoard() {
       }
       return `<td class="pa-cell"><div class="pa-closed">${escapeHtml(paCellLabel(cell.status))}</div></td>`;
     }).join('')}</tr>`).join('');
-  $('board').innerHTML = head + `<tbody>${rows}</tbody>`;
+  // Second part: the shared play area, several shared parties per slot.
+  const sh = data.shared;
+  const sharedRow = sh ? `<tr><th class="pa-room"><div class="pa-room-name"><span class="pa-room-dot" style="background:#14B8A6"></span>${escapeHtml(sh.roomName)}</div><div class="fm-page-sub">${kindBadge('non_private')} up to ${sh.limit} parties per slot</div></th>${
+    data.slots.map((sl) => {
+      const ss = sh.slots.find((x) => x.id === sl.id);
+      if (!ss) return '<td class="pa-cell"><div class="pa-closed">Not offered</div></td>';
+      const chips = (ss.bookings || []).map((b) => `<button class="pa-chip st-${b.status} ${b.attention ? 'has-attention' : ''}" data-open="${b.id}" style="margin-bottom:4px">
+          <strong>${escapeHtml(b.birthdayChild)}${b.attention ? ' ⚠' : ''}</strong>
+          <span>${escapeHtml(b.packageName)} · ${paChildren(b.kidsCount)}</span>
+          <span>${b.status === 'pending' ? 'Awaiting payment' : b.balanceDue > 0 ? 'Due ' + fmMoney(b.balanceDue) : 'Paid in full'}</span></button>`).join('');
+      const open = ss.status === 'available' || ss.status === 'too_soon';
+      return `<td class="pa-cell">${chips}<div class="fm-page-sub">${escapeHtml(partiesLeft(ss))}</div>${open ? `<button class="pa-free" data-new-shared="${ss.id}">+ Book shared</button>` : (ss.status === 'full' ? '' : `<div class="pa-closed">${escapeHtml(paCellLabel(ss.status))}</div>`)}</td>`;
+    }).join('')}</tr>` : '';
+  $('board').innerHTML = head + `<tbody>${rows}${sharedRow}</tbody>`;
+  $('board').querySelectorAll('[data-new-shared]').forEach((b) => b.addEventListener('click', () => {
+    if (!can(PARTY_DESK)) return showToast('Your role does not have permission to create bookings.');
+    newBookingModal({ date: boardDay, slotId: Number(b.dataset.newShared), kind: 'non_private' });
+  }));
   $('board').querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openBooking(Number(b.dataset.open))));
   $('board').querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => {
     if (!can(PARTY_DESK)) return showToast('Your role does not have permission to create bookings.');
     const [roomId, slotId] = b.dataset.new.split(':').map(Number);
-    newBookingModal({ date: boardDay, roomId, slotId });
+    newBookingModal({ date: boardDay, roomId, slotId, kind: 'private' });
   }));
 }
 $('boardDate').addEventListener('change', () => { if ($('boardDate').value) { boardDay = $('boardDate').value; loadBoard(); } });
@@ -173,32 +210,69 @@ async function loadList() {
     if ($('fStatus').value) p.set('status', $('fStatus').value);
     if ($('fStatus').value === 'expired') p.set('includeExpired', '1');
     if ($('fQ').value.trim()) p.set('q', $('fQ').value.trim());
+    if ($('fCategory').value) p.set('category', $('fCategory').value);
   }
   try { listRows = await fmGet('/api/party/bookings?' + p.toString()); } catch (e) { showToast(e.message); return; }
   $('listBody').innerHTML = listRows.length ? listRows.map((b) => `<tr data-open="${b.id}" style="cursor:pointer">
-      <td class="adm-nowrap">${fmDate(b.partyDate)}</td><td class="adm-nowrap">${timeLabel(b.startTime)}</td><td>${escapeHtml(b.roomName)}</td>
+      <td class="adm-nowrap">${fmDate(b.partyDate)}</td><td class="adm-nowrap">${timeLabel(b.startTime)}</td><td class="adm-nowrap">${kindBadge(b.category)}</td><td>${escapeHtml(b.roomName)}</td>
       <td class="adm-nowrap"><strong>${escapeHtml(b.bookingNumber)}</strong>${b.attention ? ' <span class="fm-tag fm-tag-red">⚠</span>' : ''}<div class="fm-page-sub">${b.source === 'online' ? 'Online' : 'Counter'}</div></td>
       <td>${escapeHtml(b.birthdayChild)}</td><td>${escapeHtml(b.parentName)}<div class="fm-page-sub">${escapeHtml(b.phone)}</div></td>
       <td>${escapeHtml(b.packageName)}</td><td>${b.kidsCount}</td>
       <td class="fm-num">${fmMoney(b.total)}</td><td class="fm-num">${fmMoney(Math.max(b.balanceDue, 0))}</td><td>${fmTag(b.status)}</td></tr>`).join('')
-    : `<tr><td colspan="11"><div class="fm-empty"><i class="bi bi-inbox"></i>${activeTab === 'attention' ? 'No bookings need attention.' : 'No bookings match these filters.'}</div></td></tr>`;
+    : `<tr><td colspan="12"><div class="fm-empty"><i class="bi bi-inbox"></i>${activeTab === 'attention' ? 'No bookings need attention.' : 'No bookings match these filters.'}</div></td></tr>`;
   $('listBody').querySelectorAll('[data-open]').forEach((tr) => tr.addEventListener('click', () => openBooking(Number(tr.dataset.open))));
   const live = listRows.filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
   $('listFoot').textContent = `${listRows.length} booking${listRows.length === 1 ? '' : 's'} · value ${fmMoney(live.reduce((a, b) => a + b.total, 0))} · balance due ${fmMoney(live.reduce((a, b) => a + Math.max(b.balanceDue, 0), 0))}`;
 }
-['fFrom', 'fTo', 'fStatus'].forEach((id) => $(id).addEventListener('change', loadList));
+['fFrom', 'fTo', 'fStatus', 'fCategory'].forEach((id) => $(id).addEventListener('change', loadList));
 $('fQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadList, 250); });
 $('btnCsv').addEventListener('click', () => downloadCsv('party-bookings.csv',
-  ['Booking Number', 'Status', 'Source', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Children', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
+  ['Booking Number', 'Status', 'Source', 'Kind', 'Party Date', 'Start', 'End', 'Room', 'Package', 'Theme', 'Add-ons', 'Children', 'Adults', 'Child', 'Age', 'Parent', 'Mobile', 'Email', 'Total', 'Paid', 'Refunded', 'Balance', 'Booked On'],
   // Booked On in IST, as on screen — createdAt itself is UTC.
-  listRows.map((b) => [b.bookingNumber, b.status, b.source, b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv(fmDateTime(b.createdAt))])));
+  listRows.map((b) => [b.bookingNumber, b.status, b.source, isShared(b.category) ? 'Shared' : 'Private', b.partyDate, b.startTime, b.endTime, b.roomName, b.packageName, b.themeName, b.addons.map((a) => a.name).join('; '), b.kidsCount, b.adultsCount, b.birthdayChild, b.childAge || '', b.parentName, formatPhoneCsv(b.phone), b.email, b.total, b.amountPaid, b.amountRefunded, b.balanceDue, formatDateCsv(fmDateTime(b.createdAt))])));
 
 async function refreshCounts() {
   try {
     const rows = await fmGet('/api/party/bookings?status=attention');
     $('attnCount').textContent = rows.length; $('attnCount').hidden = !rows.length;
+    const reqs = await fmGet('/api/party/requests?status=new');
+    $('reqCount').textContent = reqs.length; $('reqCount').hidden = !reqs.length;
   } catch (e) { /* non-critical */ }
 }
+
+// ── Requests ──────────────────────────────────────────────────────────
+let requests = [];
+async function loadRequests() {
+  try { requests = await fmGet(`/api/party/requests?status=${$('reqStatus').value}`); } catch (e) { return showToast(e.message); }
+  $('reqBody').innerHTML = requests.length ? requests.map((r) => `<tr>
+      <td class="adm-fw-600">${escapeHtml(r.requestNumber)}<div class="fm-page-sub">${escapeHtml(fmDateTime(r.createdAt))}</div></td>
+      <td>${escapeHtml(fmDate(r.preferredDate))}<div class="fm-page-sub">${escapeHtml(r.preferredTime || 'Any time')}</div></td>
+      <td class="adm-nowrap">${kindBadge(r.category)}</td>
+      <td>${escapeHtml(r.packageName)}<div class="fm-page-sub">${r.kids} children · ${r.adults} adults</div></td>
+      <td>${escapeHtml(r.birthdayChild)}${r.childAge ? ` (${r.childAge})` : ''}</td>
+      <td>${escapeHtml(r.parentName)}<div class="fm-page-sub">${escapeHtml(r.phone)}</div>${r.notes ? `<div class="fm-page-sub">“${escapeHtml(r.notes)}”</div>` : ''}</td>
+      <td class="fm-num">${fmMoney(r.estimate)}</td>
+      <td class="adm-nowrap">${r.status === 'new' ? `<button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-confirm="${r.id}">Confirm</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-decline="${r.id}">Decline</button>`
+        : r.status === 'confirmed' ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${r.bookingId}">Open booking</button>`
+        : `<span class="fm-page-sub">Declined: ${escapeHtml(r.declineReason)}</span>`}</td></tr>`).join('')
+    : '<tr><td colspan="8"><div class="fm-empty"><i class="bi bi-inbox"></i>No requests here.</div></td></tr>';
+}
+$('reqStatus').addEventListener('change', loadRequests);
+$('reqBody').addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-confirm]'), d = e.target.closest('[data-decline]'), o = e.target.closest('[data-open]');
+  if (c) {
+    const r = requests.find((x) => x.id === Number(c.dataset.confirm));
+    newBookingModal({ date: r.preferredDate, request: r, slotId: r.preferredSlotId, kind: r.category });
+  }
+  if (d) {
+    const reason = prompt('Why can we not take this party? The customer will see this (for example: the date is fully booked).');
+    if (!reason) return;
+    try { await fmSend(`/api/party/requests/${d.dataset.decline}/decline`, 'POST', { reason }); showToast('The request has been declined and the customer told.'); loadRequests(); refreshCounts(); }
+    catch (err) { showToast(err.message); }
+  }
+  if (o) openBooking(Number(o.dataset.open));
+});
 
 // ── Drawer ────────────────────────────────────────────────────────────
 async function openBooking(id) {
@@ -223,7 +297,8 @@ function renderDrawer() {
   $('dBody').innerHTML = `
     ${b.attention ? `<div class="pa-attention"><span><i class="bi bi-exclamation-triangle-fill"></i> ${escapeHtml(b.attention)}</span>${can(PARTY_ADMIN) ? '<button class="adm-btn adm-btn-secondary adm-btn-sm" data-act="resolve">Mark resolved</button>' : ''}</div>` : ''}
     <div class="pa-section"><h4>When and where</h4><dl class="fm-dl">
-      <dt>Date</dt><dd>${escapeHtml(b.display.date)}</dd><dt>Time</dt><dd>${escapeHtml(b.display.time)}</dd><dt>Room</dt><dd>${escapeHtml(b.roomName)}</dd></dl></div>
+      <dt>Kind</dt><dd>${kindBadge(b.category)} <span class="fm-page-sub">${isShared(b.category) ? 'In the shared play area, alongside other visitors' : 'The room is theirs alone'}</span></dd>
+      <dt>Date</dt><dd>${escapeHtml(b.display.date)}</dd><dt>Time</dt><dd>${escapeHtml(b.display.time)}</dd><dt>${isShared(b.category) ? 'Area' : 'Room'}</dt><dd>${escapeHtml(b.roomName)}</dd></dl></div>
     <div class="pa-section"><h4>Party</h4><dl class="fm-dl">
       <dt>Package</dt><dd>${escapeHtml(b.packageName)}</dd><dt>Guests</dt><dd>${paChildren(b.kidsCount)} · ${paAdults(b.adultsCount)}</dd>
       <dt>Theme</dt><dd>${escapeHtml(b.themeName || 'No theme')}</dd>
@@ -392,10 +467,26 @@ function cancelModal(b) {
 }
 
 // Slot picker shared by reschedule and new booking
-async function slotPicker(container, day, selected, onPick) {
+// Private: a free room and time. Shared: a time in the shared play area,
+// with how many shared parties it already holds.
+async function slotPicker(container, day, selected, onPick, kind) {
   container.innerHTML = '<div class="fm-page-sub">Loading…</div>';
   let data;
   try { data = await fmGet(`/api/party/board?date=${day}`); } catch (e) { container.innerHTML = `<div class="fm-error">${escapeHtml(e.message)}</div>`; return; }
+  if (isShared(kind)) {
+    const sh = data.shared;
+    if (!sh || !sh.slots.length) { container.innerHTML = '<div class="fm-page-sub">There are no party slots on this day.</div>'; return; }
+    container.innerHTML = `<div class="fm-page-sub" style="margin-bottom:6px">${kindBadge('non_private')} Shared parties are held in the ${escapeHtml(sh.roomName)}, up to ${sh.limit} at a time.</div><div class="pa-pick-grid">${sh.slots.map((sl) => {
+      const free = sl.status === 'available' || sl.status === 'too_soon';
+      const on = selected && selected.slotId === sl.id;
+      return `<button type="button" class="pa-pick ${on ? 'active' : ''}" data-room="${sh.roomId}" data-slot="${sl.id}" ${free ? '' : 'disabled'}><strong>${escapeHtml(sl.label)}</strong>${escapeHtml(sl.display)}<div class="fm-page-sub">${escapeHtml(partiesLeft(sl))}${free || sl.status === 'full' ? '' : ' · ' + escapeHtml(paCellLabel(sl.status))}</div></button>`;
+    }).join('')}</div>`;
+    container.querySelectorAll('.pa-pick').forEach((btn) => btn.addEventListener('click', () => {
+      container.querySelectorAll('.pa-pick').forEach((x) => x.classList.toggle('active', x === btn));
+      onPick({ roomId: Number(btn.dataset.room), slotId: Number(btn.dataset.slot) });
+    }));
+    return;
+  }
   const cells = [];
   data.slots.forEach((sl) => sl.rooms.forEach((c) => cells.push({ sl, c })));
   if (!cells.length) { container.innerHTML = '<div class="fm-page-sub">There are no party slots on this day.</div>'; return; }
@@ -413,23 +504,29 @@ async function slotPicker(container, day, selected, onPick) {
 function rescheduleModal(b) {
   let pick = null;
   openModal('Reschedule party', `
-    <p class="fm-page-sub">Currently booked for ${escapeHtml(b.display.date)}, ${escapeHtml(b.display.time)} in ${escapeHtml(b.roomName)}. The price will be recalculated for the new date (weekday or weekend).</p>
+    <p class="fm-page-sub">${kindBadge(b.category)} Currently booked for ${escapeHtml(b.display.date)}, ${escapeHtml(b.display.time)} in ${escapeHtml(b.roomName)}. The price will be recalculated for the new date (weekday or weekend).</p>
     <label class="adm-form-label" for="rDate">New date</label><input type="date" class="adm-form-control" id="rDate" value="${b.partyDate}">
     <div id="rSlots" style="margin-top:12px"></div>`, 'Move booking', async () => {
-    if (!pick) throw new Error('Please choose a free room and time.');
+    if (!pick) throw new Error(isShared(b.category) ? 'Please choose a time in the shared play area.' : 'Please choose a free room and time.');
     const updated = await fmSend(`/api/party/bookings/${b.id}/reschedule`, 'POST', { date: $('rDate').value, roomId: pick.roomId, slotId: pick.slotId });
     closeModal(); afterChange(updated, 'The booking has been moved.');
   });
-  const load = () => { pick = null; slotPicker($('rSlots'), $('rDate').value, null, (p) => { pick = p; }); };
+  const load = () => { pick = null; slotPicker($('rSlots'), $('rDate').value, null, (p) => { pick = p; }, b.category); };
   $('rDate').addEventListener('change', load); load();
 }
 
 async function ensureCatalog() { if (!catalog) catalog = await fmGet('/api/party/catalog'); return catalog; }
 
-function partyFields(prefix, v) {
+function partyFields(prefix, v, onlyKind) {
+  // Packages grouped by kind; onlyKind keeps one kind (modifying a booking
+  // keeps it private or shared: to switch, cancel and book again).
+  const pkgs = catalog.packages.filter((p) => !onlyKind || (p.category || 'private') === onlyKind);
+  if (v.packageId && !pkgs.some((p) => p.id === v.packageId)) v = Object.assign({}, v, { packageId: null });
+  const opt = (p) => `<option value="${p.id}" ${p.id === v.packageId ? 'selected' : ''}>${escapeHtml(p.name)} — ${fmMoney(p.price)}${p.weekendPrice != null ? ' / ' + fmMoney(p.weekendPrice) + ' weekend' : ''}</option>`;
+  const group = (kind, label) => { const list = pkgs.filter((p) => (p.category || 'private') === kind); return list.length ? `<optgroup label="${label}">${list.map(opt).join('')}</optgroup>` : ''; };
   return `
     <div class="fm-grid fm-grid-3" style="gap:10px">
-      <div><label class="adm-form-label" for="${prefix}Pkg">Package</label><select class="adm-form-select" id="${prefix}Pkg">${catalog.packages.map((p) => `<option value="${p.id}" ${p.id === v.packageId ? 'selected' : ''}>${escapeHtml(p.name)} — ${fmMoney(p.price)}${p.weekendPrice != null ? ' / ' + fmMoney(p.weekendPrice) + ' weekend' : ''}</option>`).join('')}</select></div>
+      <div><label class="adm-form-label" for="${prefix}Pkg">Package</label><select class="adm-form-select" id="${prefix}Pkg">${group('private', '🔒 Private (a room to themselves)')}${group('non_private', '🎪 Shared (shared play area)')}</select></div>
       <div><label class="adm-form-label" for="${prefix}Kids">Children</label><input type="number" class="adm-form-control" id="${prefix}Kids" min="1" value="${v.kids}"></div>
       <div><label class="adm-form-label" for="${prefix}Adults">Adults</label><input type="number" class="adm-form-control" id="${prefix}Adults" min="0" value="${v.adults}"></div>
     </div>
@@ -465,7 +562,8 @@ function bindQuote(prefix, extra) {
 
 async function modifyModal(b) {
   try { await ensureCatalog(); } catch (e) { return showToast(e.message); }
-  openModal('Modify booking', partyFields('mo', { packageId: b.packageId, kids: b.kidsCount, adults: b.adultsCount, themeId: b.themeId, serviceIds: b.addons.map((a) => a.id) }) +
+  openModal('Modify booking', `<div class="fm-page-sub" style="margin-bottom:8px">${kindBadge(b.category)} Only ${isShared(b.category) ? 'shared' : 'private'} packages are offered here. To switch between private and shared, please cancel and book again.</div>` +
+    partyFields('mo', { packageId: b.packageId, kids: b.kidsCount, adults: b.adultsCount, themeId: b.themeId, serviceIds: b.addons.map((a) => a.id) }, b.category === 'non_private' ? 'non_private' : 'private') +
     `<label class="adm-form-label" for="moNotes" style="margin-top:10px">Notes</label><textarea class="adm-form-control" id="moNotes" rows="2" maxlength="1000">${escapeHtml(b.notes)}</textarea>`,
     'Save changes', async () => {
       const body = Object.assign(readParty('mo'), { notes: $('moNotes').value });
@@ -479,12 +577,16 @@ async function newBookingModal(pre) {
   try { await ensureCatalog(); } catch (e) { return showToast(e.message); }
   let pick = pre && pre.roomId ? { roomId: pre.roomId, slotId: pre.slotId } : null;
   const day = (pre && pre.date) || boardDay;
-  const pkg0 = catalog.packages[0] || { id: null, includedKids: 10 };
-  openModal('New party booking', `
+  const wantKind = (pre && pre.kind) || 'private';
+  const pkg0 = catalog.packages.find((p) => (p.category || 'private') === wantKind) || catalog.packages[0] || { id: null, includedKids: 10 };
+  const req = (pre && pre.request) || null;   // confirming a customer's request
+  openModal(req ? `Confirm request ${req.requestNumber}` : 'New party booking', `
+    ${req ? `<div class="adm-refund-note" style="margin-bottom:10px">Asked for ${escapeHtml(fmDate(req.preferredDate))}, ${escapeHtml(req.preferredTime || 'any time')}. ${isShared(req.category) ? 'A shared party: choose a time in the shared play area' : 'A private party: choose a free room and time'} (any date). The customer gets a link to pay the deposit.</div>` : ''}
     <label class="adm-form-label" for="nDate">Date</label><input type="date" class="adm-form-control" id="nDate" value="${day}">
     <div id="nSlots" style="margin-top:10px"></div>
     <hr>
-    ${partyFields('nb', { packageId: pkg0.id, kids: pkg0.includedKids, adults: 6, themeId: null, serviceIds: [] })}
+    ${partyFields('nb', req ? { packageId: req.packageId, kids: req.kids, adults: req.adults, themeId: req.themeId, serviceIds: req.serviceIds }
+      : { packageId: pkg0.id, kids: pkg0.includedKids, adults: 6, themeId: null, serviceIds: [] })}
     <hr>
     <div class="fm-grid fm-grid-2" style="gap:10px">
       <div><label class="adm-form-label" for="nParent">Parent's name</label><input class="adm-form-control" id="nParent" maxlength="200"></div>
@@ -495,10 +597,18 @@ async function newBookingModal(pre) {
       <div><label class="adm-form-label" for="nNotes">Notes</label><input class="adm-form-control" id="nNotes" maxlength="1000"></div>
     </div>
     <hr>
+    <div ${req ? 'hidden' : ''}>
     <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— enter 0 to reserve the slot for 24 hours without payment</span></label>
     <input type="number" class="adm-form-control" id="nPay" min="0" step="1" value="0">
-    <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div>`, 'Create booking', async () => {
-    if (!pick) throw new Error('Please choose a free room and time.');
+    <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div></div>`, req ? 'Confirm & send deposit link' : 'Create booking', async () => {
+    if (!pick) throw new Error(isShared(pkgKind(Number($('nbPkg').value))) ? 'Please choose a time in the shared play area.' : 'Please choose a free room and time.');
+    if (req) {
+      const booked = await fmSend(`/api/party/requests/${req.id}/confirm`, 'POST', Object.assign(readParty('nb'), {
+        date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId, notes: $('nNotes').value.trim() }));
+      closeModal(); refreshCounts(); loadRequests();
+      showToast(`Booked as ${booked.bookingNumber}. The customer has been sent the deposit link.`);
+      return;
+    }
     const body = Object.assign(readParty('nb'), {
       date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId,
       parentName: $('nParent').value.trim(), phone: $('nPhone').value.trim(), email: $('nEmail').value.trim(),
@@ -516,8 +626,22 @@ async function newBookingModal(pre) {
   });
   bindMethodPicker('nm');
   const rerunQuote = bindQuote('nb', () => ({ date: $('nDate').value, roomId: pick ? pick.roomId : null }));
-  const loadSlots = () => slotPicker($('nSlots'), $('nDate').value, pick, (p) => { pick = p; rerunQuote(); });
+  // The picker follows the package's kind: rooms for private, the shared
+  // play area for shared (no room to name: the server puts it there).
+  // Switching kind drops what was picked.
+  let kind = pkgKind(Number($('nbPkg').value));
+  if (isShared(kind) && pre && pre.slotId && !pre.roomId) pick = { roomId: null, slotId: pre.slotId };
+  const loadSlots = () => slotPicker($('nSlots'), $('nDate').value, pick, (p) => { pick = p; rerunQuote(); }, kind);
   $('nDate').addEventListener('change', () => { pick = null; loadSlots(); });
+  $('nbPkg').addEventListener('change', () => {
+    const next = pkgKind(Number($('nbPkg').value));
+    if (next !== kind) { kind = next; pick = null; loadSlots(); }
+  });
+  if (req) {
+    $('nParent').value = req.parentName; $('nPhone').value = req.phone; $('nEmail').value = req.email || '';
+    $('nChild').value = req.birthdayChild; $('nAge').value = req.childAge || ''; $('nNotes').value = req.notes || '';
+    ['nParent', 'nPhone', 'nEmail', 'nChild', 'nAge'].forEach((id) => { $(id).readOnly = true; });
+  }
   loadSlots();
 }
 $('btnNew').addEventListener('click', () => newBookingModal({ date: boardDay }));

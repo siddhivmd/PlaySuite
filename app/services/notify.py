@@ -21,10 +21,35 @@ from ..extensions import db
 from ..fm_models import NotificationLog
 
 TEMPLATES = {
+    "party_request_received": (
+        "We have received your party request",
+        "Hello {name}, thank you for your party request {number} for {child} on {date}. Our party team will "
+        "check availability and get back to you shortly.",
+    ),
+    "party_request_confirmed": (
+        "Your party is confirmed - please pay the deposit",
+        "Hello {name}, good news: {child}'s party is booked for {date}, {time}. Please pay the deposit of "
+        "{deposit} here to confirm it: {link}",
+    ),
+    "party_request_declined": (
+        "About your party request",
+        "Hello {name}, we are sorry, we could not book your party on {date}: {reason}. Please call us and "
+        "we will gladly find another date.",
+    ),
+    "membership_confirmation": (
+        "Your Funkey Monkey membership",
+        "Hello {name}, {child}'s {plan} membership is active until {until}. Just give your mobile number "
+        "at the counter on each visit. We look forward to seeing you.",
+    ),
+    "membership_expiring": (
+        "Your Funkey Monkey membership ends soon",
+        "Hello {name}, {child}'s {plan} membership ends on {until}. Renew it at the counter on your next "
+        "visit to keep playing free.",
+    ),
     "ticket_confirmation": (
         "Your Funkey Monkey play tickets",
-        "Hello {name}, your play tickets are ready: {tickets}. Please show the QR code or wristband "
-        "at the gate. We have received your payment of {amount}. We hope you enjoy your visit.",
+        "Hello {name}, your play tickets are ready: {tickets}. Play time has started. "
+        "We have received your payment of {amount}. We hope you enjoy your visit.",
     ),
     "waiver_signed": (
         "Funkey Monkey safety waiver received",

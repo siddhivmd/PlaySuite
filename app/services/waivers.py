@@ -151,14 +151,14 @@ def older_version_signature(firm_id, phone=None, customer_id=None, now=None):
 def refusal_message(firm_id, phone, customer_id, child_name, now=None):
     """Why the gate turns a kid away for the waiver, in words staff can act on."""
     if valid_signature(firm_id, phone=phone, customer_id=customer_id, now=now) is not None:
-        return (f"{child_name} is not named on the family's waiver. Please ask the parent to scan the QR code "
-                f"and add {child_name}.")
+        return (f"{child_name} is not named on the family's waiver. Please let the parent sign "
+                f"the waiver again and add {child_name}.")
     older = older_version_signature(firm_id, phone=phone, customer_id=customer_id, now=now)
     if older is not None:
         version = active_version(firm_id)
         return (f"The waiver was updated to version {version.version}, and the family signed version "
                 f"{older.version_number}. Please ask the parent to sign the new version.")
-    return "There is no signed waiver for this family. Please ask the parent to scan the QR code and sign."
+    return "There is no signed waiver for this family. Please let the parent sign the waiver."
 
 
 def status(firm_id, phone=None, customer_id=None):
@@ -227,7 +227,7 @@ def signing_link(phone, channel="self"):
 
 def _link_channel(token, phone):
     """The channel a valid signing link for ``phone`` was made for."""
-    help_ = "Please ask reception for a new QR code."
+    help_ = "Please ask reception for a new waiver link."
     if not isinstance(token, str):
         raise FmError(f"This signing link is not valid. {help_}", 403, field="link")
     try:
@@ -645,7 +645,7 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
         channel = "self"
     if not token and request is None and Customer.query.filter_by(phone=phone).first() is not None:
         raise FmError("This mobile number is already registered with us. To keep your family's details safe, "
-                      "please sign at the Funkey Monkey counter, where reception will show you a QR code to scan.",
+                      "please sign at the Funkey Monkey counter, or ask reception to send you a waiver link.",
                       403, field="phone")
 
     customer = find_or_create_customer(phone, parent_name, email)

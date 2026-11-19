@@ -1,4 +1,5 @@
-"""Funkey Monkey gate ticketing: sales, QR scans, waivers, wristbands, roles."""
+"""Funkey Monkey gate ticketing: sales, gate entry by code or mobile, waivers, roles.
+No wristbands and no ticket QR/barcode images (no scanner hardware)."""
 import base64
 import struct
 import zlib
@@ -93,7 +94,7 @@ def test_sale_creates_order_tickets_sessions_bands_and_one_payment(client, staff
     assert order["total"] == 1598 and order["kidsCount"] == 2
     assert order["taxAmount"] == pytest.approx(243.76, abs=0.02)  # 18% inside 1598
     assert len(order["tickets"]) == 2
-    assert all(t["qrPayload"].startswith("FMK1:") and t["wristband"]["bandCode"].startswith("FM-") for t in order["tickets"])
+    assert all(t["qrPayload"].startswith("FMK1:") and "wristband" not in t and "qrUrl" not in t for t in order["tickets"])
 
     sessions = CheckinSession.query.filter(CheckinSession.id.in_([t["checkinId"] for t in order["tickets"]])).all()
     assert {float(s.paid_amount) for s in sessions} == {799.0}
@@ -103,7 +104,7 @@ def test_sale_creates_order_tickets_sessions_bands_and_one_payment(client, staff
 
     payments = Payment.query.filter_by(source_type="ticket_order", source_id=order["id"]).all()
     assert len(payments) == 1 and float(payments[0].amount) == 1598 and payments[0].method == "card"
-    assert Wristband.query.count() == 2
+    assert Wristband.query.count() == 0   # no wristbands any more
     assert NotificationLog.query.filter_by(event="ticket_confirmation").count() == 1
 
 
@@ -149,10 +150,10 @@ def test_entry_needs_a_waiver_then_is_valid_once(client, staff, fkm):
     assert GateScan.query.count() == 4
 
 
-def test_codes_resolve_by_payload_token_ticket_number_and_band(client, staff, fkm):
+def test_codes_resolve_by_ticket_number_and_token(client, staff, fkm):
     sign_waiver(client)
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    assert scan(client, staff, ticket["wristband"]["bandCode"].lower(), "in")["result"] == "valid"
+    assert scan(client, staff, ticket["ticketNumber"].lower(), "in")["result"] == "valid"
     assert scan(client, staff, ticket["ticketNumber"], "in")["result"] == "already_used"
     assert scan(client, staff, ticket["token"], "in")["result"] == "already_used"
     assert scan(client, staff, "FMK1:" + "0" * 32)["result"] == "invalid"
@@ -258,11 +259,15 @@ def test_sensitive_waiver_record_is_manager_only_and_audited(client, staff, mana
     assert AuditLog.query.filter_by(action="waiver.view").count() == 1
 
 
-def test_manual_override_is_manager_only(client, staff, manager, fkm):
+def test_manual_entry_needs_a_manager(client, staff, manager, fkm):
     sign_waiver(client)
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    assert client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in", "reason": "x"},
-                       headers=staff).status_code == 403
+    url = f"/api/tickets/{ticket['id']}/override"
+    # Front Desk: only with a manager's email and password.
+    refused = client.post(url, json={"action": "in", "reason": "x"}, headers=staff)
+    assert refused.status_code == 403 and refused.get_json()["needsApproval"]
+    wrong = {"action": "in", "reason": "x", "approval": {"email": "mgr@fm.in", "password": "nope"}}
+    assert client.post(url, json=wrong, headers=staff).status_code == 403
     assert client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in"},
                        headers=manager).status_code == 400
     done = client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in", "reason": "Scanner down"},
@@ -270,6 +275,13 @@ def test_manual_override_is_manager_only(client, staff, manager, fkm):
     assert done["result"] == "valid"
     assert GateScan.query.filter_by(manual=True).count() == 1
     assert AuditLog.query.filter_by(action="gate.override").count() == 1
+    # Front Desk with the manager's approval: the exit goes through, recorded.
+    approved = client.post(url, json={"action": "out", "reason": "Parent forgot phone",
+                                      "approval": {"email": "mgr@fm.in", "password": "pw12345"}}, headers=staff)
+    assert approved.status_code == 200, approved.get_json()
+    assert approved.get_json()["result"] == "exit"
+    last = GateScan.query.filter_by(manual=True).order_by(GateScan.id.desc()).first()
+    assert "approved by" in last.message
 
 
 def test_void_with_refund(client, staff, manager, fkm):
@@ -286,15 +298,10 @@ def test_void_with_refund(client, staff, manager, fkm):
     assert db.session.get(CheckinSession, ticket["checkinId"]).status == "checked_out"
 
 
-def test_wristband_reprint_needs_reason_or_manager(client, staff, manager, fkm):
+def test_wristband_printing_is_gone(client, staff, fkm):
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    url = f"/api/tickets/{ticket['id']}/wristband/print"
-    assert client.post(url, json={}, headers=staff).status_code == 200
-    assert client.post(url, json={}, headers=staff).status_code == 403
-    assert client.post(url, json={"reason": "Torn"}, headers=staff).get_json()["printCount"] == 2
-    replaced = client.post(url, json={"replace": True}, headers=manager).get_json()
-    assert replaced["bandCode"] != ticket["wristband"]["bandCode"]
-    assert AuditLog.query.filter_by(action="wristband.reprint").count() == 2
+    assert client.post(f"/api/tickets/{ticket['id']}/wristband/print", json={}, headers=staff).status_code in (404, 405)
+    assert client.get("/admin/print/wristbands?ids=1").status_code == 404
 
 
 def test_roles(client, fkm):
@@ -322,12 +329,10 @@ def test_ticket_type_crud(client, manager, fkm):
     assert "Toddler Hour" not in names
 
 
-def test_qr_and_barcode_images(client, staff, fkm):
+def test_tickets_have_no_qr_or_barcode_images(client, staff, fkm):
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    qr = client.get(ticket["qrUrl"])
-    assert qr.status_code == 200 and qr.mimetype == "image/svg+xml" and b"<svg" in qr.data
-    assert client.get(ticket["barcodeUrl"]).status_code == 200
-    assert client.get("/t/" + "f" * 32 + "/qr.svg").status_code == 404
+    assert client.get(f"/t/{ticket['token']}/qr.svg").status_code == 404
+    assert client.get(f"/t/{ticket['token']}/barcode.svg").status_code == 404
     assert client.get("/qr.svg?path=//evil.example").status_code == 400
 
 
@@ -351,6 +356,6 @@ def test_family_lookup_shows_kids_and_waiver(client, staff, fkm):
 
 
 def test_pages_render(client):
-    for path in ("/admin/ticket-counter", "/admin/gate", "/admin/entries", "/admin/ticketing-setup",
-                 "/admin/print/tickets?order=1", "/admin/print/wristbands?ids=1", "/waiver"):
+    for path in ("/admin/ticket-counter", "/admin/entries", "/admin/ticketing-setup",
+                 "/admin/print/tickets?order=1", "/waiver"):
         assert client.get(path).status_code == 200, path

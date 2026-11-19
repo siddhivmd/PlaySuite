@@ -146,7 +146,7 @@ def save_product(firm_id, data, product=None):
             raise FmError("Another product already uses this SKU. Please enter a different SKU.", 409)
         clash = others.filter(db.func.upper(Product.barcode) == sku).first()
         if clash:
-            raise FmError(f"This SKU is already the barcode of {clash.name}, so scanning it would ring up "
+            raise FmError(f"This SKU is already the barcode of {clash.name}, so typing it would ring up "
                           "the wrong product. Please choose a different SKU.", 409)
         product.sku = sku
     if new or "barcode" in data:
@@ -155,7 +155,7 @@ def save_product(firm_id, data, product=None):
             raise FmError("Another product already uses this barcode. Please check the barcode.", 409)
         clash = others.filter(Product.sku == barcode.upper()).first() if barcode else None
         if clash:
-            raise FmError(f"This barcode is already the SKU of {clash.name}, so scanning it would ring up "
+            raise FmError(f"This barcode is already the SKU of {clash.name}, so typing it would ring up "
                           "the wrong product. Please check the barcode.", 409)
         product.barcode = barcode
     if new or "price" in data:
@@ -330,8 +330,8 @@ def _ticket_by_code(firm_id, code):
                                   db.func.upper(Wristband.band_code) == raw.upper()).first()
     if band:
         if band.status != "active":  # replaced (lost/torn), or its ticket cancelled -- as at the gate
-            raise FmError("This is an old wristband. It was replaced, or its ticket was cancelled. "
-                          "Please scan the child's current wristband.", 409)
+            raise FmError("This old code no longer works. It was replaced, or its ticket was cancelled. "
+                          "Please use the parent's mobile number or the ticket number.", 409)
         return GateTicket.query.filter_by(firm_id=firm_id, id=band.ticket_id).first()
     return None
 
@@ -341,7 +341,7 @@ def resolve_code(firm_id, code):
     wristband, a party booking, or a family's mobile number."""
     code = (code or "").strip()
     if not code:
-        raise FmError("No code was scanned. Please scan or type a code.")
+        raise FmError("Please type a mobile number, ticket number or product code.")
     product = refuse_if_off_sale(lookup_product(firm_id, code))
     if product:
         return {"type": "product", "product": product.to_dict()}
@@ -805,6 +805,18 @@ def _read_payments(raw, total):
     return parts
 
 
+def _payment_references(raw):
+    """The card slip reference of each payment row ("" where none), in order."""
+    out = []
+    for part in raw if isinstance(raw, list) else []:
+        ref = (part or {}).get("reference") if isinstance(part, dict) else None
+        ref = str(ref or "").strip()[:40]
+        if ref and not ref.replace("-", "").replace("/", "").isalnum():
+            raise FmError("Please enter the card slip reference using letters and numbers only.")
+        out.append(ref)
+    return out
+
+
 def _resolve_links(firm_id, data):
     """Validated customer / session / ticket / booking links (firm-scoped)."""
     customer_id = data.get("customerId")
@@ -866,7 +878,7 @@ def _check_prices_unchanged(priced, expected):
                         f"{fm.rupees(priced['total'])}, not {fm.rupees(expected)}. "
                         "The till has been updated. Please check the bill and take payment again.", 409)
 def _check_tab_rules(settings, firm_id, customer, amount):
-    """The branch's tab rules (Passes & Waivers > Rules): a limit on what one
+    """The branch's tab rules (Waivers & Rules > Counter rules): a limit on what one
     family may owe, and optionally no new tab while an older day's is unpaid.
     The family's row is locked first, so two tills adding at the same moment
     can't both slip under the limit."""
@@ -914,6 +926,22 @@ def create_order(firm, data):
         payments = []
     else:
         payments = _read_payments(data.get("payments"), priced["total"])
+    references = _payment_references(data.get("payments"))
+    settings = fm.get_settings(firm.id)
+
+    kinds = {line["kind"] for line in priced["lines"]}
+    if settings.separate_bills and len(kinds) > 1:
+        raise FmError("Café and merchandise are billed separately at this branch. "
+                      "Please ring up the café items and the merchandise as two bills.")
+    table = data.get("tableNumber")
+    if table not in (None, ""):
+        if not isinstance(table, (str, int)) or isinstance(table, bool):
+            raise FmError("Please enter the table number as text, for example 7 or T7.")
+        table = str(table).strip()[:10]
+        if not table.replace("-", "").isalnum():
+            raise FmError("Please enter the table number using letters and numbers only.")
+    else:
+        table = None
 
     # Stock: lock each tracked product, check, deduct.
     needed = {}
@@ -927,11 +955,14 @@ def create_order(firm, data):
             left = max(product.stock_qty, 0)
             raise FmError(f"Only {left} × {product.name} left in stock. Please reduce the quantity.", 409)
 
-    kinds = {line["kind"] for line in priced["lines"]}
+    channel = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    # Each kind has its own invoice series, so café and merchandise sales
+    # are counted and reported apart.
+    prefix = {"cafe": "CAF", "retail": "MER"}.get(channel, "INV") if settings.separate_bills else "INV"
     order = PosOrder(
         firm_id=firm.id,
-        order_number=fm.next_number(PosOrder, PosOrder.order_number, "INV", firm),
-        channel=kinds.pop() if len(kinds) == 1 else "mixed",
+        order_number=fm.next_number(PosOrder, PosOrder.order_number, prefix, firm),
+        channel=channel, table_number=table,
         status="tab" if mode == "tab" else "paid",
         customer_id=customer.id if customer else None,
         checkin_id=checkin.id if checkin else None,
@@ -953,10 +984,11 @@ def create_order(firm, data):
     db.session.flush()
     for pid, qty in needed.items():
         _move(locked[pid], -qty, "sale", reference=order.order_number)
-    for method, amount in payments:
+    for (method, amount), ref in zip(payments, references + [""] * len(payments)):
         fm.record_payment(firm, source_type="pos_order", source_id=order.id,
                           customer_id=order.customer_id, method=method, amount=amount,
-                          reference=order.order_number)
+                          reference=order.order_number,
+                          note=f"Card slip {ref}" if method == "card" and ref else "")
     if priced["discount"] > 0:
         fm.audit("pos.discount", "pos_order", order.id, orderNumber=order.order_number,
                  amount=priced["discount"], percent=priced["discountPercent"], reason=reason)

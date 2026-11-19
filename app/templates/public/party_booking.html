@@ -78,7 +78,9 @@
           <p style="font-size:1.15rem"><strong>${esc(b.birthdayChild)}'s birthday</strong>${b.childAge ? ` · turning ${esc(b.childAge)}` : ''}</p>
           <p>📅 <strong>${esc(b.display.date)}</strong></p>
           <p>⏰ ${esc(b.display.time)}</p>
+          <p>${b.category === 'non_private' ? '<span class="fm-badge fm-badge-brand">🎪 Shared</span>' : '<span class="fm-badge fm-badge-violet">🔒 Private</span>'}</p>
           <p>🏠 ${esc(b.roomName)}</p>
+          <p class="fm-small fm-muted">${esc(b.kindNote || '')}</p>
           <p>🎁 ${esc(b.packageName)} package · ${children(b.kidsCount)}, ${adults(b.adultsCount)}</p>
           <p>🎨 ${b.themeName ? esc(b.themeName) + ' theme' : 'Classic décor'}</p>
           ${b.addons.length ? `<p>✨ ${b.addons.map((a) => esc(a.name)).join(', ')}</p>` : ''}

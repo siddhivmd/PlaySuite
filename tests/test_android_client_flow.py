@@ -134,7 +134,7 @@ def test_an_old_apk_that_sends_no_header_cannot_see_merged_data(client, firms):
 
     refused = client.get("/api/checkins", headers=app_headers(token))
     assert refused.status_code == 400
-    assert "Select a branch" in refused.get_json()["error"]
+    assert "select a branch" in refused.get_json()["error"].lower()
 
 
 def test_the_apps_header_still_works_once_a_session_zone_exists(client, firms):

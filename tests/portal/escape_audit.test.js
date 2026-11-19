@@ -241,9 +241,6 @@ async function scenario(name, rel, code) {
   await scenario('history.html: table', 'app/templates/admin/history.html', `
     latestInvoices = [__row()];
     renderFilteredHistory();`);
-  await scenario('inventory.html: gifts table', 'app/templates/admin/inventory.html', `
-    latestGifts = [__row()];
-    renderGiftsTable();`);
   await scenario('manager-dashboard.html: cancellations', 'app/templates/admin/manager-dashboard.html', `
     apiGet = async () => [__row()];
     await loadCancellationDetails();`);
@@ -254,19 +251,6 @@ async function scenario(name, rel, code) {
   await scenario('my-history.html: table', 'app/templates/admin/my-history.html', `
     apiGet = async () => [__row({ status: 'checked_out' })];
     await renderMyHistory();`);
-  await scenario('packages.html: plans, purchases, sell choices', 'app/templates/admin/packages.html', `
-    latestPlans = [__row()];
-    renderPlansTable();
-    renderPurchasesTable([__row()]);
-    renderSellPlanChoices();
-    sellKids = [__row()];
-    renderSellKidChoices('');`);
-  await scenario('packages.html: sell customer suggestions', 'app/templates/admin/packages.html', `
-    apiGet = async () => [__row()];
-    runSellCustomerSearch('abc');
-    __flush();
-    await new Promise((r) => setImmediate(r));
-    await new Promise((r) => setImmediate(r));`);
   await scenario('playing.html: table', 'app/templates/admin/playing.html', `
     latestPlaying = [__row({ status: 'checked_in' })];
     renderFilteredPlaying();`);

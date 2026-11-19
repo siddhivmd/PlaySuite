@@ -28,6 +28,7 @@ def create_app(config_class=DevelopmentConfig):
 
     _ensure_schema(app)
     _ensure_firms(app)
+    _retire_roles(app)
     _register_blueprints(app)
     _register_error_handlers(app)
     _register_cli(app)
@@ -61,6 +62,32 @@ def _refuse_insecure_secrets(app):
         )
 
 
+# Roles that were dropped, and what their accounts become: Party Manager
+# and Accountant -> Centre Manager; Gate Operator (there is no gate) ->
+# Front Desk.
+RETIRED_ROLES = {"party_manager": "manager", "accountant": "manager", "gate_operator": "staff"}
+
+
+def _retire_roles(app):
+    """Moves any account still on a retired role to its replacement.
+    Idempotent: runs on every start."""
+    from sqlalchemy import inspect, text
+
+    with app.app_context():
+        try:
+            if "admin_users" not in set(inspect(db.engine).get_table_names()):
+                return
+            with db.engine.begin() as conn:
+                for old, new in RETIRED_ROLES.items():
+                    conn.execute(text("UPDATE admin_users SET role = :new WHERE role = :old"),
+                                 {"new": new, "old": old})
+        except Exception as exc:  # never block start-up over this
+            app.logger.warning("Retired role clean-up skipped: %s", exc)
+
+
+_retire_party_manager_role = _retire_roles  # older name
+
+
 def _ensure_schema(app):
     """Lightweight, idempotent column adds for tables that already exist —
     this project has no migration framework, and ``db.create_all()`` never
@@ -73,6 +100,21 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        # Pass pricing by day (services.pricing) and day rules.
+        ("ticket_types", "weekend_price", "DECIMAL(10,2) NULL"),
+        ("ticket_types", "holiday_price", "DECIMAL(10,2) NULL"),
+        ("ticket_types", "unlimited", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("ticket_types", "sale_days", "VARCHAR(7) NOT NULL DEFAULT ''"),
+        ("ticket_orders", "price_note", "VARCHAR(200) NULL"),
+        ("fm_settings", "use_wristbands", "TINYINT(1) NOT NULL DEFAULT 1"),
+        ("fm_settings", "play_starts_at_sale", "TINYINT(1) NOT NULL DEFAULT 1"),
+        ("fm_settings", "upi_vpa", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("fm_settings", "upi_payee_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
+        ("fm_settings", "separate_bills", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("pos_orders", "table_number", "VARCHAR(10) NULL"),
+        ("fm_settings", "party_deposit_mode", "VARCHAR(10) NOT NULL DEFAULT 'percent'"),
+        ("fm_settings", "party_deposit_amount", "INT NOT NULL DEFAULT 5000"),
+        ("party_packages", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
         # An emergency contact typed at the counter for the waiver link.
         ("waiver_requests", "emergency_name", "VARCHAR(120) NULL"),
         ("waiver_requests", "emergency_phone", "VARCHAR(30) NULL"),
@@ -213,6 +255,14 @@ def _ensure_schema(app):
         # Waivers name each kid they cover (NULL = an older, name-only one).
         ("waiver_signatures", "child_ids_json", "TEXT NULL"),
         ("waiver_signatures", "request_id", "INT NULL"),
+        # Private and shared (non-private) parties: the kind on each booking
+        # (backfilled once from its package, see after_add below), the
+        # branch's shared play area room, and how many shared parties a slot
+        # may hold. "private" / not shared is the truth for every row on
+        # record: until now every booking took a room of its own.
+        ("party_bookings", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
+        ("party_rooms", "shared", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("fm_settings", "party_shared_per_slot", "INT NOT NULL DEFAULT 4"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
@@ -232,6 +282,16 @@ def _ensure_schema(app):
     # again afterwards, so switching a zone off (or on) later is not undone by
     # the next restart. The pilot zone is matched by its immutable code.
     after_add = {
+        # Each booking takes its package's kind, once, when the column is
+        # added. Not on every start: a package switched between private and
+        # shared later must not rewrite the kind of parties already booked.
+        ("party_bookings", "category"): (
+            "UPDATE party_bookings SET category = "
+            "(SELECT p.category FROM party_packages p WHERE p.id = party_bookings.package_id) "
+            "WHERE package_id IS NOT NULL AND EXISTS (SELECT 1 FROM party_packages p "
+            "WHERE p.id = party_bookings.package_id AND p.category IS NOT NULL "
+            "AND p.category <> party_bookings.category)"
+        ),
         ("system_config", "new_features"): (
             "UPDATE system_config SET new_features = 1 "
             "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
@@ -362,9 +422,11 @@ def _ensure_firms(app):
             # Funkey Monkey modules: each branch gets its default catalogue
             # (passes, waiver, party rooms/packages, café & retail products)
             # the first time it starts; later edits are never overwritten.
-            from .services.fm_seed import ensure_catalog
+            from .services.fm_seed import ensure_catalog, ensure_merch_and_gifts, ensure_shared_area
             for firm in Firm.query.order_by(Firm.id).all():
                 ensure_catalog(firm)
+                ensure_merch_and_gifts(firm.id)
+                ensure_shared_area(firm.id)
     except Exception as exc:  # never let this block app startup
         app.logger.warning("Firm bootstrap skipped: %s", exc)
 
@@ -415,6 +477,7 @@ def _register_blueprints(app):
     from .blueprints.fm_party import party_bp
     from .blueprints.fm_payments import payments_bp
     from .blueprints.fm_pos import pos_bp
+    from .blueprints.memberships import memberships_bp
 
     for blueprint in (
         pages_bp,
@@ -439,6 +502,7 @@ def _register_blueprints(app):
         party_bp,
         payments_bp,
         pos_bp,
+        memberships_bp,
     ):
         app.register_blueprint(blueprint)
 

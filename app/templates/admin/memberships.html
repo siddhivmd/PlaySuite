@@ -1,0 +1,222 @@
+{% extends "admin/base.html" %}
+{% block title %}Memberships | Funkey Monkey{% endblock %}
+{% block description %}Membership plans and members: free entry while valid, linked to the family's mobile number.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Memberships <div class="fm-page-sub">Free entry while valid, recognised at every centre by mobile number</div></div>
+    <div class="adm-topbar-actions"><button type="button" class="adm-btn adm-btn-primary" id="btnSell"><i class="bi bi-plus-lg"></i> Sell membership</button></div>
+  </header>
+  <div class="adm-content">
+    <div class="fm-tabs" role="tablist" id="tabs">
+      <button type="button" class="active" data-tab="members" role="tab"><i class="bi bi-people"></i> Members</button>
+      <button type="button" data-tab="plans" role="tab"><i class="bi bi-card-list"></i> Plans</button>
+    </div>
+
+    <section data-panel="members">
+      <div class="fm-toolbar">
+        <div class="fm-grow"><label class="adm-form-label" for="mQ">Search every centre</label><input type="search" class="adm-form-control" id="mQ" placeholder="Mobile number or child's name" maxlength="60"></div>
+        <div><label class="adm-form-label" for="mFilter">Show</label><select class="adm-form-select" id="mFilter">
+          <option value="active">Active</option><option value="expiring">Ending in the next 7 days</option><option value="">All (this branch)</option></select></div>
+      </div>
+      <div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr><th>Child</th><th>Parent</th><th>Plan</th><th>Valid</th><th>Visits</th><th>Today</th><th>Status</th><th class="adm-col-action"></th></tr></thead>
+        <tbody id="memberRows"></tbody></table></div>
+    </section>
+
+    <section data-panel="plans" hidden>
+      <div class="fm-panel-head"><div class="adm-text-secondary" id="plansNote">Plans are the same at every centre.</div>
+        <button type="button" class="adm-btn adm-btn-primary" id="btnAddPlan" hidden><i class="bi bi-plus-lg"></i> Add plan</button></div>
+      <div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr><th>Plan</th><th>Type</th><th>Valid for</th><th>Price</th><th>Covers</th><th>Status</th><th class="adm-col-action"></th></tr></thead>
+        <tbody id="planRows"></tbody></table></div>
+    </section>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="sellModal" style="display:none;">
+  <form class="fm-modal" id="sellForm" role="dialog" aria-modal="true" aria-labelledby="sellTitle">
+    <div class="fm-modal-head"><span id="sellTitle">Sell membership</span><button type="button" class="fm-modal-close" data-close="sellModal" aria-label="Close">×</button></div>
+    <div class="fm-modal-body adm-form-stack">
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="sPhone">Parent's mobile</label><input class="adm-form-control" id="sPhone" maxlength="10" inputmode="numeric" required></div>
+        <div><label class="adm-form-label" for="sParent">Parent's name</label><input class="adm-form-control" id="sParent" maxlength="120"></div>
+      </div>
+      <div><label class="adm-form-label" for="sChild">Child</label><select class="adm-form-select" id="sChild"><option value="">Enter the mobile number first</option></select></div>
+      <div id="sNewChildWrap" hidden><label class="adm-form-label" for="sNewChild">Child's name</label><input class="adm-form-control" id="sNewChild" maxlength="80"></div>
+      <div><label class="adm-form-label" for="sPlan">Plan</label><select class="adm-form-select" id="sPlan" required></select></div>
+      <div><div class="adm-form-label">Paid via</div><div id="sMethod"></div></div>
+      <div id="sUpi" hidden></div>
+      <div id="sCardWrap" hidden><label class="adm-form-label" for="sCardRef">Card slip reference <span class="fm-page-sub">(optional)</span></label><input class="adm-form-control" id="sCardRef" maxlength="40"></div>
+      <div class="fm-page-sub" id="sNote"></div>
+      <div class="fm-error" id="sellError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="sellModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary" id="sSave">Take payment &amp; activate</button></div>
+  </form>
+</div>
+
+<div class="adm-overlay-modal" id="planModal" style="display:none;">
+  <form class="fm-modal" id="planForm" role="dialog" aria-modal="true" aria-labelledby="planTitle">
+    <div class="fm-modal-head"><span id="planTitle">Add plan</span><button type="button" class="fm-modal-close" data-close="planModal" aria-label="Close">×</button></div>
+    <div class="fm-modal-body adm-form-stack">
+      <div><label class="adm-form-label" for="pName">Name</label><input class="adm-form-control" id="pName" maxlength="60" required placeholder="e.g. Monthly Pass"></div>
+      <div><label class="adm-form-label" for="pKind">Type</label><select class="adm-form-select" id="pKind">
+        <option value="period">Unlimited days while valid (one free session a day)</option><option value="visits">Number of visits</option></select></div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="pDays">Valid for (days)</label><input type="number" class="adm-form-control" id="pDays" min="1" max="730" value="30" required></div>
+        <div id="pVisitsWrap"><label class="adm-form-label" for="pVisits">Free visits</label><input type="number" class="adm-form-control" id="pVisits" min="1" max="500" value="10"></div>
+      </div>
+      <div class="adm-form-pair">
+        <div><label class="adm-form-label" for="pPrice">Price (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
+        <div><label class="adm-form-label" for="pGst">GST rate</label><select class="adm-form-select" id="pGst"><option>0</option><option>5</option><option>12</option><option selected>18</option><option>28</option></select></div>
+      </div>
+      <fieldset style="border:0;padding:0;margin:0"><legend class="adm-form-label">Passes it covers <span class="fm-page-sub">(none ticked = every pass except unlimited ones)</span></legend><div style="display:grid;gap:6px" id="pPasses"></div></fieldset>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="pActive" checked style="width:18px;height:18px"> On sale</label>
+      <div class="fm-error" id="planError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="planModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Save plan</button></div>
+  </form>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+const isAdmin = () => getAdminRole() === 'super_admin';
+const isManager = () => ['super_admin', 'manager'].includes(getAdminRole());
+let plans = [], passes = [], members = [], editingPlan = null, family = null, payMethod = 'cash';
+
+document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs [data-tab]').forEach((x) => x.classList.toggle('active', x === b));
+  document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+  if (b.dataset.tab === 'plans') loadPlans(); else loadMembers();
+}));
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal(b.dataset.close)));
+
+function planSummary(p) {
+  return p.kind === 'visits' ? `${p.visits} visits within ${p.days} days` : `${p.days} days, one free session a day`;
+}
+
+// ── Members ──
+async function loadMembers() {
+  const q = $('mQ').value.trim();
+  const p = new URLSearchParams();
+  if (q) p.set('q', q);
+  if ($('mFilter').value === 'expiring') p.set('expiring', '1');
+  else if ($('mFilter').value === 'active') p.set('status', 'active');
+  members = (await apiGet(`/api/memberships?${p}`)) || [];
+  $('memberRows').innerHTML = members.length ? members.map((m) => {
+    const expired = m.endsOn < new Date().toISOString().slice(0, 10);
+    const status = m.status === 'cancelled' ? '<span class="fm-tag fm-tag-muted">Cancelled</span>'
+      : expired ? '<span class="fm-tag fm-tag-muted">Ended</span>' : '<span class="fm-tag fm-tag-green">Active</span>';
+    return `<tr><td class="adm-fw-600">${escapeHtml(m.childName)}<div class="fm-page-sub">${escapeHtml(m.membershipNumber)}</div></td>
+      <td>${escapeHtml(m.parentName || '—')}<div class="fm-page-sub">${escapeHtml(m.phone)}</div></td>
+      <td>${escapeHtml(m.planName)}</td><td>${escapeHtml(fmDate(m.startsOn))} – ${escapeHtml(fmDate(m.endsOn))}</td>
+      <td>${m.visitsTotal == null ? `${m.visitsUsed} used` : `${m.visitsUsed} of ${m.visitsTotal}`}</td>
+      <td>${m.status === 'active' && !expired ? (m.usableToday ? 'Free entry' : '<span class="fm-page-sub">Used today</span>') : '—'}</td>
+      <td>${status}</td>
+      <td>${isManager() && m.status === 'active' && !expired ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-cancel="${m.id}">Cancel</button>` : ''}</td></tr>`;
+  }).join('') : '<tr><td colspan="8" class="adm-table-empty">No memberships found.</td></tr>';
+}
+let searchTimer = null;
+$('mQ').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadMembers, 300); });
+$('mFilter').addEventListener('change', loadMembers);
+$('memberRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-cancel]'); if (!b) return;
+  const reason = prompt('Why is this membership being cancelled?');
+  if (!reason) return;
+  try { await fmSend(`/api/memberships/${b.dataset.cancel}/cancel`, 'POST', { reason }); showToast('The membership has been cancelled.'); loadMembers(); }
+  catch (err) { showToast(err.message); }
+});
+
+// ── Sell ──
+function renderMethod() {
+  renderChoiceButtons($('sMethod'), [{ value: 'cash', label: '<i class="bi bi-cash"></i> Cash' },
+    { value: 'upi', label: '<i class="bi bi-phone"></i> UPI' }, { value: 'card', label: '<i class="bi bi-credit-card"></i> Card' }],
+    payMethod, (v) => { payMethod = v; paintPay(); });
+}
+function paintPay() {
+  const plan = plans.find((p) => String(p.id) === $('sPlan').value);
+  $('sCardWrap').hidden = payMethod !== 'card';
+  $('sUpi').hidden = payMethod !== 'upi' || !plan || !(plan.price > 0);
+  if (!$('sUpi').hidden) fmUpiQrInto($('sUpi'), plan.price, plan.name);
+  $('sNote').textContent = plan ? `${planSummary(plan)} · ${fmMoney(plan.price)}` : '';
+  $('sSave').textContent = plan ? `Take ${fmMoney(plan.price)} & activate` : 'Take payment & activate';
+}
+async function openSell() {
+  if (!plans.length) plans = (await apiGet('/api/membership-plans')) || [];
+  $('sellForm').reset(); family = null; payMethod = 'cash';
+  $('sChild').innerHTML = '<option value="">Enter the mobile number first</option>'; $('sNewChildWrap').hidden = true;
+  $('sPlan').innerHTML = plans.length ? plans.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} — ${fmMoney(p.price)}</option>`).join('')
+    : '<option value="">No plans on sale yet</option>';
+  $('sellError').textContent = '';
+  renderMethod(); paintPay();
+  fmOpenModal('sellModal'); $('sPhone').focus();
+}
+$('btnSell').addEventListener('click', openSell);
+$('sPlan').addEventListener('change', paintPay);
+$('sPhone').addEventListener('input', async (e) => {
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 10);
+  if (e.target.value.length !== 10) return;
+  try { family = await fmGet(`/api/tickets/family?phone=${e.target.value}`); } catch (err) { $('sellError').textContent = err.message; return; }
+  if (family.customer && family.customer.name && !$('sParent').value) $('sParent').value = family.customer.name;
+  $('sChild').innerHTML = (family.kids || []).map((k) => `<option value="${k.id}">${escapeHtml(k.name)}</option>`).join('') + '<option value="new">+ Another child</option>';
+  $('sNewChildWrap').hidden = $('sChild').value !== 'new';
+});
+$('sChild').addEventListener('change', () => { $('sNewChildWrap').hidden = $('sChild').value !== 'new'; });
+$('sellForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('sellError').textContent = '';
+  const body = { phone: $('sPhone').value, parentName: $('sParent').value.trim(), planId: Number($('sPlan').value), paymentMethod: payMethod };
+  if ($('sChild').value && $('sChild').value !== 'new') body.childId = Number($('sChild').value);
+  else body.childName = $('sNewChild').value.trim();
+  if (payMethod === 'card' && $('sCardRef').value.trim()) body.cardReference = $('sCardRef').value.trim();
+  try {
+    const m = await fmSend('/api/memberships', 'POST', body);
+    fmCloseModal('sellModal');
+    showToast(`${m.childName}'s ${m.planName} is active until ${fmDate(m.endsOn)}.`);
+    loadMembers();
+  } catch (err) { $('sellError').textContent = err.message; }
+});
+
+// ── Plans ──
+async function loadPlans() {
+  [plans, passes] = await Promise.all([apiGet('/api/membership-plans?all=1').then((r) => r || []), apiGet('/api/ticket-types?all=1').then((r) => r || [])]);
+  $('btnAddPlan').hidden = !isAdmin();
+  $('plansNote').textContent = isAdmin() ? 'Plans are the same at every centre.' : 'Plans are the same at every centre and are set by the Admin.';
+  $('planRows').innerHTML = plans.length ? plans.map((p) => `<tr><td class="adm-fw-600">${escapeHtml(p.name)}</td>
+    <td>${p.kind === 'visits' ? 'Visit pack' : 'Period'}</td><td>${escapeHtml(planSummary(p))}</td><td class="fm-num">${fmMoney(p.price)}</td>
+    <td>${escapeHtml(p.ticketTypeNames.length ? p.ticketTypeNames.join(', ') : 'Every pass except unlimited')}</td>
+    <td>${p.active ? '<span class="fm-tag fm-tag-green">On sale</span>' : '<span class="fm-tag fm-tag-muted">Off</span>'}</td>
+    <td>${isAdmin() ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${p.id}">Edit</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="adm-table-empty">No plans yet.</td></tr>';
+}
+function openPlan(p) {
+  editingPlan = p;
+  $('planTitle').textContent = p ? `Edit ${p.name}` : 'Add plan';
+  $('pName').value = p ? p.name : ''; $('pKind').value = p ? p.kind : 'period'; $('pDays').value = p ? p.days : 30;
+  $('pVisits').value = p && p.visits ? p.visits : 10; $('pPrice').value = p ? p.price : ''; $('pGst').value = String(p ? p.gstRate : 18);
+  $('pActive').checked = p ? p.active : true; $('planError').textContent = '';
+  const names = [...new Set(passes.map((x) => x.name))];
+  $('pPasses').innerHTML = names.map((n) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="pPass" value="${escapeHtml(n)}" ${p && p.ticketTypeNames.includes(n) ? 'checked' : ''} style="width:18px;height:18px"> ${escapeHtml(n)}</label>`).join('');
+  $('pVisitsWrap').hidden = $('pKind').value !== 'visits';
+  fmOpenModal('planModal'); $('pName').focus();
+}
+$('pKind').addEventListener('change', () => { $('pVisitsWrap').hidden = $('pKind').value !== 'visits'; });
+$('btnAddPlan').addEventListener('click', () => openPlan(null));
+$('planRows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) openPlan(plans.find((p) => p.id === Number(b.dataset.edit))); });
+$('planForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { name: $('pName').value.trim(), kind: $('pKind').value, days: Number($('pDays').value), price: Number($('pPrice').value),
+    gstRate: Number($('pGst').value), active: $('pActive').checked,
+    ticketTypeNames: [...document.querySelectorAll('input[name="pPass"]:checked')].map((x) => x.value) };
+  if (body.kind === 'visits') body.visits = Number($('pVisits').value);
+  try {
+    await fmSend(editingPlan ? `/api/membership-plans/${editingPlan.id}` : '/api/membership-plans', editingPlan ? 'PATCH' : 'POST', body);
+    fmCloseModal('planModal'); showToast('The plan has been saved.'); plans = []; loadPlans();
+  } catch (err) { $('planError').textContent = err.message; }
+});
+
+document.addEventListener('admin-session-ready', loadMembers, { once: true });
+</script>
+{% endblock %}
