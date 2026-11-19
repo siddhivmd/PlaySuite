@@ -308,12 +308,8 @@ function renderFilteredPlaying() {
     const cancelBtn = (canManage && remainingMs > 0)
       ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" onclick="askCancel(${item.id})"><i class="bi bi-x-circle"></i> Cancel/Refund</button>`
       : '';
-    // A kid in on a gate ticket leaves through the gate (the exit
-    // checks them out and asks about the return gift). Only a manager
-    // may check them out here, if the gate cannot.
-    const checkoutBtn = (item.gateInside && !canManage)
-      ? `<span class="adm-status-pill" title="Check them out at the gate with the parent's mobile or the ticket number"><i class="bi bi-door-open"></i> Exits at gate</span>`
-      : `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>`;
+    // No gate: every child is checked out here, by anyone at the desk.
+    const checkoutBtn = `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" onclick="askCheckout(${item.id})"><i class="bi bi-box-arrow-right"></i> Checkout</button>`;
     const tr = document.createElement('tr');
     tr.className = statusClass;
     tr.innerHTML = `
@@ -375,11 +371,8 @@ function askCheckout(id) {
   document.getElementById('ccGiftDoneNote').hidden = true;
   document.getElementById('btnReturnGiftNo').textContent = 'Check out';
   // Came in through the gate: leaving for good, or coming back later?
-  document.getElementById('ccLeavingWrap').hidden = !item.gateInside;
-  if (item.gateInside) {
-    renderChoiceButtons(document.getElementById('ccLeaving'), LEAVING_CHOICES, 'final', updateLeavingNote);
-    updateLeavingNote('final');
-  }
+  // No gate, so no coming back on the same ticket: a check-out is final.
+  document.getElementById('ccLeavingWrap').hidden = true;
   // Socks are not asked about: a kid who bought them takes them home.
   document.getElementById('returnGiftChoiceStep').style.display = 'block';
   document.getElementById('checkoutConfirmOverlay').style.display = 'flex';

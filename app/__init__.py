@@ -28,7 +28,7 @@ def create_app(config_class=DevelopmentConfig):
 
     _ensure_schema(app)
     _ensure_firms(app)
-    _retire_party_manager_role(app)
+    _retire_roles(app)
     _register_blueprints(app)
     _register_error_handlers(app)
     _register_cli(app)
@@ -62,9 +62,15 @@ def _refuse_insecure_secrets(app):
         )
 
 
-def _retire_party_manager_role(app):
-    """The Party Manager role was dropped: any such account becomes a Centre
-    Manager (role "manager"), who has every party permission. Idempotent."""
+# Roles that were dropped, and what their accounts become: Party Manager
+# and Accountant -> Centre Manager; Gate Operator (there is no gate) ->
+# Front Desk.
+RETIRED_ROLES = {"party_manager": "manager", "accountant": "manager", "gate_operator": "staff"}
+
+
+def _retire_roles(app):
+    """Moves any account still on a retired role to its replacement.
+    Idempotent: runs on every start."""
     from sqlalchemy import inspect, text
 
     with app.app_context():
@@ -72,9 +78,14 @@ def _retire_party_manager_role(app):
             if "admin_users" not in set(inspect(db.engine).get_table_names()):
                 return
             with db.engine.begin() as conn:
-                conn.execute(text("UPDATE admin_users SET role = 'manager' WHERE role = 'party_manager'"))
+                for old, new in RETIRED_ROLES.items():
+                    conn.execute(text("UPDATE admin_users SET role = :new WHERE role = :old"),
+                                 {"new": new, "old": old})
         except Exception as exc:  # never block start-up over this
-            app.logger.warning("Party Manager role clean-up skipped: %s", exc)
+            app.logger.warning("Retired role clean-up skipped: %s", exc)
+
+
+_retire_party_manager_role = _retire_roles  # older name
 
 
 def _ensure_schema(app):
@@ -96,6 +107,7 @@ def _ensure_schema(app):
         ("ticket_types", "sale_days", "VARCHAR(7) NOT NULL DEFAULT ''"),
         ("ticket_orders", "price_note", "VARCHAR(200) NULL"),
         ("fm_settings", "use_wristbands", "TINYINT(1) NOT NULL DEFAULT 1"),
+        ("fm_settings", "play_starts_at_sale", "TINYINT(1) NOT NULL DEFAULT 1"),
         ("fm_settings", "upi_vpa", "VARCHAR(100) NOT NULL DEFAULT ''"),
         ("fm_settings", "upi_payee_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
         ("fm_settings", "separate_bills", "TINYINT(1) NOT NULL DEFAULT 0"),

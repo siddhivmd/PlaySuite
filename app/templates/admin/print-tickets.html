@@ -4,11 +4,11 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">
 <style>@page { size: A4; margin: 10mm; }</style>
 {% endblock %}
-{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main pr-page" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Tickets <div class="fm-page-sub">Print or show on screen — at the gate, give the mobile number or ticket number</div></div>
+    <div class="adm-topbar-title">Tickets <div class="fm-page-sub">Print or show on screen</div></div>
   </header>
   <div class="adm-content">
     <div class="pr-toolbar fm-panel">
@@ -32,15 +32,15 @@ async function load() {
         <div>
           <div class="pr-ticket-kid">${escapeHtml(t.childName)}</div>
           <div class="pr-ticket-meta">
-            Play time: <b>${escapeHtml(fmMinutes(t.minutes))}</b> (starts at the gate)<br>
-            Valid for entry until <b>${fmTime(t.validUntil)}</b>, ${fmDate(t.validUntil)}<br>
+            Play time: <b>${escapeHtml(fmMinutes(t.minutes))}</b>${t.playEndsAt ? ` · ends <b>${fmTime(t.playEndsAt)}</b>` : ''}<br>
+            ${t.playEndsAt ? '' : `Valid for entry until <b>${fmTime(t.validUntil)}</b>, ${fmDate(t.validUntil)}<br>`}
             Ticket <b style="font-size:1.25em;letter-spacing:.04em">${escapeHtml(t.ticketNumber)}</b><br>
             Paid ${fmMoney(t.price)} (GST incl.)<br>
             Parent ${escapeHtml(t.maskedPhone)}
           </div>
         </div>
       </div>
-      <div class="pr-ticket-foot">At the gate: give the parent's mobile number or this ticket number.</div>
+      <div class="pr-ticket-foot">Play time started when the ticket was bought.</div>
     </div>`).join('') : '<div class="fm-empty">No tickets to print.</div>';
 }
 document.addEventListener('admin-session-ready', load, { once: true });

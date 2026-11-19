@@ -36,8 +36,15 @@ def play_ends_at(checkin):
 
 def auto_gift(firm_id, checkin):
     """The gift to hand over on an automatic check-out, or None. The zone's
-    active gift with the most left -- with one kind kept, simply that one."""
+    active gift with the most left -- with one kind kept, simply that one.
+
+    None where play starts at the sale: gifts are sold at the till then, not
+    handed out free."""
     if not new_features_enabled(firm_id):
+        return None
+    from .fm_common import get_settings
+
+    if get_settings(firm_id).play_starts_at_sale:
         return None
     if checkin.package_purchase_id and packages.gifts_left(checkin.package_purchase_id) == 0:
         return None
@@ -52,15 +59,23 @@ def auto_gift(firm_id, checkin):
 
 def run(now=None):
     """Checks out every overdue kid in every zone that has this switched on.
-    Returns the visits it checked out."""
+    Where play starts at the sale (no gate) it is always on, with no grace:
+    a visit nobody checked out ends when its play time does (there is no
+    setting for it any more). Returns the visits it checked out."""
+    from .fm_common import get_settings
+
     now = now or datetime.utcnow()
     done = []
-    configs = SystemConfig.query.filter(SystemConfig.auto_checkout.is_(True)).all()
-    for config in configs:
+    for config in SystemConfig.query.filter(SystemConfig.firm_id.isnot(None)).all():
         firm = db.session.get(Firm, config.firm_id)
         if firm is None:
             continue
-        grace = timedelta(minutes=max(0, config.auto_checkout_grace_minutes or 0))
+        if get_settings(firm.id).play_starts_at_sale:
+            grace = timedelta(0)
+        elif config.auto_checkout:
+            grace = timedelta(minutes=max(0, config.auto_checkout_grace_minutes or 0))
+        else:
+            continue
         # Coarse filter in SQL (no plan is longer than 90 minutes), exact one
         # below per visit.
         candidates = (

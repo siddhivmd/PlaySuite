@@ -50,13 +50,11 @@ const $ = (id) => document.getElementById(id);
 // Front Desk and Café Manager. The narrower roles below stay available.
 const ROLE_INFO = {
   manager: ['Centre Manager', 'Runs the centre: parties, enquiries, discount approval, staff, daily cash check, centre reports'],
-  staff: ['Front Desk', 'Check-in, play-time and merchandise billing, tickets and receipts, memberships'],
+  staff: ['Front Desk', 'Ticket counter (play starts at sale), Live Floor check-out, memberships, receipts'],
   cafe_staff: ['Café Manager', 'Café orders and billing, café stock, merchandise sales'],
-  gate_operator: ['Gate Operator', 'Gate (entry and exit) and play sessions only'],
   retail_staff: ['Retail Staff', 'POS (retail), stock in and adjustments'],
-  accountant: ['Accountant', 'Overview, reports, transactions, cash reconciliation, families (view only) — no party bookings'],
 };
-const MANAGER_CAN = ['staff', 'gate_operator', 'cafe_staff', 'retail_staff', 'accountant'];
+const MANAGER_CAN = ['staff', 'cafe_staff', 'retail_staff'];
 let users = [], editing = null;
 
 function roleLabel(r) { return r === 'super_admin' ? 'Admin' : r === 'kiosk' ? 'Kiosk tablet' : (ROLE_INFO[r] || [r])[0]; }
@@ -64,16 +62,14 @@ function roleLabel(r) { return r === 'super_admin' ? 'Admin' : r === 'kiosk' ? '
 // Mirrors the test plan's role matrix (section 8) and what the server enforces.
 // 1 = can open and use, 0 = hidden and refused, text = allowed with that limit.
 function renderMatrix() {
-  const cols = ['Overview, reports & transactions', 'Ticket counter', 'Gate & play sessions', 'Party bookings', 'Party setup',
+  const cols = ['Overview, reports & transactions', 'Ticket counter', 'Live Floor & play sessions', 'Party bookings', 'Party setup',
     'Point of sale', 'Products & stock', 'Families', 'Team, messages & audit', 'Passes & waivers', 'Settings', 'Refunds & overrides'];
   const grid = {
     super_admin: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     manager: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1],
     staff: [0, 1, 1, 'view & take payments', 0, 1, 0, 1, 0, 0, 0, 0],
-    gate_operator: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     cafe_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
     retail_staff: [0, 0, 0, 0, 0, 1, 'stock only', 0, 0, 0, 0, 0],
-    accountant: [1, 0, 0, 0, 0, 0, 0, 'view only', 0, 0, 0, 0],
   };
   const yes = '<i class="bi bi-check-circle-fill" style="color:var(--adm-green)" aria-label="Yes"></i>';
   const cell = (v) => v === 0 ? '<span style="color:var(--adm-text-muted)" aria-label="No">—</span>'

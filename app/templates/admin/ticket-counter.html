@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Ticket Counter | Funkey Monkey{% endblock %}
-{% block description %}Sell walk-in play passes. At the gate, the parent gives their mobile number or the ticket number.{% endblock %}
+{% block description %}Sell walk-in play passes. Play time starts as soon as the ticket is sold.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261119a">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
@@ -8,7 +8,7 @@
   <header class="adm-topbar">
     <div class="adm-topbar-title">Ticket Counter <div class="fm-page-sub">Walk-in play passes · entry by mobile number</div></div>
     <div class="adm-topbar-actions">
-      <a href="/admin/gate" class="adm-btn adm-btn-secondary"><i class="bi bi-door-open"></i> Gate</a>
+      <a href="/admin/playing" class="adm-btn adm-btn-secondary"><i class="bi bi-controller"></i> Live Floor</a>
       <button type="button" class="adm-btn adm-btn-secondary" id="btnNewSale"><i class="bi bi-arrow-counterclockwise"></i> New sale</button>
     </div>
   </header>
@@ -129,7 +129,7 @@
         <button type="button" class="adm-btn adm-btn-primary adm-btn-lg" id="btnSell" style="width:100%;margin-top:12px" disabled>
           <i class="bi bi-ticket-perforated"></i> <span id="sellLabel">Take payment &amp; issue tickets</span>
         </button>
-        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. The ticket is valid for entry until the time shown on it; play time starts at the gate. At the gate the parent just gives their mobile number or the ticket number.</p>
+        <p class="adm-text-secondary" style="font-size:.82rem;margin:10px 0 0">Prices include GST. Play time starts as soon as the ticket is sold. Every child must be on a signed waiver first.</p>
       </aside>
     </section>
 
@@ -139,7 +139,7 @@
           <h2 class="fm-panel-title"><i class="bi bi-check-circle-fill" style="color:var(--adm-green)"></i> <span id="issuedTitle">Tickets issued</span></h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="adm-btn adm-btn-secondary" id="btnPrintTickets" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Print tickets</a>
-            <a class="adm-btn adm-btn-secondary" href="/admin/gate"><i class="bi bi-door-open"></i> Go to gate</a>
+            <a class="adm-btn adm-btn-secondary" href="/admin/playing"><i class="bi bi-controller"></i> Live Floor</a>
             <button type="button" class="adm-btn adm-btn-primary" id="btnNextSale"><i class="bi bi-plus-lg"></i> Next sale</button>
           </div>
         </div>
@@ -410,7 +410,7 @@ $('addKidForm').addEventListener('submit', (e) => {
 });
 
 // ── Waiver: per kid ─────────────────────────────────────────────────────
-// The gate lets a kid in only when a signed waiver names that kid, so the
+// A ticket is sold only when a signed waiver names every kid, so the
 // counter shows each selected kid's state, and the QR / Sign at counter open
 // a waiver request (/waiver?r=…) filled in with this family and the kids
 // still missing -- the parent retypes nothing and can't change the number.
@@ -473,7 +473,7 @@ function renderWaiver() {
   box.className = 'tc-waiver is-missing';
   box.innerHTML = `<i class="bi bi-shield-exclamation tc-waiver-icon" style="color:var(--adm-yellow)"></i>
     <div class="tc-waiver-text"><strong>${w.valid ? 'Add children to the waiver' : 'Waiver needed before entry'}</strong>${kidLine}${resign}
-      <div style="font-size:.9rem;margin-top:4px">Please let the parent sign at the counter, or copy the link and send it to them. It opens the waiver already filled in with this family and the children marked ✗. You can still complete the sale now, as the gate checks each child at entry.</div>
+      <div style="font-size:.9rem;margin-top:4px">Please let the parent sign at the counter, or copy the link and send it to them. It opens the waiver already filled in with this family and the children marked ✗. The ticket can be sold once every child is on the signed waiver.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnSignCounter" disabled><i class="bi bi-pen"></i> Sign at counter</button>
         <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="btnCopyWaiver" disabled><i class="bi bi-link-45deg"></i> Copy link</button>
@@ -632,7 +632,7 @@ function showIssued(order) {
       <div class="tc-ticket-body">
         <div class="tc-ticket-name">${escapeHtml(t.childName)}</div>
         <div class="tc-ticket-name" style="font-size:1.4rem;letter-spacing:.04em">${escapeHtml(t.ticketNumber)}</div>
-        <div class="tc-ticket-no">Valid till ${fmTimeDay(t.validUntil)} · at the gate: parent's mobile or this ticket number</div>
+        <div class="tc-ticket-no">${t.playEndsAt ? `Play time started · ends ${fmTimeDay(t.playEndsAt)}` : `Valid till ${fmTimeDay(t.validUntil)}`}</div>
       </div>
     </div>`).join('');
   window.scrollTo({ top: 0, behavior: 'smooth' });

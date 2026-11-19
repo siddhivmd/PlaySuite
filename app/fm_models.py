@@ -79,6 +79,9 @@ class FmSettings(db.Model):
     # The gate refuses an exit scan while the kid's family has an unpaid tab
     # (a manager's manual exit still lets them out).
     gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
+    # Play time starts when the ticket is bought: the sale enters every child
+    # straight away (no gate), and needs each child on a signed waiver first.
+    play_starts_at_sale = db.Column(db.Boolean, nullable=False, default=True)
     # No longer used: wristbands were removed (no scanner hardware); the
     # column stays so existing databases keep working.
     use_wristbands = db.Column(db.Boolean, nullable=False, default=True)

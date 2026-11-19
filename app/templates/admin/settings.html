@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
 {% block title %}Settings | Funkey Monkey{% endblock %}
-{% block description %}Pricing and system settings.{% endblock %}
+{% block description %}System settings.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -9,41 +9,6 @@
   </header>
 
   <div class="adm-content adm-content-narrow">
-    <div class="adm-card">
-      <div class="adm-card-title">Pricing</div>
-      <p class="adm-text-secondary">
-        There are only two flat plans, with no weekday/weekend split and no overtime billing.
-        Socks are an optional extra added per booking at check-in.
-        These prices apply to <strong id="pricingFirmName">this branch</strong> only.
-        Each branch is priced separately.
-      </p>
-      <form id="settingsRulesForm" class="adm-form-grid">
-        <div>
-          <label class="adm-form-label">30-Minute Plan (₹)</label>
-          <input type="number" class="adm-form-control" id="settingsPlan30Price" required min="1">
-        </div>
-        <div>
-          <label class="adm-form-label">60-Minute Plan (₹)</label>
-          <input type="number" class="adm-form-control" id="settingsPlan60Price" required min="1">
-        </div>
-        <div>
-          <label class="adm-form-label">Extension Fee — 30&rarr;60 min (₹)</label>
-          <input type="number" class="adm-form-control" id="settingsExtensionPrice" required min="0">
-        </div>
-        <div>
-          <label class="adm-form-label">Socks — per pair (₹)</label>
-          <input type="number" class="adm-form-control" id="settingsSocksPrice" required min="0">
-          <!-- Says plainly that it is not retroactive. An admin correcting a
-               price needs to know it will not rewrite yesterday's takings. -->
-          <div class="adm-text-secondary" style="font-size:0.82rem;margin-top:6px;">
-            Applies to new bookings only. Receipts already issued keep the price
-            that was charged at the time.
-          </div>
-        </div>
-      </form>
-      <button type="submit" form="settingsRulesForm" class="adm-btn adm-btn-primary adm-mt">Save Pricing</button>
-    </div>
-
     <div class="adm-card">
       <div class="adm-card-title">WhatsApp Receipts</div>
       <p class="adm-text-secondary">
@@ -80,27 +45,6 @@
       <label class="adm-form-label adm-mt" for="waMonthlyCap">Monthly limit (₹)</label>
       <input type="number" class="adm-form-control" id="waMonthlyCap" min="0" step="1" style="max-width:220px;">
       <button type="button" class="adm-btn adm-btn-primary adm-mt" id="btnSaveWaCap">Save Limit</button>
-    </div>
-
-    <div class="adm-card">
-      <div class="adm-card-title">Automatic Check-out</div>
-      <p class="adm-text-secondary">
-        A child who has not been checked out is checked out automatically once their play time
-        (30 or 60 minutes, plus any extension) and the grace period below have both
-        passed. The bill is the plan price only. The return gift in Inventory is given
-        if it is in stock (and the child's package still allows one); otherwise the child is
-        checked out without a gift. The check-out shows an <strong>Auto</strong> badge.
-      </p>
-      <div class="adm-status-cell">
-        <label class="adm-toggle">
-          <input type="checkbox" id="settingsAutoCheckout">
-          <span class="adm-toggle-slider"></span>
-        </label>
-        <span id="autoCheckoutLabel">Off</span>
-      </div>
-      <label class="adm-form-label adm-mt" for="settingsAutoGrace">Grace period after play time (minutes)</label>
-      <input type="number" class="adm-form-control" id="settingsAutoGrace" min="0" max="600" style="max-width:200px;">
-      <button type="button" class="adm-btn adm-btn-primary adm-mt" id="btnSaveAutoCheckout">Save Automatic Check-out</button>
     </div>
 
     <div class="adm-card">
@@ -168,7 +112,7 @@ We look forward to celebrating with you!</pre>
 function nameTheActiveFirm() {
   const firmName = getActiveFirmName();
   if (!firmName) return;
-  ['pricingFirmName', 'whatsappFirmName'].forEach((id) => {
+  ['whatsappFirmName'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.textContent = firmName;
   });
@@ -183,16 +127,7 @@ async function loadSettingsForm() {
   nameTheActiveFirm();
   const config = await apiGet('/api/system-config');
   if (!config) return;
-  document.getElementById('settingsPlan30Price').value = config.plan30Price;
-  document.getElementById('settingsPlan60Price').value = config.plan60Price;
-  document.getElementById('settingsExtensionPrice').value = config.extensionPrice;
-  // ?? 30 rather than a bare assignment: a backend that has not been restarted
-  // since the column was added answers without this key, and `undefined` would
-  // blank the field and then save NaN over a good price.
-  document.getElementById('settingsSocksPrice').value = config.socksPrice ?? 30;
   paintWhatsappToggle(config.whatsappReceipts);
-  paintToggle('settingsAutoCheckout', 'autoCheckoutLabel', config.autoCheckout);
-  document.getElementById('settingsAutoGrace').value = config.autoCheckoutGraceMinutes ?? 60;
   paintToggle('settingsBirthday', 'birthdayLabel', config.birthdayMessages);
   document.getElementById('settingsBirthdayTemplate').value = config.birthdayTemplate || 'birthday_wish';
   document.getElementById('settingsBirthdayContact').value = config.birthdayContact || '';
@@ -204,28 +139,10 @@ function paintToggle(inputId, labelId, on) {
   document.getElementById(inputId).checked = !!on;
   document.getElementById(labelId).textContent = on ? 'On' : 'Off';
 }
-[['settingsAutoCheckout', 'autoCheckoutLabel'], ['settingsBirthday', 'birthdayLabel']].forEach(([input, label]) => {
+[['settingsBirthday', 'birthdayLabel']].forEach(([input, label]) => {
   document.getElementById(input).addEventListener('change', (e) => {
     document.getElementById(label).textContent = e.target.checked ? 'On' : 'Off';
   });
-});
-
-document.getElementById('btnSaveAutoCheckout').addEventListener('click', async () => {
-  const on = document.getElementById('settingsAutoCheckout').checked;
-  const grace = parseInt(document.getElementById('settingsAutoGrace').value, 10);
-  if (!Number.isFinite(grace) || grace < 0 || grace > 600) {
-    alert('Please enter a grace period between 0 and 600 minutes.');
-    return;
-  }
-  const { ok, data } = await apiSend('/api/system-config', 'POST', { autoCheckout: on, autoCheckoutGraceMinutes: grace });
-  if (!ok) {
-    alert(data.error || 'The automatic check-out setting could not be saved. Please try again.');
-    return;
-  }
-  paintToggle('settingsAutoCheckout', 'autoCheckoutLabel', data.autoCheckout);
-  alert('Automatic check-out has been ' + (data.autoCheckout
-    ? `turned on with a grace period of ${data.autoCheckoutGraceMinutes} minutes. Children who are already past their time are being checked out now.`
-    : 'turned off.'));
 });
 
 document.getElementById('btnSaveBirthday').addEventListener('click', async () => {
@@ -298,21 +215,6 @@ document.getElementById('btnSaveWhatsapp').addEventListener('click', async () =>
   }
   paintWhatsappToggle(data.whatsappReceipts);
   alert('WhatsApp receipts have been ' + (data.whatsappReceipts ? 'turned on' : 'turned off') + '.');
-});
-
-document.getElementById('settingsRulesForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const { ok, data } = await apiSend('/api/system-config', 'POST', {
-    plan30Price: parseInt(document.getElementById('settingsPlan30Price').value),
-    plan60Price: parseInt(document.getElementById('settingsPlan60Price').value),
-    extensionPrice: parseInt(document.getElementById('settingsExtensionPrice').value),
-    socksPrice: parseInt(document.getElementById('settingsSocksPrice').value),
-  });
-  if (!ok) {
-    alert(data.error || 'The pricing could not be saved. Please try again.');
-    return;
-  }
-  alert('The pricing has been saved.');
 });
 
 // ── WhatsApp spending limit (all zones together) ───────────────────────────

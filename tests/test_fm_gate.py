@@ -356,6 +356,6 @@ def test_family_lookup_shows_kids_and_waiver(client, staff, fkm):
 
 
 def test_pages_render(client):
-    for path in ("/admin/ticket-counter", "/admin/gate", "/admin/entries", "/admin/ticketing-setup",
+    for path in ("/admin/ticket-counter", "/admin/entries", "/admin/ticketing-setup",
                  "/admin/print/tickets?order=1", "/waiver"):
         assert client.get(path).status_code == 200, path

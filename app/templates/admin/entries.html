@@ -2,14 +2,14 @@
 {% block title %}Play Sessions | Funkey Monkey{% endblock %}
 {% block description %}Every ticket's entry, exit and remaining play time.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
-{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
     <div class="adm-topbar-title">Play Sessions <div class="fm-page-sub">Tickets, entries and exits — live</div></div>
     <div class="adm-topbar-actions">
       <button type="button" class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
-      <a href="/admin/gate" class="adm-btn adm-btn-primary"><i class="bi bi-door-open"></i> Gate</a>
+      <a href="/admin/playing" class="adm-btn adm-btn-primary"><i class="bi bi-controller"></i> Live Floor</a>
     </div>
   </header>
   <div class="adm-content">
@@ -149,7 +149,7 @@ async function openTicket(id) {
     <h3 style="font-size:1rem;font-weight:800;margin:16px 0 6px">Entry &amp; exit history</h3>
     <ul class="gt-recent" style="max-height:180px">${(t.scans || []).map((s) => `<li><span class="gt-dot ${['valid', 'reentry'].includes(s.result) ? 'ok' : s.result === 'exit' ? 'out' : 'bad'}"></span>
       <span>${escapeHtml(s.result.replace('_', ' '))} · ${escapeHtml(s.message)}${s.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''} <span class="adm-text-secondary">${escapeHtml(s.operatorName || '')}</span></span>
-      <span class="adm-text-secondary adm-nowrap">${fmTime(s.scannedAt)}</span></li>`).join('') || '<li class="adm-text-secondary">Not at the gate yet.</li>'}</ul>
+      <span class="adm-text-secondary adm-nowrap">${fmTime(s.scannedAt)}</span></li>`).join('') || '<li class="adm-text-secondary">No entries yet.</li>'}</ul>
     <div id="actForm" class="adm-mt"></div>
     <div class="fm-error" id="actError" role="alert"></div>`;
   const foot = [`<a class="adm-btn adm-btn-secondary" href="/admin/print/tickets?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Ticket</a>`];

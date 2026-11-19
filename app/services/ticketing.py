@@ -370,6 +370,19 @@ def sell(firm, admin, data):
                         f"the gate, or void it before selling a new one.", 409)
             children.append(child)
 
+        # No gate: play starts now, so every child must already be on a
+        # signed waiver (the gate used to check this at entry).
+        if settings.play_starts_at_sale and settings.waiver_required:
+            from . import waivers
+            if waivers.active_version(firm.id) is not None:
+                missing = [c.name for c in children
+                           if waivers.valid_signature(firm.id, phone=phone, customer_id=customer.id, now=now,
+                                                      child_id=c.id, child_name=c.name) is None]
+                if missing:
+                    raise fm.FmError(
+                        f"Please have the parent sign the waiver for {', '.join(missing)} before selling the "
+                        "ticket (Sign at counter, or send the link).", 409)
+
         order = TicketOrder(
             firm_id=firm.id, order_number=fm.next_number(TicketOrder, TicketOrder.order_number, "TKO", firm),
             customer_id=customer.id, ticket_type_id=ticket_type.id, ticket_type_name=ticket_type.name,
@@ -426,6 +439,12 @@ def sell(firm, admin, data):
         db.session.rollback()
         raise
     order, tickets, customer = created["order"], created["tickets"], created["customer"]
+    if settings.play_starts_at_sale:
+        # Play time starts at the sale: each child is entered straight away
+        # (the gate's own entry, so the Live Floor and reports work as before).
+        from . import gate
+        for ticket in tickets:
+            gate.scan(firm.id, ticket.token, "in", operator=fm.actor_name())
     notify("ticket_confirmation", firm_id=firm.id, phone=customer.phone, email=customer.email or None,
            related_type="ticket_order", related_id=order.id, commit=True,
            name=customer.name or "there", tickets=", ".join(t.ticket_number for t in tickets),

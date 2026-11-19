@@ -561,8 +561,15 @@ def gate_exit_guard(checkin, role):
     """A kid inside on a gate ticket or wristband leaves through the gate:
     the exit scan checks them out (and asks about the return gift there).
     A check-out by hand would mark them gone while still on the floor, so
-    only a manager may do it (a lost band, the scanner down)."""
+    only a manager may do it (a lost band, the scanner down).
+
+    With no gate (play starts at the sale), the Live Floor is where every
+    child is checked out, by anyone at the desk."""
     if role in ("super_admin", "manager"):
+        return
+    from .fm_common import get_settings
+
+    if get_settings(checkin.firm_id).play_starts_at_sale:
         return
     from ..fm_models import GateTicket
 

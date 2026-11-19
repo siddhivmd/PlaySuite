@@ -3,7 +3,8 @@
 or ticket QR codes), play sessions and digital waivers.
 
 Pages
-    GET  /admin/ticket-counter · /admin/gate · /admin/entries · /admin/ticketing-setup
+    GET  /admin/ticket-counter · /admin/entries · /admin/ticketing-setup
+    (/admin/gate is gone: play starts at the sale; it opens the Live Floor)
     GET  /admin/print/tickets?ids=…        printable tickets (A6-ish cards)
 Public (no sign-in)
     GET  /api/public/waiver                 active waiver text
@@ -51,7 +52,11 @@ def page_ticket_counter():
 
 @gate_bp.route("/admin/gate")
 def page_gate():
-    return render_template("admin/gate.html", active_page="gate")
+    """No gate any more: play time starts when the ticket is sold, and the
+    Live Floor checks children out."""
+    from flask import redirect
+
+    return redirect("/admin/playing")
 
 
 @gate_bp.route("/admin/entries")
