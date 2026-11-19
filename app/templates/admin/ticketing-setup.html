@@ -71,6 +71,7 @@
             <div><label class="adm-form-label" for="rWaiverDays">Waiver valid for (days)</label><input type="number" class="adm-form-control" id="rWaiverDays" min="1" max="3650"></div>
             <div><label class="adm-form-label" for="rValidity">Unused ticket valid for (hours)</label><input type="number" class="adm-form-control" id="rValidity" min="1" max="72"></div>
           </div>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rWristbands" style="width:20px;height:20px"> Use wristbands (off: the ticket on the parent's phone, a printed slip, or their mobile number is used at the gate)</label>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rReentry" style="width:20px;height:20px"> Allow re-entry while play time is left</label>
           <div class="adm-form-pair">
             <div><label class="adm-form-label" for="rMaxReentries">Re-entries per ticket</label><input type="number" class="adm-form-control" id="rMaxReentries" min="0" max="20"></div>
@@ -359,6 +360,7 @@ async function loadRules() {
   $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
   $('rAllowTab').checked = s.posAllowTab; $('rTabLimit').value = s.posTabLimit || 0;
   $('rTabBlockOld').checked = !!s.posTabBlockOld; $('rHoldUnpaidTab').checked = !!s.gateHoldUnpaidTab;
+  $('rWristbands').checked = s.useWristbands !== false;
 }
 $('rulesForm').addEventListener('submit', async (e) => {
   e.preventDefault(); $('rulesError').textContent = '';
@@ -371,6 +373,7 @@ $('rulesForm').addEventListener('submit', async (e) => {
       staffDiscountLimitPercent: Number($('rDiscount').value),
       posAllowTab: $('rAllowTab').checked, posTabLimit: Number($('rTabLimit').value || 0),
       posTabBlockOld: $('rTabBlockOld').checked, gateHoldUnpaidTab: $('rHoldUnpaidTab').checked,
+      useWristbands: $('rWristbands').checked,
     });
     showToast('The rules have been saved.');
   } catch (err) { $('rulesError').textContent = err.message; }

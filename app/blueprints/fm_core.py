@@ -37,6 +37,7 @@ _SETTING_FIELDS = {
     "posTabLimit": ("pos_tab_limit", int, 0, 100000),
     "posTabBlockOld": ("pos_tab_block_old", bool, None, None),
     "gateHoldUnpaidTab": ("gate_hold_unpaid_tab", bool, None, None),
+    "useWristbands": ("use_wristbands", bool, None, None),
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }

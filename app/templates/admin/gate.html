@@ -18,7 +18,7 @@
         <div class="fm-panel">
           <form class="gt-input-row" id="scanForm" autocomplete="off">
             <label class="fm-visually-hidden" for="scanInput">Scanned code</label>
-            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan now, or type a ticket or band code" autocomplete="off" spellcheck="false" autocapitalize="characters">
+            <input type="text" class="adm-form-control" id="scanInput" placeholder="Scan a ticket, or type its code or the parent's mobile" autocomplete="off" spellcheck="false" autocapitalize="characters">
             <button type="submit" class="adm-btn adm-btn-primary adm-btn-lg"><i class="bi bi-arrow-return-left"></i> Check</button>
           </form>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px">
@@ -78,6 +78,7 @@ const RESULT_UI = {
   not_inside: ['bi-question-octagon-fill', 'NOT INSIDE'],
   cancelled: ['bi-slash-circle', 'CANCELLED'],  // a visit cancelled on the Live Floor (gate log only)
   unpaid_tab: ['bi-cup-hot-fill', 'PAY CAFÉ TAB'],
+  choose: ['bi-people-fill', 'CHOOSE CHILD'],
 };
 
 renderChoiceButtons($('dirChoice'), [
@@ -132,11 +133,17 @@ function showResult(r) {
     ? `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap">
         <img src="/qr.svg?s=150&path=${encodeURIComponent(r.waiverUrl)}" alt="QR code for the parent to sign the waiver" style="width:120px;height:120px;background:#fff;border-radius:8px;padding:4px">
         <span style="max-width:220px;text-align:left">Please ask the parent to scan this QR code and sign the waiver, then scan the ticket again.</span></div>` : '';
+  // A mobile number with more than one ticket: the operator picks the child.
+  const choose = r.result === 'choose' && r.options
+    ? `<div class="gt-choose" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center">${r.options.map((o) =>
+        `<button type="button" class="adm-btn adm-btn-secondary" data-ticket="${escapeHtml(o.ticketNumber)}" style="min-height:44px">
+          <strong>${escapeHtml(o.childName)}</strong>&nbsp;<span class="fm-page-sub">${escapeHtml(o.ticketTypeName)}${o.inside ? ' · inside' : ''}</span></button>`).join('')}</div>` : '';
   const box = $('resultBox');
   box.className = `gt-result is-${r.result}`;
   box.innerHTML = `<div class="gt-result-icon"><i class="bi ${icon}"></i></div>
     <div class="gt-result-word">${word}</div>${meta}
-    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}${waiver}${giftQuestionHtml(r.giftQuestion)}`;
+    <div class="gt-result-msg">${escapeHtml(r.message || '')}</div>${tab}${waiver}${choose}${giftQuestionHtml(r.giftQuestion)}`;
+  box.querySelectorAll('[data-ticket]').forEach((b) => b.addEventListener('click', () => submitScan(b.dataset.ticket)));
   void box.offsetWidth; box.classList.add('is-pulse');
   feedback(r.accepted);
   if (r.insideNow != null) $('insideNow').textContent = r.insideNow;

@@ -463,6 +463,7 @@ function showIssued(order) {
   $('issuedMeta').innerHTML = `${escapeHtml(order.ticketTypeName)} · paid ${fmMoney(order.total)} by ${fmMethod(order.paymentMethod)} · GST incl. ${fmMoney(order.taxAmount, { decimals: 2 })}`;
   $('btnPrintTickets').href = `/admin/print/tickets?order=${order.id}`;
   $('btnPrintBands').href = `/admin/print/wristbands?order=${order.id}`;
+  $('btnPrintBands').hidden = settings.useWristbands === false;
   $('issuedList').innerHTML = order.tickets.map((t) => `
     <div class="tc-ticket" style="--pass-color:${escapeHtml(t.color)}">
       <div class="tc-ticket-head"><span>${escapeHtml(t.ticketTypeName)}</span><span>${escapeHtml(fmMinutes(t.minutes))}</span></div>
@@ -507,7 +508,7 @@ async function loadSales() {
       <td>${fmMethod(r.paymentMethod)}</td>
       <td>${escapeHtml(r.createdByName || '')}</td>
       <td class="adm-nowrap"><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/tickets?order=${r.id}" target="_blank" rel="noopener" title="Print tickets"><i class="bi bi-printer"></i></a>
-        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/wristbands?order=${r.id}" target="_blank" rel="noopener" title="Print wristbands"><i class="bi bi-upc-scan"></i></a></td>
+        <a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/print/wristbands?order=${r.id}" target="_blank" rel="noopener" title="Print wristbands" ${settings.useWristbands === false ? 'hidden' : ''}><i class="bi bi-upc-scan"></i></a></td>
     </tr>`).join('') : '<tr><td colspan="9" class="adm-table-empty">No sales yet today.</td></tr>';
 }
 

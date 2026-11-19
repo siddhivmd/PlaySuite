@@ -408,11 +408,58 @@ def _result(ticket, result, message, direction, operator, raw, manual=False, now
     return payload
 
 
+def tickets_for_phone(firm_id, phone, direction="auto", now=None):
+    """A family's tickets the gate can act on now, found by the parent's mobile
+    (no wristbands: the parent gives their number at the gate). For "out",
+    the kids inside; for "in", the kids not inside with a ticket still good;
+    for "auto", both."""
+    now = now or datetime.utcnow()
+    since = now - timedelta(days=1)
+    rows = (GateTicket.query.filter(GateTicket.firm_id == firm_id, GateTicket.phone == phone,
+                                    GateTicket.created_at >= since,
+                                    GateTicket.status.notin_(("void", "closed")))
+            .order_by(GateTicket.created_at.desc(), GateTicket.id.desc()).all())
+    out = []
+    for ticket in rows:
+        refresh(ticket, now)
+        if ticket.inside and direction in ("auto", "out"):
+            out.append(ticket)
+        elif not ticket.inside and direction in ("auto", "in") and ticket.status in ("not_entered", "exited", "active"):
+            out.append(ticket)
+    return out
+
+
+def _phone_from(code):
+    digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits if len(digits) == 10 and digits[0] in "6789" and len(str(code).strip()) <= 16 else None
+
+
 def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=None, now=None):
     now = now or datetime.utcnow()
     direction = direction if direction in ("auto", "in", "out") else "auto"
     operator = operator or fm.actor_name()
     ticket, band = _lookup(firm_id, code)
+    phone = _phone_from(code) if ticket is None else None
+    if phone:
+        # The parent's mobile instead of a ticket: one child's ticket is used
+        # straight away; with several, the gate asks which child.
+        found = tickets_for_phone(firm_id, phone, direction, now)
+        if len(found) == 1:
+            ticket = found[0]
+        elif len(found) > 1:
+            db.session.commit()
+            return {"result": "choose", "accepted": False, "direction": direction, "phone": phone,
+                    "message": "This family has more than one ticket. Please choose the child.",
+                    "options": [{"ticketNumber": t.ticket_number, "childName": t.child_name,
+                                 "ticketTypeName": t.ticket_type_name, "inside": bool(t.inside)} for t in found],
+                    "insideNow": inside_count(firm_id)}
+        else:
+            return _result(None, "invalid",
+                           "No ticket was found for this mobile number today. Please check the number, "
+                           "or sell a ticket at the counter.",
+                           "in" if direction == "auto" else direction, operator, code, manual, now)
     if ticket is None:
         return _result(None, "invalid",
                        "This ticket was not recognised. Please check the code, or sell a ticket at the counter.",

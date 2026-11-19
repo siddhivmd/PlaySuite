@@ -75,6 +75,9 @@ class FmSettings(db.Model):
     # The gate refuses an exit scan while the kid's family has an unpaid tab
     # (a manager's manual exit still lets them out).
     gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
+    # Wristbands printed for each ticket. Off: the ticket on the parent's
+    # phone (or a printed slip), or their mobile number, is used at the gate.
+    use_wristbands = db.Column(db.Boolean, nullable=False, default=True)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
                                default="Thank you for playing at Funkey Monkey!")
@@ -102,6 +105,7 @@ class FmSettings(db.Model):
             "posTabLimit": self.pos_tab_limit or 0,
             "posTabBlockOld": bool(self.pos_tab_block_old),
             "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
+            "useWristbands": bool(self.use_wristbands),
             "gstin": self.gstin,
             "invoiceFooter": self.invoice_footer,
         }
