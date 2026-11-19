@@ -402,7 +402,7 @@ def test_a_quantity_that_is_not_a_sane_whole_number_is_refused(client, firms, ad
         headers=auth,
     )
     assert response.status_code == 400, response.get_json()
-    assert "socksQuantity" in response.get_json()["error"]
+    assert "pairs of socks" in response.get_json()["error"]
     assert CheckinSession.query.count() == 0, "nothing may be written when it is refused"
 
 

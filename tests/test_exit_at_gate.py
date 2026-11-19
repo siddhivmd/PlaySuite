@@ -37,7 +37,7 @@ def test_staff_cannot_check_out_a_ticket_kid_on_the_live_floor(client, staff, fk
     ticket = entered(client, staff, fkm)
     res = checkout(client, staff, ticket["checkinId"])
     assert res.status_code == 409
-    assert "Scan their ticket or wristband out at the gate" in res.get_json()["error"]
+    assert "scan their ticket or wristband out at the gate" in res.get_json()["error"].lower()
     assert visit(ticket["checkinId"]).status == "checked_in"
 
 

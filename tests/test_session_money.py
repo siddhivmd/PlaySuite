@@ -222,7 +222,7 @@ def test_an_extension_needs_a_payment_method(client, firms):
     session = check_in(client, auth)
     response = client.patch(f"/api/checkins/{session['id']}/extend", json={}, headers=auth)
     assert response.status_code == 400
-    assert "paymentMethod" in response.get_json()["error"]
+    assert "payment method" in response.get_json()["error"].lower()
 
 
 # ----------------------------------------------------------------- checkout ---

@@ -461,7 +461,7 @@ def test_an_action_over_a_day_old_is_accepted_and_flagged(client, staff):
 
     act(client, staff, "checkout", {"visitClientId": vcid}, at=ago(hours=29), expect=200)
     row = visit(vcid)
-    assert "Check-out synced 29 h after it happened" in row.sync_note
+    assert "Check-out synced 29 hours after it happened" in row.sync_note
     assert row.check_out_time == ago(hours=29) or abs((row.check_out_time - ago(hours=29)).total_seconds()) < 5
     assert row.actual_duration == 60
 
