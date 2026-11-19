@@ -8,6 +8,7 @@
 """
 from app.extensions import db
 from app.models import CheckinSession, GiftOption
+from app.services import gate as gate_service
 from tests.conftest import headers, login, make_user, stock_gifts
 from tests.test_fm_gate import fkm, scan, sell, sign_waiver, staff  # noqa: F401 (fixtures)
 
@@ -62,7 +63,10 @@ def test_a_manager_can_still_check_them_out(client, staff, fkm):
     assert checkout(client, mgr, ticket["checkinId"]).status_code == 200
 
 
-def test_the_exit_scan_asks_about_the_return_gift(client, staff, fkm):
+def test_the_exit_scan_asks_about_the_return_gift(client, staff, fkm, monkeypatch):
+    # Free gifts at exit are switched off (sold at the till instead); the
+    # code is kept, so it is still tested with the switch on.
+    monkeypatch.setattr(gate_service, "FREE_RETURN_GIFTS", True)
     stock_gifts("Ball", stock=3)
     ticket = entered(client, staff, fkm)
     out = scan(client, staff, ticket["qrPayload"], direction="out")
@@ -87,7 +91,10 @@ def test_no_gift_is_recorded_as_no(client, staff, fkm):
     assert visit(ticket["checkinId"]).return_gift is False
 
 
-def test_a_gift_not_on_the_shelf_is_refused(client, staff, fkm):
+def test_a_gift_not_on_the_shelf_is_refused(client, staff, fkm, monkeypatch):
+    # Free gifts at exit are switched off (sold at the till instead); the
+    # code is kept, so it is still tested with the switch on.
+    monkeypatch.setattr(gate_service, "FREE_RETURN_GIFTS", True)
     stock_gifts("Ball", stock=1)
     GiftOption.query.filter_by(firm_id=fkm.id, name="Ball").update({"stock_quantity": 0})
     db.session.commit()

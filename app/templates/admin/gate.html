@@ -23,6 +23,7 @@
           </form>
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px">
             <div><span class="adm-form-label" style="margin-right:6px">Direction</span><span id="dirChoice"></span></div>
+            <button type="button" class="adm-btn adm-btn-secondary" id="btnManual"><i class="bi bi-person-check"></i> Manual entry</button>
             <label class="adm-text-secondary" style="display:flex;gap:6px;align-items:center;font-size:.9rem"><input type="checkbox" id="soundOn" checked> Sound</label>
           </div>
         </div>
@@ -48,6 +49,40 @@
     </div>
   </div>
 </main>
+{% endblock %}
+{% block adm_after %}
+<!-- Manual entry: when the mobile number or ticket number does not work
+     (forgotten phone, another number, a paper waiver...). Find the child,
+     give a reason; a manager approves anyone else. Recorded as "manual". -->
+<div class="adm-overlay-modal" id="manualModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span>Manual entry</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('manualModal')" aria-label="Close">×</button></div>
+    <div class="fm-modal-body">
+      <label class="adm-form-label" for="mnSearch">Find the child: name, parent's name, mobile or ticket number</label>
+      <input type="search" class="adm-form-control" id="mnSearch" maxlength="60" autocomplete="off" placeholder="e.g. Aarav, or 98765">
+      <div id="mnResults" class="adm-mt" style="display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto"></div>
+      <div id="mnForm" hidden>
+        <div class="adm-form-pair adm-mt">
+          <div><span class="adm-form-label">Direction</span>
+            <div class="adm-choice-group"><label><input type="radio" name="mnDir" value="in" checked> Entry</label> <label><input type="radio" name="mnDir" value="out"> Exit</label></div></div>
+          <div><label class="adm-form-label" for="mnReason">Reason</label><input type="text" class="adm-form-control" id="mnReason" maxlength="150" placeholder="e.g. Parent forgot phone, verified by ID"></div>
+        </div>
+        <div id="mnApproval" class="adm-mt" hidden>
+          <div class="adm-form-label"><i class="bi bi-shield-check"></i> Manager approval</div>
+          <div class="adm-form-pair">
+            <div><label class="adm-form-label" for="mnApEmail">Manager's email</label><input type="email" class="adm-form-control" id="mnApEmail" autocomplete="off"></div>
+            <div><label class="adm-form-label" for="mnApPassword">Manager's password</label><input type="password" class="adm-form-control" id="mnApPassword" autocomplete="new-password"></div>
+          </div>
+        </div>
+      </div>
+      <div class="fm-error" id="mnError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot">
+      <button class="adm-btn adm-btn-secondary" type="button" onclick="fmCloseModal('manualModal')">Cancel</button>
+      <button class="adm-btn adm-btn-primary" id="mnSave" type="button" disabled><i class="bi bi-check2"></i> Let them through</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 {% block scripts_extra %}
 <script>
@@ -220,6 +255,61 @@ async function loadStats() {
   $('capMeter').firstElementChild.style.width = pct + '%';
   $('capNote').textContent = `${pct}% of capacity`;
 }
+
+// ── Manual entry ───────────────────────────────────────────────────────
+let manualPick = null, manualSeq = 0;
+const isGateManager = () => ['super_admin', 'manager'].includes(getAdminRole());
+$('btnManual').addEventListener('click', () => {
+  manualPick = null;
+  $('mnSearch').value = ''; $('mnResults').innerHTML = ''; $('mnForm').hidden = true;
+  $('mnReason').value = ''; $('mnApEmail').value = ''; $('mnApPassword').value = '';
+  $('mnApproval').hidden = isGateManager();
+  $('mnError').textContent = ''; $('mnSave').disabled = true;
+  fmOpenModal('manualModal');
+  $('mnSearch').focus();
+});
+let manualTimer = null;
+$('mnSearch').addEventListener('input', () => {
+  clearTimeout(manualTimer);
+  manualTimer = setTimeout(async () => {
+    const q = $('mnSearch').value.trim();
+    const mine = ++manualSeq;
+    if (q.length < 2) { $('mnResults').innerHTML = ''; return; }
+    let rows;
+    try { rows = await fmGet(`/api/gate/entries?q=${encodeURIComponent(q)}`); } catch (err) { $('mnError').textContent = err.message; return; }
+    if (mine !== manualSeq) return;
+    rows = rows.filter((r) => r.status !== 'void');
+    $('mnResults').innerHTML = rows.length ? rows.slice(0, 20).map((r) => `
+      <button type="button" class="adm-btn adm-btn-secondary" data-pick="${r.id}" style="justify-content:space-between;text-align:left">
+        <span><strong>${escapeHtml(r.childName)}</strong> · ${escapeHtml(r.ticketNumber)}<div class="adm-text-secondary" style="font-size:.82rem">${escapeHtml(r.parentName || '')} ${escapeHtml(r.phone || '')}</div></span>
+        <span class="adm-text-secondary">${r.inside ? 'Inside' : escapeHtml((r.status || '').replace('_', ' '))}</span></button>`).join('')
+      : '<div class="adm-text-secondary">No ticket found today for that search.</div>';
+  }, 250);
+});
+$('mnResults').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pick]');
+  if (!b) return;
+  $('mnResults').querySelectorAll('[data-pick]').forEach((x) => x.classList.toggle('adm-btn-primary', x === b));
+  manualPick = Number(b.dataset.pick);
+  $('mnForm').hidden = false; $('mnSave').disabled = false;
+  $('mnReason').focus();
+});
+$('mnSave').addEventListener('click', async () => {
+  $('mnError').textContent = '';
+  const reason = $('mnReason').value.trim();
+  if (!manualPick) { $('mnError').textContent = 'Please choose the child first.'; return; }
+  if (!reason) { $('mnError').textContent = 'Please enter a reason.'; return; }
+  const body = { action: document.querySelector('input[name="mnDir"]:checked').value, reason };
+  if (!isGateManager()) body.approval = { email: $('mnApEmail').value.trim(), password: $('mnApPassword').value };
+  $('mnSave').disabled = true;
+  try {
+    const r = await fmSend(`/api/tickets/${manualPick}/override`, 'POST', body);
+    fmCloseModal('manualModal');
+    showResult(r);
+    loadStats();
+  } catch (err) { $('mnError').textContent = err.message; }
+  finally { $('mnSave').disabled = false; }
+});
 
 document.addEventListener('admin-session-ready', () => { startPolling(loadStats, 10000); focusInput(); }, { once: true });
 </script>

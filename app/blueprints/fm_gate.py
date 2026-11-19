@@ -599,10 +599,13 @@ def list_entries():
 
 
 @gate_bp.route("/api/tickets/<int:ticket_id>/override", methods=["POST"])
-@role_required(*fm.MANAGERS)
+@role_required(*fm.GATE)
 @firm_required
 def override(ticket_id):
-    """Manual check-in/out by a manager, with a reason (audited)."""
+    """Manual entry or exit, with a reason (audited, marked "manual"): the
+    Gate's "Manual entry" button and Play Sessions. A manager does it alone;
+    anyone else at the gate needs a manager's email and password
+    (``approval``), as for a price change at the counter."""
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
         return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
@@ -613,6 +616,17 @@ def override(ticket_id):
         return jsonify({"error": "Please choose a manual check-in or a manual check-out."}), 400
     if not reason:
         return jsonify({"error": "Please enter a reason for the manual override."}), 400
+    approved_by = None
+    if g.current_admin.role not in fm.MANAGERS:
+        try:
+            approver = ticketing.manager_approval(data, g.firm_id, g.current_admin)
+        except FmError as exc:
+            return _fail(exc)
+        if approver is None:
+            return jsonify({"error": "A manual entry needs a manager's approval. Please ask a manager to enter "
+                                     "their email and password.", "needsApproval": True}), 403
+        approved_by = approver.name or approver.email
+        reason = f"{reason} (approved by {approved_by})"[:200]
     # A manual check-out closes the play session like any other, so it has to
     # say what happens to the café tab: paid now, or left unpaid with a reason
     # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
@@ -629,7 +643,8 @@ def override(ticket_id):
         except FmError as exc:
             db.session.rollback()
             return jsonify({"error": exc.message}), exc.status
-    fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
+    fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason,
+             approvedBy=approved_by)
     result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
     if tab_done and tab_done["action"] == "left":
         pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)

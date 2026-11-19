@@ -392,9 +392,10 @@ def _ensure_firms(app):
             # Funkey Monkey modules: each branch gets its default catalogue
             # (passes, waiver, party rooms/packages, café & retail products)
             # the first time it starts; later edits are never overwritten.
-            from .services.fm_seed import ensure_catalog
+            from .services.fm_seed import ensure_catalog, ensure_merch_and_gifts
             for firm in Firm.query.order_by(Firm.id).all():
                 ensure_catalog(firm)
+                ensure_merch_and_gifts(firm.id)
     except Exception as exc:  # never let this block app startup
         app.logger.warning("Firm bootstrap skipped: %s", exc)
 

@@ -259,11 +259,15 @@ def test_sensitive_waiver_record_is_manager_only_and_audited(client, staff, mana
     assert AuditLog.query.filter_by(action="waiver.view").count() == 1
 
 
-def test_manual_override_is_manager_only(client, staff, manager, fkm):
+def test_manual_entry_needs_a_manager(client, staff, manager, fkm):
     sign_waiver(client)
     ticket = sell(client, staff, fkm).get_json()["tickets"][0]
-    assert client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in", "reason": "x"},
-                       headers=staff).status_code == 403
+    url = f"/api/tickets/{ticket['id']}/override"
+    # Front Desk: only with a manager's email and password.
+    refused = client.post(url, json={"action": "in", "reason": "x"}, headers=staff)
+    assert refused.status_code == 403 and refused.get_json()["needsApproval"]
+    wrong = {"action": "in", "reason": "x", "approval": {"email": "mgr@fm.in", "password": "nope"}}
+    assert client.post(url, json=wrong, headers=staff).status_code == 403
     assert client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in"},
                        headers=manager).status_code == 400
     done = client.post(f"/api/tickets/{ticket['id']}/override", json={"action": "in", "reason": "Scanner down"},
@@ -271,6 +275,13 @@ def test_manual_override_is_manager_only(client, staff, manager, fkm):
     assert done["result"] == "valid"
     assert GateScan.query.filter_by(manual=True).count() == 1
     assert AuditLog.query.filter_by(action="gate.override").count() == 1
+    # Front Desk with the manager's approval: the exit goes through, recorded.
+    approved = client.post(url, json={"action": "out", "reason": "Parent forgot phone",
+                                      "approval": {"email": "mgr@fm.in", "password": "pw12345"}}, headers=staff)
+    assert approved.status_code == 200, approved.get_json()
+    assert approved.get_json()["result"] == "exit"
+    last = GateScan.query.filter_by(manual=True).order_by(GateScan.id.desc()).first()
+    assert "approved by" in last.message
 
 
 def test_void_with_refund(client, staff, manager, fkm):

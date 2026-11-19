@@ -325,7 +325,6 @@ function renderFilteredPlaying() {
       ${staffCell}
       <td class="adm-action-stack">
         ${extendBtn}
-        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm ${admFeatureGateClass()}" data-feature="new" onclick="askAddSocks(${item.id})"><i class="bi bi-bag"></i> Add Socks</button>
         ${cancelBtn}
         ${checkoutBtn}
       </td>
@@ -368,16 +367,13 @@ function askCheckout(id) {
   document.getElementById('ccTime').textContent = parseUTCDate(item.enteredAt || item.checkInTime)
     .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   resetReturnGiftStep();
-  const giftsUsedUp = item.packageGiftsLeft === 0;
-  // Answered at an earlier check-out (the kid came back in through the gate).
-  const giftAnswered = item.returnGift === true || item.returnGift === false;
-  document.getElementById('btnReturnGiftYes').hidden = giftsUsedUp || giftAnswered;
-  document.getElementById('packageGiftLimitNote').hidden = !giftsUsedUp || giftAnswered;
-  document.getElementById('ccGiftQuestion').style.display = giftAnswered ? 'none' : '';
-  document.getElementById('ccGiftDoneNote').hidden = !giftAnswered;
-  document.getElementById('ccGiftDoneText').textContent = giftAnswered
-    ? `Return gift already answered at the first check-out: ${returnGiftLabel(item.returnGift, item.returnGiftName)}.` : '';
-  document.getElementById('btnReturnGiftNo').textContent = giftAnswered ? 'Check out' : 'No';
+  // No free return gift at check-out any more: gifts are sold at the till
+  // (Retail -> Merchandise & gifts). The dialog just confirms the check-out.
+  document.getElementById('btnReturnGiftYes').hidden = true;
+  document.getElementById('packageGiftLimitNote').hidden = true;
+  document.getElementById('ccGiftQuestion').style.display = 'none';
+  document.getElementById('ccGiftDoneNote').hidden = true;
+  document.getElementById('btnReturnGiftNo').textContent = 'Check out';
   // Came in through the gate: leaving for good, or coming back later?
   document.getElementById('ccLeavingWrap').hidden = !item.gateInside;
   if (item.gateInside) {
@@ -506,7 +502,8 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
   const confirmLabel = confirmBtn.innerHTML;
   confirmBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> Checking out…';
   try {
-    const payload = { returnGift };
+    const payload = {};
+    if (returnGift !== null) payload.returnGift = returnGift;   // null: not asked
     if (returnGift && returnGiftName) payload.returnGiftName = returnGiftName;
     if (tab) payload.tab = tab;
     if (pendingCheckout.gateInside) {
@@ -530,7 +527,7 @@ async function checkoutWithReturnGift(returnGift, returnGiftName) {
   }
 }
 
-document.getElementById('btnReturnGiftNo').addEventListener('click', () => checkoutWithReturnGift(false));
+document.getElementById('btnReturnGiftNo').addEventListener('click', () => checkoutWithReturnGift(null));
 
 // Yes doesn't check out yet — it opens the one more thing the bill needs
 // before it can.

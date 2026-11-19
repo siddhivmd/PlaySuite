@@ -251,8 +251,9 @@ let lowStockVisibilityHooked = false;
 let lowStockItemsShown = [];
 
 function lowStockEligible() {
-    return admFeatureEnabled() && LOW_STOCK_ROLES.includes(window.admSessionRole)
-        && window.location.pathname !== LOW_STOCK_INVENTORY_PATH;
+    // Off: this banner watched the old gift and socks stock, which now lives
+    // in the till's products (Products & Stock shows their low stock).
+    return false;
 }
 
 /** Identifies the set of low items (names only — a count going from 3 to 2

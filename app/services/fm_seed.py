@@ -85,11 +85,14 @@ SERVICES = [
     ("Face painting", "Artist for the whole party", 2000, "flat", "🎨", 18),
 ]
 
+# Socks and gifts are sold at the till under one Retail category (no separate
+# Gifts & Socks page).
+MERCH_AND_GIFTS = "Merchandise & gifts"
+
 CATEGORIES = [
     ("Pizza", "cafe", "🍕"), ("Burgers", "cafe", "🍔"), ("Sandwiches", "cafe", "🥪"),
     ("Beverages", "cafe", "🥤"), ("Snacks", "cafe", "🍟"), ("Desserts", "cafe", "🍨"),
-    ("Toys", "retail", "🧸"), ("Gifts", "retail", "🎁"), ("Merchandise", "retail", "👕"),
-    ("Accessories", "retail", "🧦"),
+    ("Toys", "retail", "🧸"), (MERCH_AND_GIFTS, "retail", "🎁"), ("Accessories", "retail", "🎀"),
 ]
 
 # category, name, sku, price, cost, gst, emoji, stock, low
@@ -115,13 +118,13 @@ PRODUCTS = [
     ("Toys", "Bubble Blaster Gun", "RT-TY-002", 399, 170, 12, "🫧", 18, 5),
     ("Toys", "Building Blocks Set", "RT-TY-003", 999, 480, 12, "🧱", 12, 4),
     ("Toys", "Glow Ball", "RT-TY-004", 149, 55, 12, "⚽", 3, 6),
-    ("Gifts", "Birthday Gift Hamper", "RT-GF-001", 599, 280, 12, "🎁", 15, 4),
-    ("Gifts", "Return Gift Pack", "RT-GF-002", 249, 110, 12, "🛍️", 60, 15),
-    ("Merchandise", "Funkey Monkey T-shirt", "RT-MR-001", 499, 190, 5, "👕", 30, 6),
-    ("Merchandise", "Funkey Monkey Cap", "RT-MR-002", 349, 120, 12, "🧢", 20, 5),
-    ("Merchandise", "Sipper Bottle", "RT-MR-003", 299, 110, 18, "🍼", 22, 5),
-    ("Accessories", "Grip Socks (Kids)", "RT-AC-001", 99, 35, 5, "🧦", 150, 30),
-    ("Accessories", "Grip Socks (Adult)", "RT-AC-002", 129, 45, 5, "🧦", 80, 20),
+    (MERCH_AND_GIFTS, "Birthday Gift Hamper", "RT-GF-001", 599, 280, 12, "🎁", 15, 4),
+    (MERCH_AND_GIFTS, "Return Gift Pack", "RT-GF-002", 249, 110, 12, "🛍️", 60, 15),
+    (MERCH_AND_GIFTS, "Funkey Monkey T-shirt", "RT-MR-001", 499, 190, 5, "👕", 30, 6),
+    (MERCH_AND_GIFTS, "Funkey Monkey Cap", "RT-MR-002", 349, 120, 12, "🧢", 20, 5),
+    (MERCH_AND_GIFTS, "Sipper Bottle", "RT-MR-003", 299, 110, 18, "🍼", 22, 5),
+    (MERCH_AND_GIFTS, "Grip Socks (Kids)", "RT-AC-001", 99, 35, 5, "🧦", 150, 30),
+    (MERCH_AND_GIFTS, "Grip Socks (Adult)", "RT-AC-002", 129, 45, 5, "🧦", 80, 20),
     ("Accessories", "Hair Clips Set", "RT-AC-003", 149, 50, 12, "🎀", 25, 5),
 ]
 
@@ -184,4 +187,33 @@ def ensure_catalog(firm):
             db.session.add(Product(firm_id=fid, category_id=categories[cat_name].id, name=name, sku=sku,
                                    barcode=_barcode(sku), price=price, cost_price=cost, gst_rate=gst,
                                    emoji=emoji, stock_qty=stock, low_stock_level=low, track_stock=True))
+    db.session.commit()
+
+
+def ensure_merch_and_gifts(firm_id):
+    """Existing branches: put grip socks and gift/merchandise items in one
+    Retail category, "Merchandise & gifts". Renames the old "Merchandise"
+    category (or makes one), moves products from "Gifts" and any socks into
+    it, and switches off a "Gifts" category left empty. Safe to run on every
+    start (it only moves what is still outside)."""
+    target = ProductCategory.query.filter_by(firm_id=firm_id, kind="retail", name=MERCH_AND_GIFTS).first()
+    if target is None:
+        target = ProductCategory.query.filter_by(firm_id=firm_id, kind="retail", name="Merchandise").first()
+        if target is not None:
+            target.name, target.emoji = MERCH_AND_GIFTS, "🎁"
+        else:
+            if not ProductCategory.query.filter_by(firm_id=firm_id).first():
+                return  # catalogue not made yet; ensure_catalog will use the new layout
+            target = ProductCategory(firm_id=firm_id, name=MERCH_AND_GIFTS, kind="retail", emoji="🎁", sort_order=7)
+            db.session.add(target)
+            db.session.flush()
+    gifts = ProductCategory.query.filter_by(firm_id=firm_id, kind="retail", name="Gifts").first()
+    retail_ids = [c.id for c in ProductCategory.query.filter_by(firm_id=firm_id, kind="retail")]
+    for product in Product.query.filter(Product.firm_id == firm_id, Product.category_id.in_(retail_ids),
+                                        Product.category_id != target.id):
+        if (gifts is not None and product.category_id == gifts.id) or "sock" in product.name.lower():
+            product.category_id = target.id
+    db.session.flush()
+    if gifts is not None and gifts.active and not Product.query.filter_by(category_id=gifts.id, active=True).first():
+        gifts.active = False
     db.session.commit()

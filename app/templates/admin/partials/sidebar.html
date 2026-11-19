@@ -26,7 +26,6 @@
     <a href="/admin/gate" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'gate' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-door-open"></i><span>Gate</span></a>
     <a href="/admin/entries" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'entries' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-people"></i><span>Play Sessions</span></a>
     <a href="{{ url_for('pages.admin_playing') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'playing' }}" data-roles="super_admin manager staff"><i class="bi bi-controller"></i><span>Live Floor</span></a>
-    <a href="{{ url_for('pages.admin_register_kid') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'register-kid' }}" data-roles="super_admin manager staff"><i class="bi bi-person-plus"></i><span>Quick Check-in</span></a>
     <a href="{{ url_for('pages.admin_checkin_requests') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checkin-requests' }}" data-roles="super_admin manager staff"><i class="bi bi-tablet"></i><span>Kiosk Requests</span><span class="adm-nav-badge" id="admRequestsBadge" hidden>0</span></a>
     <a href="{{ url_for('pages.admin_checked_out') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checked-out' }}" data-roles="super_admin manager staff"><i class="bi bi-box-arrow-right"></i><span>Checked Out Today</span></a>
 
@@ -48,8 +47,6 @@
     <a href="{{ url_for('pages.admin_monthly_report') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'monthly-report' }}" data-roles="super_admin"><i class="bi bi-calendar3"></i><span>Monthly Play Report</span></a>
     <a href="{{ url_for('pages.admin_cancellations') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'cancellations' }}" data-roles="super_admin manager"><i class="bi bi-x-circle"></i><span>Cancelled Bills</span></a>
     <a href="{{ url_for('pages.admin_history') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'history' }}" data-roles="super_admin manager"><i class="bi bi-clock-history"></i><span>Visit History</span></a>
-    <a href="{{ url_for('pages.admin_packages') }}" data-feature="new" class="adm-nav-link adm-role-gate adm-feature-gate {{ 'active' if active_page == 'packages' }}" data-roles="super_admin manager staff"><i class="bi bi-hourglass-split"></i><span>Hour Packages</span></a>
-    <a href="{{ url_for('pages.admin_inventory') }}" data-feature="new" class="adm-nav-link adm-role-gate adm-feature-gate {{ 'active' if active_page == 'inventory' }}" data-roles="super_admin manager"><i class="bi bi-gift"></i><span>Gifts &amp; Socks</span></a>
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager">Administration</div>
     <a href="/admin/team" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'team' }}" data-roles="super_admin manager"><i class="bi bi-person-badge"></i><span>Team &amp; Roles</span></a>

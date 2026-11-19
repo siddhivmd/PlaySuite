@@ -76,8 +76,6 @@ const PAGES = [
   ['/admin/register-kid', 'manager'],
   ['/admin/playing', 'manager'],
   ['/admin/checked-out', 'manager'],
-  ['/admin/inventory', 'manager'],
-  ['/admin/packages', 'manager'],
   ['/admin/my-history', 'manager'],
   ['/admin/today-checkins', 'manager'],
   ['/admin/daily-summary', 'manager'],

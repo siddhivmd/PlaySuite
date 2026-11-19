@@ -214,11 +214,20 @@ def _close_session(ticket, now):
     return checkin
 
 
+FREE_RETURN_GIFTS = False
+
+
 def gift_question(checkin):
     """The "Give a return gift?" question the gate asks after a kid's exit
     closed their visit -- ticket kids leave through the gate, not the Live
     Floor's check-out, so this is where it is answered (answer_gift). None
-    once it is answered (a re-entry's later exit keeps the first answer)."""
+    once it is answered (a re-entry's later exit keeps the first answer).
+
+    Return gifts are no longer handed out free at exit: they are sold at the
+    till under Retail -> "Merchandise & gifts". So the gate never asks.
+    (The rest is kept in case the centre brings free gifts back.)"""
+    if not FREE_RETURN_GIFTS:
+        return None
     if checkin is None or checkin.status != "checked_out" or checkin.return_gift is not None:
         return None
     from ..models import GiftOption
