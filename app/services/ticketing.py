@@ -324,7 +324,7 @@ def sell(firm, admin, data):
     # Unlimited passes play until the ticket expires.
     play_minutes = (min(1440, (settings.ticket_validity_hours or 12) * 60) if ticket_type.unlimited
                     else ticket_type.minutes)
-    # Branch setting (Passes & Waivers > Rules): no sale until the family has a
+    # Branch setting (Waivers & Rules > Counter rules): no sale until the family has a
     # valid waiver. Off by default -- many counters sell first and let the
     # parent sign on their phone while the bands are printed.
     if settings.waiver_before_sale and settings.waiver_required:

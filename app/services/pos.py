@@ -878,7 +878,7 @@ def _check_prices_unchanged(priced, expected):
                         f"{fm.rupees(priced['total'])}, not {fm.rupees(expected)}. "
                         "The till has been updated. Please check the bill and take payment again.", 409)
 def _check_tab_rules(settings, firm_id, customer, amount):
-    """The branch's tab rules (Passes & Waivers > Rules): a limit on what one
+    """The branch's tab rules (Waivers & Rules > Counter rules): a limit on what one
     family may owe, and optionally no new tab while an older day's is unpaid.
     The family's row is locked first, so two tills adding at the same moment
     can't both slip under the limit."""

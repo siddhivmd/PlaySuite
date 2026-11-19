@@ -1,32 +1,23 @@
 {% extends "admin/base.html" %}
-{% block title %}Passes &amp; Waivers | Funkey Monkey{% endblock %}
-{% block description %}Play passes, waiver versions, signed waivers and gate rules.{% endblock %}
+{% block title %}Waivers &amp; Rules | Funkey Monkey{% endblock %}
+{% block description %}Bank holidays, happy hours, waiver versions, signed waivers and counter rules.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Passes &amp; Waivers <div class="fm-page-sub">What the counter sells and what the gate checks</div></div>
+    <div class="adm-topbar-title">Waivers &amp; Rules <div class="fm-page-sub">Holiday prices, happy hours, waivers and counter rules. Passes are added and edited on the Ticket Counter.</div></div>
   </header>
   <div class="adm-content">
     <div class="fm-tabs" role="tablist" id="tabs">
-      <button type="button" class="active" data-tab="passes" role="tab"><i class="bi bi-ticket-perforated"></i> Play passes</button>
-      <button type="button" data-tab="holidays" role="tab"><i class="bi bi-calendar-heart"></i> Bank holidays</button>
+      <button type="button" class="active" data-tab="holidays" role="tab"><i class="bi bi-calendar-heart"></i> Bank holidays</button>
       <button type="button" data-tab="happy" role="tab"><i class="bi bi-clock-history"></i> Happy hours</button>
       <button type="button" data-tab="versions" role="tab"><i class="bi bi-file-earmark-text"></i> Waiver versions</button>
       <button type="button" data-tab="signed" role="tab"><i class="bi bi-pen"></i> Signed waivers</button>
-      <button type="button" data-tab="rules" role="tab"><i class="bi bi-sliders"></i> Gate rules</button>
+      <button type="button" data-tab="rules" role="tab"><i class="bi bi-sliders"></i> Counter rules</button>
     </div>
 
-    <section data-panel="passes">
-      <div class="fm-panel-head"><div class="adm-text-secondary">Prices are per child and include GST. Inactive passes remain on earlier tickets but cannot be sold.</div>
-        <button type="button" class="adm-btn adm-btn-primary" id="btnAddPass"><i class="bi bi-plus-lg"></i> Add pass</button></div>
-      <div class="adm-table-wrap"><table class="adm-table">
-        <thead><tr><th>Pass</th><th>Play time</th><th>Weekday</th><th>Weekend</th><th>Bank holiday</th><th>Sold on</th><th>GST</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
-        <tbody id="passRows"></tbody></table></div>
-    </section>
-
-    <section data-panel="holidays" hidden>
+    <section data-panel="holidays">
       <div class="fm-panel-head"><div class="adm-text-secondary">On these dates every centre sells passes at their bank holiday price (a pass without one uses its weekend price). Happy hours do not apply on bank holidays.</div></div>
       <form class="fm-toolbar" id="holidayForm">
         <div><label class="adm-form-label" for="hDate">Date</label><input type="date" class="adm-form-control" id="hDate" required></div>
@@ -118,38 +109,6 @@
   </form>
 </div>
 
-<div class="adm-overlay-modal" id="passModal" style="display:none;">
-  <form class="fm-modal" id="passForm" role="dialog" aria-modal="true" aria-labelledby="passTitle">
-    <div class="fm-modal-head"><span id="passTitle">Add pass</span><button type="button" class="fm-modal-close" data-close="passModal" aria-label="Close">×</button></div>
-    <div class="fm-modal-body adm-form-stack">
-      <div><label class="adm-form-label" for="pName">Name</label><input class="adm-form-control" id="pName" maxlength="60" required></div>
-      <div><label class="adm-form-label" for="pDesc">Short description</label><input class="adm-form-control" id="pDesc" maxlength="200"></div>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="pMinutes" min="15" max="1440" required></div>
-        <div><label class="adm-form-label" for="pPrice">Weekday price per child (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
-      </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="pUnlimited" style="width:18px;height:18px"> Unlimited play (until the ticket expires)</label>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pWeekend">Weekend price (Sat &amp; Sun)</label><input type="number" class="adm-form-control" id="pWeekend" min="0" step="1" placeholder="Same as weekday"></div>
-        <div><label class="adm-form-label" for="pHoliday">Bank holiday price</label><input type="number" class="adm-form-control" id="pHoliday" min="0" step="1" placeholder="Same as weekend"></div>
-      </div>
-      <fieldset style="border:0;padding:0;margin:0"><legend class="adm-form-label">Sold on <span class="fm-page-sub">(none ticked = every day)</span></legend>
-        <div style="display:flex;flex-wrap:wrap;gap:12px" id="pDays"></div></fieldset>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pGst">GST rate</label><select class="adm-form-control" id="pGst"><option>0</option><option>5</option><option>12</option><option selected>18</option><option>28</option></select></div>
-        <div><label class="adm-form-label" for="pMinKids">Minimum children</label><input type="number" class="adm-form-control" id="pMinKids" min="1" max="100" value="1"></div>
-      </div>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pColor">Colour (tickets &amp; bands)</label><input type="color" class="adm-form-control" id="pColor" value="#0E7C66" style="height:44px;padding:4px"></div>
-        <div><label class="adm-form-label" for="pSort">Order on the counter</label><input type="number" class="adm-form-control" id="pSort" min="0" max="999" value="0"></div>
-      </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="pActive" checked style="width:18px;height:18px"> On sale</label>
-      <div class="fm-error" id="passError" role="alert"></div>
-    </div>
-    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="passModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Save pass</button></div>
-  </form>
-</div>
-
 <div class="adm-overlay-modal" id="versionModal" style="display:none;">
   <form class="fm-modal" id="versionForm" role="dialog" aria-modal="true" aria-labelledby="versionTitle" style="width:min(820px,calc(100vw - 32px))">
     <div class="fm-modal-head"><span id="versionTitle">Publish a new waiver version</span><button type="button" class="fm-modal-close" data-close="versionModal" aria-label="Close">×</button></div>
@@ -173,57 +132,14 @@
 {% block scripts_extra %}
 <script>
 const $ = (id) => document.getElementById(id);
-let passes = [], versions = [], editingPass = null;
+let passes = [], versions = [];
 
 document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('#tabs [data-tab]').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-  ({ passes: loadPasses, holidays: loadHolidays, happy: loadHappy, versions: loadVersions, signed: loadSignatures, rules: loadRules })[b.dataset.tab]();
+  ({ holidays: loadHolidays, happy: loadHappy, versions: loadVersions, signed: loadSignatures, rules: loadRules })[b.dataset.tab]();
 }));
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal(b.dataset.close)));
-
-// ── Passes ──
-async function loadPasses() {
-  passes = (await apiGet('/api/ticket-types?all=1')) || [];
-  $('passRows').innerHTML = passes.length ? passes.map((p) => `<tr>
-    <td class="adm-fw-600"><span class="su-swatch" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}<div class="adm-text-secondary" style="font-size:.82rem;font-weight:400">${escapeHtml(p.description)}</div></td>
-    <td>${p.unlimited ? 'Unlimited' : fmMinutes(p.minutes)}</td><td class="fm-num">${fmMoney(p.price)}</td>
-    <td class="fm-num">${p.weekendPrice != null ? fmMoney(p.weekendPrice) : '<span class="fm-page-sub">same</span>'}</td>
-    <td class="fm-num">${p.holidayPrice != null ? fmMoney(p.holidayPrice) : '<span class="fm-page-sub">as weekend</span>'}</td>
-    <td>${escapeHtml(p.saleDaysText || 'Every day')}</td><td>${p.gstRate}%</td>
-    <td>${p.active ? '<span class="fm-tag fm-tag-green">On sale</span>' : '<span class="fm-tag fm-tag-muted">Inactive</span>'}</td>
-    <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${p.id}">Edit</button></td></tr>`).join('')
-    : '<tr><td colspan="9" class="adm-table-empty">No passes yet.</td></tr>';
-}
-$('passRows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) openPass(passes.find((p) => p.id === Number(b.dataset.edit))); });
-$('btnAddPass').addEventListener('click', () => openPass(null));
-function openPass(p) {
-  editingPass = p;
-  $('passTitle').textContent = p ? `Edit ${p.name}` : 'Add pass';
-  $('pName').value = p ? p.name : ''; $('pDesc').value = p ? p.description : '';
-  $('pMinutes').value = p ? p.minutes : 60; $('pPrice').value = p ? p.price : '';
-  $('pGst').value = String(p ? p.gstRate : 18); $('pMinKids').value = p ? p.minKids : 1;
-  $('pColor').value = p ? p.color : '#0E7C66'; $('pSort').value = p ? p.sortOrder : passes.length;
-  $('pActive').checked = p ? p.active : true; $('passError').textContent = '';
-  $('pUnlimited').checked = p ? p.unlimited : false;
-  $('pWeekend').value = p && p.weekendPrice != null ? p.weekendPrice : '';
-  $('pHoliday').value = p && p.holidayPrice != null ? p.holidayPrice : '';
-  dayBoxes($('pDays'), 'pDay', p ? p.saleDays : []);
-  fmOpenModal('passModal'); $('pName').focus();
-}
-$('passForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const body = { name: $('pName').value, description: $('pDesc').value, minutes: Number($('pMinutes').value),
-    price: Number($('pPrice').value), gstRate: Number($('pGst').value), minKids: Number($('pMinKids').value),
-    color: $('pColor').value.toUpperCase(), sortOrder: Number($('pSort').value || 0), active: $('pActive').checked,
-    unlimited: $('pUnlimited').checked, saleDays: checkedDays('pDay'),
-    weekendPrice: $('pWeekend').value === '' ? null : Number($('pWeekend').value),
-    holidayPrice: $('pHoliday').value === '' ? null : Number($('pHoliday').value) };
-  try {
-    await fmSend(editingPass ? `/api/ticket-types/${editingPass.id}` : '/api/ticket-types', editingPass ? 'PATCH' : 'POST', body);
-    fmCloseModal('passModal'); showToast('The pass has been saved.'); loadPasses();
-  } catch (err) { $('passError').textContent = err.message; }
-});
 
 // ── Day pickers ──
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -356,7 +272,7 @@ $('sigRows').addEventListener('click', async (e) => {
   fmOpenModal('sigModal');
 });
 
-// ── Gate rules ──
+// ── Counter rules ──
 async function loadRules() {
   const s = await apiGet('/api/fm/settings');
   if (!s) return;
@@ -385,6 +301,6 @@ $('rulesForm').addEventListener('submit', async (e) => {
   } catch (err) { $('rulesError').textContent = err.message; }
 });
 
-document.addEventListener('admin-session-ready', loadPasses, { once: true });
+document.addEventListener('admin-session-ready', loadHolidays, { once: true });
 </script>
 {% endblock %}

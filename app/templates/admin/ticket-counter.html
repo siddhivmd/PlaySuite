@@ -53,7 +53,7 @@
           <div class="tc-step"><span class="tc-step-num">2</span><span class="tc-step-title">Choose the pass</span></div>
           <div class="tc-passes" id="passList"><div class="fm-empty">Loading passes…</div></div>
           <!-- Anyone at the counter: a pass with their own play time and price,
-               saved to the list (and to Passes & Waivers) for next time. -->
+               saved to the list for next time. -->
           <details class="adm-mt" id="customBox">
             <summary class="adm-form-label" style="cursor:pointer"><i class="bi bi-plus-circle"></i> Make a custom pass</summary>
             <div class="adm-form-pair adm-mt">
@@ -256,7 +256,7 @@ async function refreshPasses() {
 startPolling(refreshPasses, 60000);
 
 function renderPasses() {
-  if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">There are no passes on sale. A manager can add them in Passes &amp; Waivers.</div>'; return; }
+  if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">There are no passes on sale. Use “Make a custom pass” below to add one.</div>'; return; }
   const n = selectedKids().length || 1;
   $('passList').innerHTML = passes.map((p) => {
     const tooFew = n < p.minKids;
@@ -280,7 +280,7 @@ $('passList').addEventListener('click', async (e) => {
   const rm = e.target.closest('[data-remove-pass]'), ed = e.target.closest('[data-edit-pass]');
   if (rm) {
     const p = passes.find((x) => x.id === Number(rm.dataset.removePass));
-    if (!p || !confirm(`Remove "${p.name}" from the counter? Past sales keep it; a manager can switch it back on in Ticketing Setup.`)) return;
+    if (!p || !confirm(`Remove "${p.name}" from the counter? Past sales keep it. To sell it again later, make a custom pass with the same name, play time and price.`)) return;
     try {
       await fmSend(`/api/ticket-types/${p.id}`, 'DELETE');
       if (passId === p.id) passId = null;

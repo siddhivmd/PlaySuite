@@ -106,7 +106,7 @@ def upi_qr():
     settings = fm.get_settings(g.firm_id)
     if not settings.upi_vpa:
         return jsonify({"configured": False,
-                        "message": "No UPI ID is set for this branch. A manager can add it in Passes & Waivers › Gate rules."})
+                        "message": "No UPI ID is set for this branch. A manager can add it in Waivers & Rules › Counter rules."})
     try:
         amount = round(float(request.args.get("amount")), 2)
     except (TypeError, ValueError):
@@ -373,7 +373,7 @@ def update_ticket_type(type_id):
 def remove_ticket_type(type_id):
     """The cross on a pass at the counter: takes it off sale. It is hidden,
     not erased, so past sales and reports keep its name (a manager can switch
-    it back on in Ticketing Setup)."""
+    it back by making a custom pass with the same name, time and price)."""
     row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
     if row is None:
         return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404

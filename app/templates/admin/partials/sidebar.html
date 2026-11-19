@@ -49,7 +49,7 @@
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager">Administration</div>
     <a href="/admin/team" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'team' }}" data-roles="super_admin manager"><i class="bi bi-person-badge"></i><span>Team &amp; Roles</span></a>
-    <a href="/admin/ticketing-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticketing-setup' }}" data-roles="super_admin manager"><i class="bi bi-ui-checks"></i><span>Passes &amp; Waivers</span></a>
+    <a href="/admin/ticketing-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticketing-setup' }}" data-roles="super_admin manager"><i class="bi bi-ui-checks"></i><span>Waivers &amp; Rules</span></a>
     <a href="/admin/audit" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'audit' }}" data-roles="super_admin manager"><i class="bi bi-shield-check"></i><span>Audit Log</span></a>
     <a href="{{ url_for('pages.admin_tablets') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'tablets' }}" data-roles="super_admin"><i class="bi bi-tablet-landscape"></i><span>Kiosk Tablets</span></a>
     <a href="{{ url_for('pages.admin_settings') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'settings' }}" data-roles="super_admin"><i class="bi bi-gear"></i><span>Settings</span></a>
