@@ -201,8 +201,111 @@ def public_sign_waiver():
 @role_required(*fm.GATE)
 @firm_required
 def list_ticket_types():
+    """The passes. On the counter (no ``?all=1``) each carries ``today``: whether
+    it is on sale today and the price the system will charge right now."""
     include_all = request.args.get("all") == "1"
-    return jsonify([t.to_dict() for t in ticketing.ticket_types(g.firm_id, include_inactive=include_all)])
+    from ..services import pricing
+
+    now = pricing.now_ist()
+    rows = []
+    for t in ticketing.ticket_types(g.firm_id, include_inactive=include_all):
+        row = t.to_dict()
+        row["saleDaysText"] = pricing.sale_days_text(t)
+        row["today"] = {"onSale": pricing.on_sale(t, now.date()), **pricing.price_for(t, g.firm_id, now)}
+        rows.append(row)
+    return jsonify(rows)
+
+
+# ── Holiday calendar (every centre) and happy hours (per centre) ─────────
+
+@gate_bp.route("/api/holidays", methods=["GET"])
+@role_required(*fm.GATE, firm_optional=True)
+def list_holidays():
+    from ..fm_models import Holiday
+    return jsonify([h.to_dict() for h in Holiday.query.order_by(Holiday.day).all()])
+
+
+@gate_bp.route("/api/holidays", methods=["POST"])
+@role_required("super_admin", firm_optional=True)
+def add_holiday():
+    from ..services import pricing
+
+    data = request.get_json(silent=True) or {}
+    try:
+        row = pricing.add_holiday(data.get("date"), data.get("name"), fm.actor_name())
+        db.session.flush()
+        fm.audit("holiday.add", "holiday", row.id, date=row.day.isoformat(), name=row.name)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/holidays/<int:holiday_id>", methods=["DELETE"])
+@role_required("super_admin", firm_optional=True)
+def delete_holiday(holiday_id):
+    from ..fm_models import Holiday
+
+    row = db.session.get(Holiday, holiday_id)
+    if row is None:
+        return jsonify({"error": "This holiday could not be found. Please refresh the page."}), 404
+    fm.audit("holiday.delete", "holiday", row.id, date=row.day.isoformat(), name=row.name)
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@gate_bp.route("/api/happy-hours", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def list_happy_hours():
+    from ..fm_models import HappyHour
+    rows = HappyHour.query.filter_by(firm_id=g.firm_id).order_by(HappyHour.start_time, HappyHour.id).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+@gate_bp.route("/api/happy-hours", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def create_happy_hour():
+    from ..fm_models import HappyHour
+    from ..services import pricing
+
+    try:
+        row = pricing.apply_happy_hour(HappyHour(firm_id=g.firm_id), request.get_json(silent=True) or {}, g.firm_id)
+        db.session.add(row)
+        db.session.flush()
+        fm.audit("happy_hour.create", "happy_hour", row.id, **row.to_dict())
+        db.session.commit()
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/happy-hours/<int:row_id>", methods=["PATCH", "DELETE"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def change_happy_hour(row_id):
+    from ..fm_models import HappyHour
+    from ..services import pricing
+
+    row = HappyHour.query.filter_by(id=row_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "This happy hour could not be found. Please refresh the page."}), 404
+    if request.method == "DELETE":
+        fm.audit("happy_hour.delete", "happy_hour", row.id, name=row.name)
+        db.session.delete(row)
+        db.session.commit()
+        return jsonify({"ok": True})
+    try:
+        pricing.apply_happy_hour(row, {**row.to_dict(), **(request.get_json(silent=True) or {})}, g.firm_id)
+        fm.audit("happy_hour.update", "happy_hour", row.id, **row.to_dict())
+        db.session.commit()
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict())
 
 
 @gate_bp.route("/api/ticket-types", methods=["POST"])

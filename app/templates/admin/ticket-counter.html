@@ -68,6 +68,22 @@
             </div>
             <div><label class="adm-form-label" for="discountReason">Reason for discount</label><input type="text" class="adm-form-control" id="discountReason" maxlength="120" placeholder="e.g. Birthday child, loyalty"></div>
           </div>
+          <!-- A manager's price instead of the system's, with a reason. -->
+          <details class="adm-mt" id="overrideBox">
+            <summary class="adm-form-label" style="cursor:pointer">Change the price <span class="adm-text-secondary">(manager, with a reason)</span></summary>
+            <div class="adm-form-pair adm-mt">
+              <div><label class="adm-form-label" for="ovPrice">New price per child (₹)</label><input type="number" class="adm-form-control" id="ovPrice" min="0" step="1" inputmode="decimal"></div>
+              <div><label class="adm-form-label" for="ovReason">Reason</label><input type="text" class="adm-form-control" id="ovReason" maxlength="100" placeholder="e.g. Birthday child"></div>
+            </div>
+          </details>
+          <!-- Reception: a manager at the counter approves a bigger discount or a new price. -->
+          <div class="adm-mt" id="approvalBox" hidden>
+            <div class="adm-form-label"><i class="bi bi-shield-check"></i> Manager approval needed</div>
+            <div class="adm-form-pair">
+              <div><label class="adm-form-label" for="apEmail">Manager's email</label><input type="email" class="adm-form-control" id="apEmail" autocomplete="off"></div>
+              <div><label class="adm-form-label" for="apPassword">Manager's password</label><input type="password" class="adm-form-control" id="apPassword" autocomplete="off"></div>
+            </div>
+          </div>
           <div class="adm-mt"><div class="adm-form-label">Paid via</div><div id="payMethod"></div></div>
         </div>
       </div>
@@ -167,15 +183,30 @@ async function init() {
   }
 }
 
+// Prices change with the day and the clock (weekend, holiday, happy hour):
+// the counter asks again every minute and after every sale.
+async function refreshPasses() {
+  const types = await apiGet('/api/ticket-types');
+  if (!types) return;
+  passes = types;
+  renderPasses();
+  renderSummary();
+}
+startPolling(refreshPasses, 60000);
+
 function renderPasses() {
   if (!passes.length) { $('passList').innerHTML = '<div class="fm-empty">There are no passes on sale. A manager can add them in Passes &amp; Waivers.</div>'; return; }
   const n = selectedKids().length || 1;
   $('passList').innerHTML = passes.map((p) => {
     const tooFew = n < p.minKids;
-    return `<button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}">
+    const today = p.today || { onSale: true, unitPrice: p.price, label: '' };
+    const off = !today.onSale;
+    return `<button type="button" class="tc-pass ${p.id === passId ? 'is-on' : ''}" data-id="${p.id}" style="--pass-color:${escapeHtml(p.color)}" aria-pressed="${p.id === passId}" ${off ? 'disabled aria-disabled="true"' : ''}>
       <span class="tc-pass-name">${escapeHtml(p.name)}</span>
-      <span class="tc-pass-price">${fmMoney(p.price)}<span class="tc-pass-meta"> / child</span></span>
-      <span class="tc-pass-meta">${escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} children` : ''}</span>
+      <span class="tc-pass-price">${fmMoney(today.unitPrice)}<span class="tc-pass-meta"> / child</span></span>
+      <span class="tc-pass-meta">${p.unlimited ? 'Unlimited play' : escapeHtml(fmMinutes(p.minutes))} · GST ${p.gstRate}% incl.${p.minKids > 1 ? ` · min ${p.minKids} children` : ''}</span>
+      ${today.label ? `<span class="tc-pass-meta" style="color:var(--adm-accent)">${escapeHtml(today.label)}</span>` : ''}
+      ${off ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Only on ${escapeHtml(p.saleDaysText || '')}</span>` : ''}
       ${tooFew ? `<span class="tc-pass-meta" style="color:var(--adm-yellow)">Needs ${p.minKids}+ children</span>` : ''}
     </button>`;
   }).join('');
@@ -359,13 +390,17 @@ function pricing() {
   const p = currentPass();
   const n = selectedKids().length;
   if (!p || !n) return null;
-  const subtotal = p.price * n;
+  const today = p.today || { unitPrice: p.price, label: '' };
+  const ovPrice = $('ovPrice').value === '' ? null : Number($('ovPrice').value);
+  const unit = ovPrice != null && ovPrice >= 0 ? ovPrice : today.unitPrice;
+  const subtotal = Math.round(unit * n * 100) / 100;
   const value = Number($('discountValue').value || 0);
   let discount = discountType === 'percent' ? Math.round(subtotal * Math.min(value, 100)) / 100 : Math.min(value, subtotal);
   discount = Math.max(0, Math.round(discount * 100) / 100);
   const total = Math.round((subtotal - discount) * 100) / 100;
   const tax = gstOf(total, p.gstRate);
-  return { p, n, subtotal, discount, total, tax };
+  const overLimit = !isManager() && subtotal > 0 && discount / subtotal * 100 > (settings.staffDiscountLimitPercent ?? 10) + 1e-9;
+  return { p, n, subtotal, discount, total, tax, unit, label: today.label, overridden: ovPrice != null, needsApproval: !isManager() && (overLimit || ovPrice != null) };
 }
 function renderSummary() {
   const q = pricing();
@@ -379,19 +414,21 @@ function renderSummary() {
   // CGST = SGST = half the GST, rounded half-up to the paisa (as on the printed receipt, fm_common.gst_breakdown).
   const cgst = Math.round(Math.round(q.tax * 100) / 2) / 100;
   $('sumLines').innerHTML = `
-    <li><span>${escapeHtml(q.p.name)} × ${q.n}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
+    <li><span>${escapeHtml(q.p.name)} × ${q.n} @ ${fmMoney(q.unit)}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
+    ${q.label || q.overridden ? `<li class="tc-sub"><span>${escapeHtml(q.overridden ? `New price (was ${fmMoney((q.p.today || {}).unitPrice)}): ${$('ovReason').value.trim() || 'reason needed'}` : q.label)}</span><span></span></li>` : ''}
     ${q.discount ? `<li><span>Discount</span><span class="fm-num fm-neg">− ${fmMoney(q.discount, { decimals: 2 })}</span></li>` : ''}
     <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - cgst * 2, { decimals: 2 })}</span></li>
     <li class="tc-sub"><span>CGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
     <li class="tc-sub"><span>SGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
     <li class="tc-total"><span>Total</span><span class="fm-num">${fmMoney(q.total, { decimals: q.total % 1 ? 2 : 0 })}</span></li>
     <li class="tc-sub"><span>${selectedKids().map((k) => escapeHtml(k.name)).join(', ')}</span><span>${fmMethod(payMethod)}</span></li>`;
+  $('approvalBox').hidden = !q.needsApproval;
   const tooFew = q.n < q.p.minKids;
   $('btnSell').disabled = tooFew;
   if (tooFew) $('sellError').textContent = `${q.p.name} needs at least ${q.p.minKids} children. Please add more children or choose another pass.`;
   $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
 }
-['discountValue', 'discountReason'].forEach((id) => $(id).addEventListener('input', renderSummary));
+['discountValue', 'discountReason', 'ovPrice', 'ovReason'].forEach((id) => $(id).addEventListener('input', renderSummary));
 
 // ── Sell ────────────────────────────────────────────────────────────────
 $('btnSell').addEventListener('click', async () => {
@@ -406,6 +443,8 @@ $('btnSell').addEventListener('click', async () => {
     paymentMethod: payMethod,
   };
   if (q.discount) body.discount = { type: discountType, value: Number($('discountValue').value), reason: $('discountReason').value.trim() };
+  if (q.overridden) body.priceOverride = { unitPrice: q.unit, reason: $('ovReason').value.trim() };
+  if (q.needsApproval) body.approval = { email: $('apEmail').value.trim(), password: $('apPassword').value };
   $('btnSell').disabled = true;
   try {
     const order = await fmSend('/api/tickets/orders', 'POST', body);
@@ -444,6 +483,9 @@ function resetSale() {
   $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
   $('tcEName').value = ''; $('tcEPhone').value = '';
   $('discountValue').value = ''; $('discountReason').value = '';
+  $('ovPrice').value = ''; $('ovReason').value = ''; $('overrideBox').open = false;
+  $('apEmail').value = ''; $('apPassword').value = ''; $('approvalBox').hidden = true;
+  refreshPasses();
   $('familyBox').hidden = true; $('phoneError').textContent = '';
   $('issuedView').hidden = true; $('saleView').hidden = false;
   renderPasses(); renderSummary();

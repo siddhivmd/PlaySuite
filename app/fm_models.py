@@ -118,7 +118,17 @@ class TicketType(db.Model):
     name = db.Column(db.String(60), nullable=False)
     description = db.Column(db.String(200), nullable=False, default="")
     minutes = db.Column(db.Integer, nullable=False)          # play time per kid
-    price = db.Column(db.Numeric(10, 2), nullable=False)     # per kid, GST-inclusive
+    price = db.Column(db.Numeric(10, 2), nullable=False)     # per kid, GST-inclusive (weekdays)
+    # Saturday/Sunday and bank-holiday prices (services.pricing); None = the
+    # weekday price.
+    weekend_price = db.Column(db.Numeric(10, 2), nullable=True)
+    holiday_price = db.Column(db.Numeric(10, 2), nullable=True)
+    # Plays until the ticket expires instead of for ``minutes`` (e.g.
+    # Wednesday unlimited).
+    unlimited = db.Column(db.Boolean, nullable=False, default=False)
+    # The days it is on sale: digits Monday=0 .. Sunday=6 ("2" = Wednesdays
+    # only); blank = every day.
+    sale_days = db.Column(db.String(7), nullable=False, default="")
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
     min_kids = db.Column(db.Integer, nullable=False, default=1)  # a Group Pass needs >= N kids
     color = db.Column(db.String(12), nullable=False, default="#F59E0B")
@@ -130,9 +140,54 @@ class TicketType(db.Model):
         return {
             "id": self.id, "name": self.name, "description": self.description,
             "minutes": self.minutes, "price": _money(self.price),
+            "weekendPrice": _money(self.weekend_price) if self.weekend_price is not None else None,
+            "holidayPrice": _money(self.holiday_price) if self.holiday_price is not None else None,
+            "unlimited": bool(self.unlimited), "saleDays": [int(d) for d in (self.sale_days or "")],
             "gstRate": _money(self.gst_rate), "minKids": self.min_kids,
             "color": self.color, "active": self.active, "sortOrder": self.sort_order,
         }
+
+
+class Holiday(db.Model):
+    """A bank holiday: passes are sold at their holiday price on this date, at
+    every centre. Managed by the Admin."""
+    __tablename__ = "holidays"
+
+    id = db.Column(db.Integer, primary_key=True)
+    day = db.Column(db.Date, nullable=False, unique=True)
+    name = db.Column(db.String(80), nullable=False, default="")
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {"id": self.id, "date": self.day.isoformat(), "name": self.name}
+
+
+class HappyHour(db.Model):
+    """Cheaper play at set hours: ``percent`` off passes on ``days`` between
+    ``start_time`` and ``end_time`` (IST, "HH:MM"). ``ticket_type_ids`` empty
+    = every pass. Not on bank holidays."""
+    __tablename__ = "happy_hours"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    name = db.Column(db.String(60), nullable=False)
+    days = db.Column(db.String(7), nullable=False, default="01234")
+    start_time = db.Column(db.String(5), nullable=False)
+    end_time = db.Column(db.String(5), nullable=False)
+    percent = db.Column(db.Integer, nullable=False)
+    ticket_type_ids_json = db.Column(db.Text, nullable=False, default="[]")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def ticket_type_ids(self):
+        return [int(x) for x in _loads(self.ticket_type_ids_json, []) if str(x).isdigit()]
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "days": [int(d) for d in self.days],
+                "startTime": self.start_time, "endTime": self.end_time, "percent": self.percent,
+                "ticketTypeIds": self.ticket_type_ids, "active": self.active}
 
 
 class TicketOrder(db.Model):
@@ -149,6 +204,9 @@ class TicketOrder(db.Model):
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # before discount
     discount_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     discount_reason = db.Column(db.String(120), nullable=True)
+    # Which price applied ("Weekend price · Happy hour 20% off"), and a
+    # manager's override and its reason (services.pricing).
+    price_note = db.Column(db.String(200), nullable=True)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # GST inside total
     total = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     payment_method = db.Column(db.String(20), nullable=False, default="cash")
@@ -162,6 +220,7 @@ class TicketOrder(db.Model):
             "ticketTypeId": self.ticket_type_id, "ticketTypeName": self.ticket_type_name,
             "kidsCount": self.kids_count, "subtotal": _money(self.subtotal),
             "discountAmount": _money(self.discount_amount), "discountReason": self.discount_reason,
+            "priceNote": self.price_note or "",
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "paymentMethod": self.payment_method, "status": self.status,
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),

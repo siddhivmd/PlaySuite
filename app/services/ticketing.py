@@ -37,6 +37,7 @@ from ..extensions import db
 from ..fm_models import GateTicket, TicketOrder, TicketType, Wristband
 from ..models import CheckinSession, Child
 from . import fm_common as fm
+from . import pricing
 from .notify import notify
 from .visits import commit_with_number_retry, next_bill_number
 
@@ -85,6 +86,20 @@ def apply_ticket_type(row, data, creating):
         if isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 <= price <= 100000:
             raise fm.FmError("Please enter a price from 0 to 1,00,000.")
         row.price = round(float(price), 2)
+    for key, attr, label in (("weekendPrice", "weekend_price", "weekend price"),
+                             ("holidayPrice", "holiday_price", "bank holiday price")):
+        if key in data:
+            value = data.get(key)
+            if value in (None, ""):
+                setattr(row, attr, None)  # same as the weekday price
+            elif isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100000:
+                raise fm.FmError(f"Please enter the {label} from 0 to 1,00,000, or leave it blank.")
+            else:
+                setattr(row, attr, round(float(value), 2))
+    if "unlimited" in data:
+        row.unlimited = bool(data["unlimited"])
+    if "saleDays" in data:
+        row.sale_days = pricing.parse_days(data.get("saleDays"), "days it is on sale")
     if need("gstRate"):
         rate = data.get("gstRate", 18)
         if isinstance(rate, bool) or rate not in (0, 5, 12, 18, 28):
@@ -102,9 +117,44 @@ def apply_ticket_type(row, data, creating):
 
 # ── Sale ─────────────────────────────────────────────────────────────────
 
-def _discount(subtotal, data, admin):
+def manager_approval(data, firm_id, admin):
+    """A manager standing at the counter approves something reception can't
+    do alone (a bigger discount, a price override): ``approval`` = their
+    {"email", "password"}. Returns the approving manager, or None when none was
+    given. Wrong passwords are limited (5 in 15 minutes per counter login)."""
+    from datetime import timedelta as _td
+
+    from werkzeug.security import check_password_hash
+
+    from ..models import AdminUser
+    from . import ratelimit
+
+    raw = data.get("approval")
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise fm.FmError("Please ask a manager to enter their email and password to approve.")
+    key = f"{admin.id}"
+    if ratelimit.too_many("manager_approval", key, 5, _td(minutes=15)):
+        raise fm.FmError("Too many wrong manager passwords. Please wait 15 minutes and try again.", 429)
+    email = str(raw.get("email") or "").strip().lower()
+    password = str(raw.get("password") or "")
+    manager = AdminUser.query.filter_by(email=email).first() if email else None
+    ok = (manager is not None and manager.active and manager.role in fm.MANAGERS
+          and (manager.role == "super_admin" or manager.firm_id == firm_id)
+          and check_password_hash(manager.password_hash, password))
+    if not ok:
+        ratelimit.record("manager_approval", key)
+        db.session.commit()
+        raise fm.FmError("The manager's email or password is not correct, or they cannot approve for this branch.",
+                         403)
+    return manager
+
+
+def _discount(subtotal, data, admin, firm_id=None):
     """Discount in rupees from {"type": "percent"|"amount", "value", "reason"}.
-    Staff are capped at the branch's limit; managers and admins are not."""
+    Staff are capped at the branch's limit; above it a manager approves at the
+    counter (``approval``). Managers and admins are not capped."""
     raw = data.get("discount") or {}
     value = raw.get("value") or 0
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
@@ -126,20 +176,55 @@ def _discount(subtotal, data, admin):
     if not reason:
         raise fm.FmError("Please enter a reason for the discount.")
     if admin.role not in fm.MANAGERS:
-        limit = fm.get_settings(admin.firm_id or g.firm_id).staff_discount_limit_percent
+        branch = firm_id or admin.firm_id or g.firm_id
+        limit = fm.get_settings(branch).staff_discount_limit_percent
         if subtotal and amount / subtotal * 100 > limit + 1e-9:
-            raise fm.FmError(f"Reception can give a discount of up to {limit}%. "
-                             "Please ask a manager for a larger discount.", 403)
+            approver = manager_approval(data, branch, admin)
+            if approver is None:
+                raise fm.FmError(f"Reception can give a discount of up to {limit}%. "
+                                 "Please ask a manager to approve a larger discount.", 403)
+            reason = f"{reason} (approved by {approver.name or approver.email})"[:120]
     return amount, reason
 
 
-def quote(firm_id, ticket_type, kids_count, data, admin):
-    subtotal = round(fm.money(ticket_type.price) * kids_count, 2)
-    discount, reason = _discount(subtotal, data, admin)
+def _override(data, firm_id, admin, price):
+    """A manager's price for one child instead of the system's, with a reason:
+    ``priceOverride`` = {"unitPrice", "reason"}. Reception needs a manager's
+    approval at the counter. Returns (unit price, note) or None."""
+    raw = data.get("priceOverride")
+    if not raw:
+        return None
+    if not isinstance(raw, dict):
+        raise fm.FmError("Please enter the new price and a reason.")
+    unit = raw.get("unitPrice")
+    if isinstance(unit, bool) or not isinstance(unit, (int, float)) or not 0 <= unit <= 100000:
+        raise fm.FmError("Please enter the new price per child from 0 to 1,00,000.")
+    reason = str(raw.get("reason") or "").strip()[:100]
+    if not reason:
+        raise fm.FmError("Please enter a reason for changing the price.")
+    who = admin
+    if admin.role not in fm.MANAGERS:
+        who = manager_approval(data, firm_id, admin)
+        if who is None:
+            raise fm.FmError("Only a manager can change the price. Please ask a manager to approve.", 403)
+    note = f"Price changed from {fm.rupees(price['unitPrice'])} by {who.name or who.email}: {reason}"
+    return round(float(unit), 2), note
+
+
+def quote(firm_id, ticket_type, kids_count, data, admin, moment=None):
+    price = pricing.price_for(ticket_type, firm_id, moment)
+    unit, note = price["unitPrice"], price["label"]
+    override = _override(data, firm_id, admin, price)
+    if override:
+        unit, note = override[0], f"{price['label']} · {override[1]}"
+    subtotal = round(unit * kids_count, 2)
+    discount, reason = _discount(subtotal, data, admin, firm_id)
     total = round(subtotal - discount, 2)
     gst = fm.gst_breakdown([(total, ticket_type.gst_rate)])
     return {"subtotal": subtotal, "discount": discount, "discountReason": reason, "total": total,
-            "tax": gst["tax"], "gst": gst}
+            "tax": gst["tax"], "gst": gst, "unitPrice": unit, "systemUnitPrice": price["unitPrice"],
+            "basePrice": price["basePrice"], "dayType": price["dayType"], "happyHour": price["happyHour"],
+            "priceLabel": price["label"], "priceNote": note[:200], "overridden": bool(override)}
 
 
 def _shares(total, n):
@@ -158,6 +243,10 @@ def sell(firm, admin, data):
     ticket_type = TicketType.query.filter_by(firm_id=firm.id, id=type_id, active=True).first()
     if ticket_type is None:
         raise fm.FmError("This pass is not on sale. Please refresh the page and choose another pass.", 404)
+    today = pricing.now_ist().date()
+    if not pricing.on_sale(ticket_type, today):
+        raise fm.FmError(f"{ticket_type.name} is only sold on {pricing.sale_days_text(ticket_type)}. "
+                         "Please choose another pass.", 409)
     method = (data.get("paymentMethod") or "").strip().lower()
     if method not in SELL_METHODS:
         raise fm.FmError("Please choose a payment method: cash, UPI or card.")
@@ -173,8 +262,11 @@ def sell(firm, admin, data):
     phone = (data.get("phone") or "").strip()
     parent_name = (data.get("parentName") or "").strip()
     email = (data.get("email") or "").strip()
-    pricing = quote(firm.id, ticket_type, len(kids), data, admin)
     settings = fm.get_settings(firm.id)
+    priced = quote(firm.id, ticket_type, len(kids), data, admin)
+    # Unlimited passes play until the ticket expires.
+    play_minutes = (min(1440, (settings.ticket_validity_hours or 12) * 60) if ticket_type.unlimited
+                    else ticket_type.minutes)
     # Branch setting (Passes & Waivers > Rules): no sale until the family has a
     # valid waiver. Off by default -- many counters sell first and let the
     # parent sign on their phone while the bands are printed.
@@ -224,20 +316,21 @@ def sell(firm, admin, data):
         order = TicketOrder(
             firm_id=firm.id, order_number=fm.next_number(TicketOrder, TicketOrder.order_number, "TKO", firm),
             customer_id=customer.id, ticket_type_id=ticket_type.id, ticket_type_name=ticket_type.name,
-            kids_count=len(children), subtotal=pricing["subtotal"], discount_amount=pricing["discount"],
-            discount_reason=pricing["discountReason"], tax_amount=pricing["tax"], total=pricing["total"],
+            kids_count=len(children), subtotal=priced["subtotal"], discount_amount=priced["discount"],
+            discount_reason=priced["discountReason"], price_note=priced["priceNote"],
+            tax_amount=priced["tax"], total=priced["total"],
             payment_method=method, status="paid", created_by_name=fm.actor_name(), created_at=now,
         )
         db.session.add(order)
         db.session.flush()
         tickets = []
         valid_until = now + timedelta(hours=settings.ticket_validity_hours or 12)
-        for child, share in zip(children, _shares(pricing["total"], len(children))):
+        for child, share in zip(children, _shares(priced["total"], len(children))):
             checkin = CheckinSession(
                 firm_id=firm.id, customer_id=customer.id, child_id=child.id, child_name=child.name,
                 parent_name=customer.name or "", phone=customer.phone,
                 bill_number=next_bill_number(now, firm), created_by_id=admin.id,
-                created_by_name=fm.actor_name(), check_in_time=now, planned_duration=ticket_type.minutes,
+                created_by_name=fm.actor_name(), check_in_time=now, planned_duration=play_minutes,
                 base_amount=share, paid_amount=share, payment_method=method, status="checked_in",
                 notes=f"{ticket_type.name} · {order.order_number}",
             )
@@ -249,19 +342,19 @@ def sell(firm, admin, data):
                 token=fm.new_token(), order_id=order.id, checkin_id=checkin.id,
                 ticket_type_id=ticket_type.id, ticket_type_name=ticket_type.name, customer_id=customer.id,
                 child_id=child.id, child_name=child.name, parent_name=customer.name or "",
-                phone=customer.phone, minutes=ticket_type.minutes, price=share, status="not_entered",
+                phone=customer.phone, minutes=play_minutes, price=share, status="not_entered",
                 valid_until=valid_until, created_by_name=fm.actor_name(), created_at=now,
             )
             db.session.add(ticket)
             db.session.flush()
             db.session.add(Wristband(firm_id=firm.id, ticket_id=ticket.id, band_code=new_band_code()))
             tickets.append(ticket)
-        if pricing["total"] > 0:
+        if priced["total"] > 0:
             fm.record_payment(firm, source_type="ticket_order", source_id=order.id, customer_id=customer.id,
-                              method=method, amount=pricing["total"], reference=order.order_number)
-        if pricing["discount"]:
+                              method=method, amount=priced["total"], reference=order.order_number)
+        if priced["discount"]:
             fm.audit("ticket.discount", "ticket_order", order.id, firm_id=firm.id,
-                     amount=pricing["discount"], reason=pricing["discountReason"], subtotal=pricing["subtotal"])
+                     amount=priced["discount"], reason=priced["discountReason"], subtotal=priced["subtotal"])
         created["order"], created["tickets"], created["customer"] = order, tickets, customer
 
     try:

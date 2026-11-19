@@ -73,6 +73,12 @@ def _ensure_schema(app):
 
     # (table, column, DDL type) — additive, nullable columns only.
     pending = [
+        # Pass pricing by day (services.pricing) and day rules.
+        ("ticket_types", "weekend_price", "DECIMAL(10,2) NULL"),
+        ("ticket_types", "holiday_price", "DECIMAL(10,2) NULL"),
+        ("ticket_types", "unlimited", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("ticket_types", "sale_days", "VARCHAR(7) NOT NULL DEFAULT ''"),
+        ("ticket_orders", "price_note", "VARCHAR(200) NULL"),
         # An emergency contact typed at the counter for the waiver link.
         ("waiver_requests", "emergency_name", "VARCHAR(120) NULL"),
         ("waiver_requests", "emergency_phone", "VARCHAR(30) NULL"),
