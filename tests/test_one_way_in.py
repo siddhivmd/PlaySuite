@@ -12,8 +12,9 @@ def test_old_pages_go_to_their_new_homes(client):
     assert client.get("/admin").headers["Location"].endswith("/admin/ticket-counter")
     assert client.get("/admin/packages").headers["Location"].endswith("/admin/memberships")
     assert client.get("/admin/inventory").headers["Location"].endswith("/admin/products")
+    assert client.get("/admin/messages").headers["Location"].endswith("/admin/overview")
     menu = client.get("/admin/ticket-counter").get_data(as_text=True)
-    for gone in ("Quick Check-in", "Hour Packages", "Gifts &amp; Socks", "Gate Scanner"):
+    for gone in ("Quick Check-in", "Hour Packages", "Gifts &amp; Socks", "Gate Scanner", 'href="/admin/messages"'):
         assert gone not in menu, gone
 
 

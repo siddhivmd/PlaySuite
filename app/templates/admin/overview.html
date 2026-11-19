@@ -92,7 +92,6 @@ const LINK_ROLES = {
   '/admin/parties': ['super_admin', 'manager', 'staff', 'party_manager'],
   '/admin/products': ['super_admin', 'manager', 'cafe_staff', 'retail_staff'],
   '/admin/pos': ['super_admin', 'manager', 'staff', 'cafe_staff', 'retail_staff'],
-  '/admin/messages': ['super_admin', 'manager'],
 };
 function canOpen(link) { return !LINK_ROLES[link] || LINK_ROLES[link].includes(getAdminRole()); }
 

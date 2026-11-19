@@ -166,8 +166,7 @@ def alerts(firm_id, inside=None, capacity=None):
                                           NotificationLog.created_at >= now - timedelta(days=1)).count()
     if failed:
         out.append({"level": "red", "text": f"{failed} customer {'message' if failed == 1 else 'messages'} could not "
-                                            "be sent in the last 24 hours.",
-                    "link": "/admin/messages"})
+                                            "be sent in the last 24 hours."})
     if not out:
         out.append({"level": "ok", "text": "All clear. Nothing needs attention right now."})
     return out

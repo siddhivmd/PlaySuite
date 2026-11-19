@@ -291,7 +291,8 @@ def admin_team():
 
 @pages_bp.route("/admin/messages")
 def admin_messages():
-    return render_template("admin/messages.html", active_page="messages")
+    """The Messages page was removed; the old address opens the Overview."""
+    return redirect("/admin/overview")
 
 
 @pages_bp.route("/admin/audit")
