@@ -30,6 +30,7 @@
     <a href="{{ url_for('pages.admin_checked_out') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checked-out' }}" data-roles="super_admin manager staff"><i class="bi bi-box-arrow-right"></i><span>Checked Out Today</span></a>
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff party_manager">Parties</div>
+    <a href="/admin/leads" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'leads' }}" data-roles="super_admin manager party_manager"><i class="bi bi-person-lines-fill"></i><span>Leads</span></a>
     <a href="/admin/parties" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'parties' }}" data-roles="super_admin manager staff party_manager"><i class="bi bi-balloon-heart"></i><span>Party Bookings</span></a>
     <a href="/admin/party-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'party-setup' }}" data-roles="super_admin manager party_manager"><i class="bi bi-sliders"></i><span>Party Setup</span></a>
     <a href="{{ url_for('pages.admin_events') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'events' }}" data-roles="super_admin manager staff"><i class="bi bi-calendar-event"></i><span>Events &amp; Birthdays</span></a>

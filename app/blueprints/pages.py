@@ -244,6 +244,13 @@ def admin_events():
     return render_template("admin/events.html", active_page="events")
 
 
+@pages_bp.route("/admin/leads")
+def admin_leads():
+    """Leads from Meta lead-form ads, live: board, details, branch and status
+    (blueprints/leads.py)."""
+    return render_template("admin/leads.html", active_page="leads")
+
+
 @pages_bp.route("/kiosk")
 def kiosk():
     """The tablet at the entrance: parents register themselves and ask to be
