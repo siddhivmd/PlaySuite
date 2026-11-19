@@ -153,6 +153,8 @@ def catalog(firm_id, include_inactive=False):
 def rules(settings):
     return {
         "depositPercent": settings.party_deposit_percent,
+        "depositMode": settings.party_deposit_mode or "percent",
+        "depositAmount": settings.party_deposit_amount or 0,
         "holdMinutes": settings.party_hold_minutes,
         "minDaysAhead": settings.party_min_days_ahead,
         "maxDaysAhead": settings.party_max_days_ahead,
@@ -389,7 +391,11 @@ def price(firm_id, *, day, package, kids, adults, theme=None, services=(), room=
     total = fm.money(sum(line["amount"] for line in lines))
     gst = fm.gst_breakdown([(line["amount"], line["gstRate"]) for line in lines])
     package_amount = fm.money(sum(l["amount"] for l in lines if l["kind"] in ("package", "extra_kids")))
-    deposit = float(math.ceil(total * settings.party_deposit_percent / 100)) if total else 0.0
+    if (settings.party_deposit_mode or "percent") == "fixed":
+        # A fixed deposit (the proposal's Rs 5,000), never more than the party.
+        deposit = float(settings.party_deposit_amount or 0) if total else 0.0
+    else:
+        deposit = float(math.ceil(total * settings.party_deposit_percent / 100)) if total else 0.0
     return {
         "weekend": weekend, "kids": kids, "adults": adults, "lines": lines, "gst": gst,
         "packageAmount": package_amount, "addonsAmount": fm.money(total - package_amount),

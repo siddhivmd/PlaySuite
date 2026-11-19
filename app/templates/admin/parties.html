@@ -15,10 +15,21 @@
 
   <div class="adm-content">
     <div class="fm-tabs" role="tablist">
+      <button type="button" data-tab="requests"><i class="bi bi-envelope-paper"></i> Requests <span class="fm-tag fm-tag-red" id="reqCount" hidden>0</span></button>
       <button type="button" class="active" data-tab="board"><i class="bi bi-grid-3x3-gap"></i> Day board</button>
       <button type="button" data-tab="list"><i class="bi bi-list-ul"></i> All bookings</button>
       <button type="button" data-tab="attention"><i class="bi bi-exclamation-triangle"></i> Needs attention <span class="fm-tag fm-tag-red" id="attnCount" hidden>0</span></button>
     </div>
+
+    <!-- Customers' requests from the website (availability is not shown to
+         them): confirm in the room and slot you choose, or decline. -->
+    <section id="tabRequests" hidden>
+      <div class="fm-toolbar"><div><label class="adm-form-label" for="reqStatus">Show</label>
+        <select class="adm-form-select" id="reqStatus"><option value="new">New requests</option><option value="confirmed">Confirmed</option><option value="declined">Declined</option><option value="all">All</option></select></div></div>
+      <div class="adm-table-wrap"><table class="adm-table adm-table-simple">
+        <thead><tr><th>Request</th><th>Preferred date &amp; time</th><th>Kind</th><th>Package &amp; guests</th><th>Child</th><th>Parent</th><th class="fm-num">Estimate</th><th></th></tr></thead>
+        <tbody id="reqBody"></tbody></table></div>
+    </section>
 
     <section id="tabBoard">
       <div class="fm-panel-head">
@@ -112,8 +123,9 @@ document.querySelectorAll('.fm-tabs [data-tab]').forEach((btn) => btn.addEventLi
   document.querySelectorAll('.fm-tabs [data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
   activeTab = btn.dataset.tab;
   $('tabBoard').hidden = activeTab !== 'board';
-  $('tabList').hidden = activeTab === 'board';
-  if (activeTab === 'board') loadBoard(); else loadList();
+  $('tabList').hidden = activeTab === 'board' || activeTab === 'requests';
+  $('tabRequests').hidden = activeTab !== 'requests';
+  if (activeTab === 'requests') loadRequests(); else if (activeTab === 'board') loadBoard(); else loadList();
 }));
 
 // ── Board ─────────────────────────────────────────────────────────────
@@ -197,8 +209,45 @@ async function refreshCounts() {
   try {
     const rows = await fmGet('/api/party/bookings?status=attention');
     $('attnCount').textContent = rows.length; $('attnCount').hidden = !rows.length;
+    const reqs = await fmGet('/api/party/requests?status=new');
+    $('reqCount').textContent = reqs.length; $('reqCount').hidden = !reqs.length;
   } catch (e) { /* non-critical */ }
 }
+
+// ── Requests ──────────────────────────────────────────────────────────
+const CAT_LABEL = { private: 'Private', non_private: 'Non-private' };
+let requests = [];
+async function loadRequests() {
+  try { requests = await fmGet(`/api/party/requests?status=${$('reqStatus').value}`); } catch (e) { return showToast(e.message); }
+  $('reqBody').innerHTML = requests.length ? requests.map((r) => `<tr>
+      <td class="adm-fw-600">${escapeHtml(r.requestNumber)}<div class="fm-page-sub">${escapeHtml(fmDateTime(r.createdAt))}</div></td>
+      <td>${escapeHtml(fmDate(r.preferredDate))}<div class="fm-page-sub">${escapeHtml(r.preferredTime || 'Any time')}</div></td>
+      <td>${escapeHtml(CAT_LABEL[r.category] || r.category)}</td>
+      <td>${escapeHtml(r.packageName)}<div class="fm-page-sub">${r.kids} children · ${r.adults} adults</div></td>
+      <td>${escapeHtml(r.birthdayChild)}${r.childAge ? ` (${r.childAge})` : ''}</td>
+      <td>${escapeHtml(r.parentName)}<div class="fm-page-sub">${escapeHtml(r.phone)}</div>${r.notes ? `<div class="fm-page-sub">“${escapeHtml(r.notes)}”</div>` : ''}</td>
+      <td class="fm-num">${fmMoney(r.estimate)}</td>
+      <td class="adm-nowrap">${r.status === 'new' ? `<button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-confirm="${r.id}">Confirm</button>
+        <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-decline="${r.id}">Decline</button>`
+        : r.status === 'confirmed' ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${r.bookingId}">Open booking</button>`
+        : `<span class="fm-page-sub">Declined: ${escapeHtml(r.declineReason)}</span>`}</td></tr>`).join('')
+    : '<tr><td colspan="8"><div class="fm-empty"><i class="bi bi-inbox"></i>No requests here.</div></td></tr>';
+}
+$('reqStatus').addEventListener('change', loadRequests);
+$('reqBody').addEventListener('click', async (e) => {
+  const c = e.target.closest('[data-confirm]'), d = e.target.closest('[data-decline]'), o = e.target.closest('[data-open]');
+  if (c) {
+    const r = requests.find((x) => x.id === Number(c.dataset.confirm));
+    newBookingModal({ date: r.preferredDate, request: r, slotId: r.preferredSlotId });
+  }
+  if (d) {
+    const reason = prompt('Why can we not take this party? The customer will see this (for example: the date is fully booked).');
+    if (!reason) return;
+    try { await fmSend(`/api/party/requests/${d.dataset.decline}/decline`, 'POST', { reason }); showToast('The request has been declined and the customer told.'); loadRequests(); refreshCounts(); }
+    catch (err) { showToast(err.message); }
+  }
+  if (o) openBooking(Number(o.dataset.open));
+});
 
 // ── Drawer ────────────────────────────────────────────────────────────
 async function openBooking(id) {
@@ -480,11 +529,14 @@ async function newBookingModal(pre) {
   let pick = pre && pre.roomId ? { roomId: pre.roomId, slotId: pre.slotId } : null;
   const day = (pre && pre.date) || boardDay;
   const pkg0 = catalog.packages[0] || { id: null, includedKids: 10 };
-  openModal('New party booking', `
+  const req = (pre && pre.request) || null;   // confirming a customer's request
+  openModal(req ? `Confirm request ${req.requestNumber}` : 'New party booking', `
+    ${req ? `<div class="adm-refund-note" style="margin-bottom:10px">Asked for ${escapeHtml(fmDate(req.preferredDate))}, ${escapeHtml(req.preferredTime || 'any time')}. Choose a free room and time (any date): the customer gets a link to pay the deposit.</div>` : ''}
     <label class="adm-form-label" for="nDate">Date</label><input type="date" class="adm-form-control" id="nDate" value="${day}">
     <div id="nSlots" style="margin-top:10px"></div>
     <hr>
-    ${partyFields('nb', { packageId: pkg0.id, kids: pkg0.includedKids, adults: 6, themeId: null, serviceIds: [] })}
+    ${partyFields('nb', req ? { packageId: req.packageId, kids: req.kids, adults: req.adults, themeId: req.themeId, serviceIds: req.serviceIds }
+      : { packageId: pkg0.id, kids: pkg0.includedKids, adults: 6, themeId: null, serviceIds: [] })}
     <hr>
     <div class="fm-grid fm-grid-2" style="gap:10px">
       <div><label class="adm-form-label" for="nParent">Parent's name</label><input class="adm-form-control" id="nParent" maxlength="200"></div>
@@ -495,10 +547,18 @@ async function newBookingModal(pre) {
       <div><label class="adm-form-label" for="nNotes">Notes</label><input class="adm-form-control" id="nNotes" maxlength="1000"></div>
     </div>
     <hr>
+    <div ${req ? 'hidden' : ''}>
     <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— enter 0 to reserve the slot for 24 hours without payment</span></label>
     <input type="number" class="adm-form-control" id="nPay" min="0" step="1" value="0">
-    <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div>`, 'Create booking', async () => {
+    <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div></div>`, req ? 'Confirm & send deposit link' : 'Create booking', async () => {
     if (!pick) throw new Error('Please choose a free room and time.');
+    if (req) {
+      const booked = await fmSend(`/api/party/requests/${req.id}/confirm`, 'POST', Object.assign(readParty('nb'), {
+        date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId, notes: $('nNotes').value.trim() }));
+      closeModal(); refreshCounts(); loadRequests();
+      showToast(`Booked as ${booked.bookingNumber}. The customer has been sent the deposit link.`);
+      return;
+    }
     const body = Object.assign(readParty('nb'), {
       date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId,
       parentName: $('nParent').value.trim(), phone: $('nPhone').value.trim(), email: $('nEmail').value.trim(),
@@ -518,6 +578,11 @@ async function newBookingModal(pre) {
   const rerunQuote = bindQuote('nb', () => ({ date: $('nDate').value, roomId: pick ? pick.roomId : null }));
   const loadSlots = () => slotPicker($('nSlots'), $('nDate').value, pick, (p) => { pick = p; rerunQuote(); });
   $('nDate').addEventListener('change', () => { pick = null; loadSlots(); });
+  if (req) {
+    $('nParent').value = req.parentName; $('nPhone').value = req.phone; $('nEmail').value = req.email || '';
+    $('nChild').value = req.birthdayChild; $('nAge').value = req.childAge || ''; $('nNotes').value = req.notes || '';
+    ['nParent', 'nPhone', 'nEmail', 'nChild', 'nAge'].forEach((id) => { $(id).readOnly = true; });
+  }
   loadSlots();
 }
 $('btnNew').addEventListener('click', () => newBookingModal({ date: boardDay }));

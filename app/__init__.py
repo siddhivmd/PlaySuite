@@ -84,6 +84,9 @@ def _ensure_schema(app):
         ("fm_settings", "upi_payee_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
         ("fm_settings", "separate_bills", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("pos_orders", "table_number", "VARCHAR(10) NULL"),
+        ("fm_settings", "party_deposit_mode", "VARCHAR(10) NOT NULL DEFAULT 'percent'"),
+        ("fm_settings", "party_deposit_amount", "INT NOT NULL DEFAULT 5000"),
+        ("party_packages", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
         # An emergency contact typed at the counter for the waiver link.
         ("waiver_requests", "emergency_name", "VARCHAR(120) NULL"),
         ("waiver_requests", "emergency_phone", "VARCHAR(30) NULL"),

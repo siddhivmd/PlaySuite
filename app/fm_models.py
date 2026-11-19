@@ -59,6 +59,10 @@ class FmSettings(db.Model):
 
     # Parties
     party_deposit_percent = db.Column(db.Integer, nullable=False, default=30)
+    # "percent" (of the total) or "fixed" (party_deposit_amount, e.g. Rs 5,000;
+    # never more than the total).
+    party_deposit_mode = db.Column(db.String(10), nullable=False, default="percent")
+    party_deposit_amount = db.Column(db.Integer, nullable=False, default=5000)
     party_hold_minutes = db.Column(db.Integer, nullable=False, default=15)
     party_min_days_ahead = db.Column(db.Integer, nullable=False, default=1)
     party_max_days_ahead = db.Column(db.Integer, nullable=False, default=120)
@@ -102,6 +106,8 @@ class FmSettings(db.Model):
             "playCapacity": self.play_capacity,
             "staffDiscountLimitPercent": self.staff_discount_limit_percent,
             "partyDepositPercent": self.party_deposit_percent,
+            "partyDepositMode": self.party_deposit_mode or "percent",
+            "partyDepositAmount": self.party_deposit_amount or 0,
             "partyHoldMinutes": self.party_hold_minutes,
             "partyMinDaysAhead": self.party_min_days_ahead,
             "partyMaxDaysAhead": self.party_max_days_ahead,
@@ -528,6 +534,9 @@ class PartyPackage(db.Model):
     included_kids = db.Column(db.Integer, nullable=False, default=15)
     max_kids = db.Column(db.Integer, nullable=False, default=25)
     extra_kid_price = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    # Private (the party area to themselves) or non-private (a shared area
+    # alongside regular visitors): each package belongs to one, priced apart.
+    category = db.Column(db.String(12), nullable=False, default="private")
     duration_minutes = db.Column(db.Integer, nullable=False, default=150)
     inclusions = db.Column(db.Text, nullable=False, default="")   # one per line
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
@@ -537,7 +546,7 @@ class PartyPackage(db.Model):
 
     def to_dict(self):
         return {
-            "id": self.id, "name": self.name, "tagline": self.tagline,
+            "id": self.id, "name": self.name, "tagline": self.tagline, "category": self.category or "private",
             "price": _money(self.price),
             "weekendPrice": _money(self.weekend_price) if self.weekend_price is not None else None,
             "includedKids": self.included_kids, "maxKids": self.max_kids,
@@ -1088,3 +1097,59 @@ class MembershipVisit(db.Model):
     firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
+
+class PartyRequest(db.Model):
+    """A party a customer asked for on the website, before anyone has checked
+    the day (the availability calendar is not shown to customers). The party
+    team confirms it -- choosing the room and slot, which becomes a
+    PartyBooking and sends the deposit link -- or declines it."""
+    __tablename__ = "party_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    request_number = db.Column(db.String(40), nullable=False, unique=True)
+    token = db.Column(db.String(64), nullable=False, unique=True)
+    status = db.Column(db.String(12), nullable=False, default="new", index=True)   # new | confirmed | declined
+    category = db.Column(db.String(12), nullable=False, default="private")
+    package_id = db.Column(db.Integer, db.ForeignKey("party_packages.id"), nullable=True)
+    package_name = db.Column(db.String(60), nullable=False, default="")
+    preferred_date = db.Column(db.Date, nullable=False, index=True)
+    preferred_slot_id = db.Column(db.Integer, db.ForeignKey("party_slots.id"), nullable=True)
+    preferred_time = db.Column(db.String(60), nullable=False, default="")
+    kids = db.Column(db.Integer, nullable=False, default=10)
+    adults = db.Column(db.Integer, nullable=False, default=0)
+    theme_id = db.Column(db.Integer, db.ForeignKey("party_addons.id"), nullable=True)
+    service_ids_json = db.Column(db.Text, nullable=False, default="[]")
+    estimate = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # the quote shown when asking
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    phone = db.Column(db.String(30), nullable=False, default="")
+    email = db.Column(db.String(255), nullable=False, default="")
+    birthday_child = db.Column(db.String(120), nullable=False, default="")
+    child_age = db.Column(db.Integer, nullable=True)
+    notes = db.Column(db.String(1000), nullable=False, default="")
+    booking_id = db.Column(db.Integer, db.ForeignKey("party_bookings.id"), nullable=True)
+    decline_reason = db.Column(db.String(300), nullable=True)
+    handled_by_name = db.Column(db.String(120), nullable=True)
+    handled_at = db.Column(db.DateTime, nullable=True)
+    client_ip = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    @property
+    def service_ids(self):
+        return [int(x) for x in _loads(self.service_ids_json, []) if str(x).isdigit()]
+
+    def to_dict(self, staff=True):
+        data = {
+            "requestNumber": self.request_number, "status": self.status, "category": self.category,
+            "packageId": self.package_id, "packageName": self.package_name,
+            "preferredDate": self.preferred_date.isoformat(), "preferredSlotId": self.preferred_slot_id,
+            "preferredTime": self.preferred_time, "kids": self.kids, "adults": self.adults,
+            "themeId": self.theme_id, "serviceIds": self.service_ids, "estimate": _money(self.estimate),
+            "birthdayChild": self.birthday_child, "childAge": self.child_age,
+            "createdAt": to_iso_utc(self.created_at), "declineReason": self.decline_reason or "",
+        }
+        if staff:
+            data.update({"id": self.id, "parentName": self.parent_name, "phone": self.phone, "email": self.email,
+                         "notes": self.notes, "bookingId": self.booking_id, "handledByName": self.handled_by_name,
+                         "handledAt": to_iso_utc(self.handled_at)})
+        return data

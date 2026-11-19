@@ -21,6 +21,21 @@ from ..extensions import db
 from ..fm_models import NotificationLog
 
 TEMPLATES = {
+    "party_request_received": (
+        "We have received your party request",
+        "Hello {name}, thank you for your party request {number} for {child} on {date}. Our party team will "
+        "check availability and get back to you shortly.",
+    ),
+    "party_request_confirmed": (
+        "Your party is confirmed - please pay the deposit",
+        "Hello {name}, good news: {child}'s party is booked for {date}, {time}. Please pay the deposit of "
+        "{deposit} here to confirm it: {link}",
+    ),
+    "party_request_declined": (
+        "About your party request",
+        "Hello {name}, we are sorry, we could not book your party on {date}: {reason}. Please call us and "
+        "we will gladly find another date.",
+    ),
     "membership_confirmation": (
         "Your Funkey Monkey membership",
         "Hello {name}, {child}'s {plan} membership is active until {until}. Just give your mobile number "

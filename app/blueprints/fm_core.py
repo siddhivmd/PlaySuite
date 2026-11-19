@@ -28,6 +28,8 @@ _SETTING_FIELDS = {
     "playCapacity": ("play_capacity", int, 1, 5000),
     "staffDiscountLimitPercent": ("staff_discount_limit_percent", int, 0, 100),
     "partyDepositPercent": ("party_deposit_percent", int, 0, 100),
+    "partyDepositMode": ("party_deposit_mode", str, 0, 10),
+    "partyDepositAmount": ("party_deposit_amount", int, 0, 1000000),
     "partyHoldMinutes": ("party_hold_minutes", int, 2, 120),
     "partyMinDaysAhead": ("party_min_days_ahead", int, 0, 60),
     "partyMaxDaysAhead": ("party_max_days_ahead", int, 1, 730),
@@ -120,6 +122,8 @@ def update_settings():
                 return jsonify({"error": f"{label} must be {hi} characters or fewer."}), 400
             if key == "upiVpa" and value and not re.match(r"^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9.-]{1,60}$", value):
                 return jsonify({"error": "Please enter the UPI ID in the form name@bank, for example funkeymonkey@hdfcbank."}), 400
+            if key == "partyDepositMode" and value not in ("percent", "fixed"):
+                return jsonify({"error": "Please choose whether the party deposit is a percentage or a fixed amount."}), 400
             if key == "upiPayeeName" and has_markup_chars(value):
                 return jsonify({"error": "The name shown when paying cannot contain < or >."}), 400
         clean[key] = (attr, value)
