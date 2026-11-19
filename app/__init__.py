@@ -426,6 +426,7 @@ def _register_blueprints(app):
     from .blueprints.fm_party import party_bp
     from .blueprints.fm_payments import payments_bp
     from .blueprints.fm_pos import pos_bp
+    from .blueprints.memberships import memberships_bp
 
     for blueprint in (
         pages_bp,
@@ -450,6 +451,7 @@ def _register_blueprints(app):
         party_bp,
         payments_bp,
         pos_bp,
+        memberships_bp,
     ):
         app.register_blueprint(blueprint)
 

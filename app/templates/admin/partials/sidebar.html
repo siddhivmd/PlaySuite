@@ -22,6 +22,7 @@
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff gate_operator">Gate &amp; Play</div>
     <a href="/admin/ticket-counter" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticket-counter' }}" data-roles="super_admin manager staff"><i class="bi bi-ticket-perforated"></i><span>Ticket Counter</span></a>
+    <a href="/admin/memberships" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'memberships' }}" data-roles="super_admin manager staff"><i class="bi bi-person-vcard"></i><span>Memberships</span></a>
     <a href="/admin/gate" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'gate' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-qr-code-scan"></i><span>Gate Scanner</span></a>
     <a href="/admin/entries" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'entries' }}" data-roles="super_admin manager staff gate_operator"><i class="bi bi-people"></i><span>Play Sessions</span></a>
     <a href="{{ url_for('pages.admin_playing') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'playing' }}" data-roles="super_admin manager staff"><i class="bi bi-controller"></i><span>Live Floor</span></a>

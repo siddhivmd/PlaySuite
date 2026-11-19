@@ -260,6 +260,13 @@ $('phoneForm').addEventListener('submit', async (e) => {
   if (!kids.length) $('newKidName').focus();
 });
 
+// A child's membership usable today (free entry), and whether it covers a pass.
+function memberOf(k) {
+  if (!k.childId || !family || !family.memberships) return null;
+  return family.memberships.find((m) => m.childId === k.childId && m.usableToday) || null;
+}
+function memberCovers(m, p) { return m.coversPasses && m.coversPasses.length ? m.coversPasses.includes(p.name) : !p.unlimited; }
+
 function renderKids() {
   renderWaiver();  // which of the selected kids the waiver covers
   if (!kids.length) {
@@ -269,7 +276,7 @@ function renderKids() {
   $('kidList').innerHTML = kids.map((k, i) => `
     <label class="tc-kid ${k.on && !k.blocked ? 'is-on' : ''} ${k.blocked ? 'is-blocked' : ''}" title="${k.blocked ? 'This child already has an open ticket today.' : ''}">
       <input type="checkbox" data-i="${i}" ${k.on && !k.blocked ? 'checked' : ''} ${k.blocked ? 'disabled' : ''}>
-      ${escapeHtml(k.name)}${k.blocked ? ' <span class="fm-tag fm-tag-yellow">has ticket</span>' : ''}
+      ${escapeHtml(k.name)}${k.blocked ? ' <span class="fm-tag fm-tag-yellow">has ticket</span>' : ''}${memberOf(k) ? ` <span class="fm-tag fm-tag-green" title="${escapeHtml(memberOf(k).planName)} until ${escapeHtml(fmDate(memberOf(k).endsOn))}">Member</span>` : ''}
       ${!k.childId ? `<button type="button" class="tc-kid-remove" data-remove="${i}" aria-label="Remove ${escapeHtml(k.name)}">×</button>` : ''}
     </label>`).join('');
 }
@@ -413,14 +420,15 @@ function pricing() {
   const today = p.today || { unitPrice: p.price, label: '' };
   const ovPrice = $('ovPrice').value === '' ? null : Number($('ovPrice').value);
   const unit = ovPrice != null && ovPrice >= 0 ? ovPrice : today.unitPrice;
-  const subtotal = Math.round(unit * n * 100) / 100;
+  const freeKids = selectedKids().filter((k) => { const m = memberOf(k); return m && memberCovers(m, p); });
+  const subtotal = Math.round(unit * (n - freeKids.length) * 100) / 100;
   const value = Number($('discountValue').value || 0);
   let discount = discountType === 'percent' ? Math.round(subtotal * Math.min(value, 100)) / 100 : Math.min(value, subtotal);
   discount = Math.max(0, Math.round(discount * 100) / 100);
   const total = Math.round((subtotal - discount) * 100) / 100;
   const tax = gstOf(total, p.gstRate);
   const overLimit = !isManager() && subtotal > 0 && discount / subtotal * 100 > (settings.staffDiscountLimitPercent ?? 10) + 1e-9;
-  return { p, n, subtotal, discount, total, tax, unit, label: today.label, overridden: ovPrice != null, needsApproval: !isManager() && (overLimit || ovPrice != null) };
+  return { p, n, subtotal, discount, total, tax, unit, label: today.label, overridden: ovPrice != null, needsApproval: !isManager() && (overLimit || ovPrice != null), freeKids };
 }
 function renderSummary() {
   const q = pricing();
@@ -434,7 +442,8 @@ function renderSummary() {
   // CGST = SGST = half the GST, rounded half-up to the paisa (as on the printed receipt, fm_common.gst_breakdown).
   const cgst = Math.round(Math.round(q.tax * 100) / 2) / 100;
   $('sumLines').innerHTML = `
-    <li><span>${escapeHtml(q.p.name)} × ${q.n} @ ${fmMoney(q.unit)}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
+    <li><span>${escapeHtml(q.p.name)} × ${q.n - q.freeKids.length} @ ${fmMoney(q.unit)}</span><span class="fm-num">${fmMoney(q.subtotal)}</span></li>
+    ${q.freeKids.length ? `<li class="tc-sub"><span>Members free: ${q.freeKids.map((k) => `${escapeHtml(k.name)} (${escapeHtml(memberOf(k).planName)})`).join(', ')}</span><span class="fm-num">${fmMoney(0)}</span></li>` : ''}
     ${q.label || q.overridden ? `<li class="tc-sub"><span>${escapeHtml(q.overridden ? `New price (was ${fmMoney((q.p.today || {}).unitPrice)}): ${$('ovReason').value.trim() || 'reason needed'}` : q.label)}</span><span></span></li>` : ''}
     ${q.discount ? `<li><span>Discount</span><span class="fm-num fm-neg">− ${fmMoney(q.discount, { decimals: 2 })}</span></li>` : ''}
     <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - cgst * 2, { decimals: 2 })}</span></li>

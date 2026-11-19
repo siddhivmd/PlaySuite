@@ -400,7 +400,21 @@ def family_lookup():
         "kids": [k.to_dict() for k in kids],
         "activeTickets": [{"childId": t.child_id, "childName": t.child_name, "status": t.status,
                            "ticketNumber": t.ticket_number} for t in active],
+        # Memberships running for this family's kids (free entry at the counter).
+        "memberships": _family_memberships(customer.id),
     })
+
+
+def _family_memberships(customer_id):
+    from ..fm_models import MembershipPlan
+    from ..services import memberships
+
+    rows = memberships.family(customer_id)
+    plans = {p.id: p for p in MembershipPlan.query.filter(MembershipPlan.id.in_({r["planId"] for r in rows} or {0}))}
+    for r in rows:
+        plan = plans.get(r["planId"])
+        r["coversPasses"] = plan.ticket_type_names if plan else []
+    return rows
 
 
 @gate_bp.route("/api/tickets/quote", methods=["POST"])

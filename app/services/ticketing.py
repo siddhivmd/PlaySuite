@@ -266,7 +266,17 @@ def sell(firm, admin, data):
     parent_name = (data.get("parentName") or "").strip()
     email = (data.get("email") or "").strip()
     settings = fm.get_settings(firm.id)
-    priced = quote(firm.id, ticket_type, len(kids), data, admin)
+    # Members play free: their children are left out of the bill and their
+    # visit is recorded with the sale (services.memberships).
+    from . import memberships as _members
+    today = pricing.now_ist().date()
+    known_ids = [int(k["childId"]) for k in kids if isinstance(k, dict) and str(k.get("childId") or "").isdigit()]
+    members = _members.member_kids(known_ids, ticket_type, today)
+    paying = len(kids) - len(members)
+    priced = quote(firm.id, ticket_type, max(paying, 0), data, admin)
+    if members:
+        names = ", ".join(f"{m.child_name} ({m.plan_name})" for m in members.values())
+        priced["priceNote"] = (f"Members free: {names}" + (f" · {priced['priceNote']}" if paying else ""))[:200]
     from . import pos as _pos
     if split:
         parts = _pos._read_payments(split, priced["total"])
@@ -339,7 +349,13 @@ def sell(firm, admin, data):
         db.session.flush()
         tickets = []
         valid_until = now + timedelta(hours=settings.ticket_validity_hours or 12)
-        for child, share in zip(children, _shares(priced["total"], len(children))):
+        payers = [c for c in children if c.id not in members]
+        payer_shares = dict(zip([c.id for c in payers], _shares(priced["total"], len(payers)) if payers else []))
+        for child in children:
+            share = payer_shares.get(child.id, 0.0)
+            membership = members.get(child.id)
+            if membership is not None:
+                _members.use(membership, firm.id, today, order.id)
             checkin = CheckinSession(
                 firm_id=firm.id, customer_id=customer.id, child_id=child.id, child_name=child.name,
                 parent_name=customer.name or "", phone=customer.phone,

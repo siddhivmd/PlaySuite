@@ -890,7 +890,7 @@ class Payment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
     payment_number = db.Column(db.String(40), nullable=False, unique=True)
-    source_type = db.Column(db.String(20), nullable=False)  # ticket_order | party_booking | pos_order
+    source_type = db.Column(db.String(20), nullable=False)  # ticket_order | party_booking | pos_order | membership
     source_id = db.Column(db.Integer, nullable=False)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True, index=True)
     kind = db.Column(db.String(10), nullable=False, default="payment")  # payment | refund
@@ -1004,3 +1004,87 @@ class NotificationLog(db.Model):
             "status": self.status, "error": self.error, "relatedType": self.related_type,
             "relatedId": self.related_id, "createdAt": to_iso_utc(self.created_at),
         }
+
+
+# ──────────────────────────────── memberships ───────────────────────────────
+
+class MembershipPlan(db.Model):
+    """A membership the Admin sells at every centre: free entry while valid.
+
+    * ``kind="period"`` -- valid for ``days`` (30 = monthly, 90 = quarterly):
+      one free session per day.
+    * ``kind="visits"`` -- ``visits`` free sessions, within ``days``.
+
+    ``ticket_type_names`` limits which passes it covers (by name, so one plan
+    works at every centre); empty = every pass that isn't unlimited."""
+    __tablename__ = "membership_plans"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(60), nullable=False, unique=True)
+    kind = db.Column(db.String(10), nullable=False, default="period")   # period | visits
+    days = db.Column(db.Integer, nullable=False, default=30)
+    visits = db.Column(db.Integer, nullable=True)
+    price = db.Column(db.Numeric(10, 2), nullable=False)
+    gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
+    ticket_type_names_json = db.Column(db.Text, nullable=False, default="[]")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def ticket_type_names(self):
+        return [str(n) for n in _loads(self.ticket_type_names_json, []) if str(n).strip()]
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "kind": self.kind, "days": self.days, "visits": self.visits,
+                "price": _money(self.price), "gstRate": _money(self.gst_rate),
+                "ticketTypeNames": self.ticket_type_names, "active": self.active}
+
+
+class Membership(db.Model):
+    """One child's membership, found by the family's mobile at any centre."""
+    __tablename__ = "memberships"
+
+    id = db.Column(db.Integer, primary_key=True)
+    membership_number = db.Column(db.String(40), nullable=False, unique=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)   # sold at
+    plan_id = db.Column(db.Integer, db.ForeignKey("membership_plans.id"), nullable=False)
+    plan_name = db.Column(db.String(60), nullable=False)
+    kind = db.Column(db.String(10), nullable=False)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("children.id"), nullable=False, index=True)
+    child_name = db.Column(db.String(120), nullable=False, default="")
+    starts_on = db.Column(db.Date, nullable=False)
+    ends_on = db.Column(db.Date, nullable=False, index=True)
+    visits_total = db.Column(db.Integer, nullable=True)
+    visits_used = db.Column(db.Integer, nullable=False, default=0)
+    price_paid = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    payment_method = db.Column(db.String(20), nullable=False, default="cash")
+    status = db.Column(db.String(12), nullable=False, default="active")   # active | cancelled
+    reminded_at = db.Column(db.DateTime, nullable=True)
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def to_dict(self):
+        left = None if self.visits_total is None else max(0, self.visits_total - self.visits_used)
+        return {"id": self.id, "membershipNumber": self.membership_number, "firmId": self.firm_id,
+                "planId": self.plan_id, "planName": self.plan_name, "kind": self.kind,
+                "customerId": self.customer_id, "childId": self.child_id, "childName": self.child_name,
+                "startsOn": self.starts_on.isoformat(), "endsOn": self.ends_on.isoformat(),
+                "visitsTotal": self.visits_total, "visitsUsed": self.visits_used, "visitsLeft": left,
+                "pricePaid": _money(self.price_paid), "paymentMethod": self.payment_method, "status": self.status,
+                "createdAt": to_iso_utc(self.created_at)}
+
+
+class MembershipVisit(db.Model):
+    """A free session a membership paid for (one per child per day for a
+    period plan)."""
+    __tablename__ = "membership_visits"
+    __table_args__ = (db.UniqueConstraint("membership_id", "day", name="uq_membership_visit_day"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    membership_id = db.Column(db.Integer, db.ForeignKey("memberships.id"), nullable=False, index=True)
+    day = db.Column(db.Date, nullable=False)
+    ticket_order_id = db.Column(db.Integer, db.ForeignKey("ticket_orders.id"), nullable=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+

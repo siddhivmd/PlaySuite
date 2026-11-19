@@ -21,6 +21,16 @@ from ..extensions import db
 from ..fm_models import NotificationLog
 
 TEMPLATES = {
+    "membership_confirmation": (
+        "Your Funkey Monkey membership",
+        "Hello {name}, {child}'s {plan} membership is active until {until}. Just give your mobile number "
+        "at the counter on each visit. We look forward to seeing you.",
+    ),
+    "membership_expiring": (
+        "Your Funkey Monkey membership ends soon",
+        "Hello {name}, {child}'s {plan} membership ends on {until}. Renew it at the counter on your next "
+        "visit to keep playing free.",
+    ),
     "ticket_confirmation": (
         "Your Funkey Monkey play tickets",
         "Hello {name}, your play tickets are ready: {tickets}. Please show the QR code or wristband "

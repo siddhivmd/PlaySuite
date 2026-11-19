@@ -239,6 +239,12 @@ def admin_checkin_requests():
     return render_template("admin/checkin-requests.html", active_page="checkin-requests")
 
 
+@pages_bp.route("/admin/memberships")
+def admin_memberships():
+    """Membership plans and members (services.memberships)."""
+    return render_template("admin/memberships.html", active_page="memberships")
+
+
 @pages_bp.route("/admin/events")
 def admin_events():
     return render_template("admin/events.html", active_page="events")
