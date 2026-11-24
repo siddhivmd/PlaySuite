@@ -114,6 +114,20 @@ class BaseConfig:
     # Settings. Check the current rate in WhatsApp Manager; this is an estimate.
     WHATSAPP_PRICE_PER_MESSAGE = float(os.environ.get("WHATSAPP_PRICE_PER_MESSAGE", "0.145"))
     WHATSAPP_MONTHLY_CAP = int(os.environ.get("WHATSAPP_MONTHLY_CAP", "1000"))
+    # ---- Leads from Meta lead-form ads (app/services/leads, docs/META_LEADS.md) ----
+    # MOCK_META_LEADS=true never calls Meta and turns on "Add test lead", so the
+    # page can be tried before the Facebook Page is connected. On unless false.
+    MOCK_META_LEADS = os.environ.get("MOCK_META_LEADS", "true").lower() != "false"
+    META_PAGE_ID = os.environ.get("META_PAGE_ID", "")
+    # A long-lived Page access token with leads_retrieval permission.
+    META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
+    # The Meta app's secret: Meta signs every lead webhook with it.
+    META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+    # Any long random text, typed in the Meta app's webhook settings too.
+    META_LEADS_VERIFY_TOKEN = os.environ.get("META_LEADS_VERIFY_TOKEN", "")
+    META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v20.0")
+    # How often the safety check asks Meta for leads the webhook may have missed.
+    META_LEADS_SYNC_MINUTES = int(os.environ.get("META_LEADS_SYNC_MINUTES", "10") or 10)
     # Automatic sends (receipts at checkout and package sale, cancellation
     # notices) go out in a background thread so the counter isn't kept waiting
     # on Meta (services.background). The tests run them inline.

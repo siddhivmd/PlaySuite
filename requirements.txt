@@ -6,6 +6,9 @@ PyJWT>=2.8
 reportlab>=4.0
 svglib>=1.5
 requests>=2.31
+# Live updates on the Leads page (threading mode; brings
+# python-socketio, python-engineio and simple-websocket for websockets).
+Flask-SocketIO>=5.3
 
 # Production WSGI server (platform-specific)
 waitress>=3.0; platform_system == "Windows"

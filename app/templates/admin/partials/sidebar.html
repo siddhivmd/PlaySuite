@@ -29,6 +29,7 @@
     <a href="{{ url_for('pages.admin_checked_out') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'checked-out' }}" data-roles="super_admin manager staff"><i class="bi bi-box-arrow-right"></i><span>Checked Out Today</span></a>
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager staff party_manager">Parties</div>
+    <a href="/admin/leads" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'leads' }}" data-roles="super_admin manager"><i class="bi bi-megaphone"></i><span>Meta AI Ads</span><span class="adm-nav-badge" id="admLeadsBadge" hidden>0</span></a>
     <a href="/admin/parties" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'parties' }}" data-roles="super_admin manager staff party_manager"><i class="bi bi-balloon-heart"></i><span>Party Bookings</span></a>
     <a href="/admin/party-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'party-setup' }}" data-roles="super_admin manager party_manager"><i class="bi bi-sliders"></i><span>Party Setup</span></a>
     <a href="{{ url_for('pages.admin_events') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'events' }}" data-roles="super_admin manager staff"><i class="bi bi-calendar-event"></i><span>Events &amp; Birthdays</span></a>
@@ -48,6 +49,7 @@
     <a href="{{ url_for('pages.admin_history') }}" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'history' }}" data-roles="super_admin manager"><i class="bi bi-clock-history"></i><span>Visit History</span></a>
 
     <div class="adm-nav-section adm-role-gate" data-roles="super_admin manager">Administration</div>
+    <a href="/admin/branches" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'branches' }}" data-roles="super_admin"><i class="bi bi-buildings"></i><span>Branches</span></a>
     <a href="/admin/team" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'team' }}" data-roles="super_admin manager"><i class="bi bi-person-badge"></i><span>Team &amp; Roles</span></a>
     <a href="/admin/ticketing-setup" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'ticketing-setup' }}" data-roles="super_admin manager"><i class="bi bi-ui-checks"></i><span>Waivers &amp; Rules</span></a>
     <a href="/admin/audit" class="adm-nav-link adm-role-gate {{ 'active' if active_page == 'audit' }}" data-roles="super_admin manager"><i class="bi bi-shield-check"></i><span>Audit Log</span></a>

@@ -31,6 +31,7 @@ def run_once():
     from ..blueprints.held_entries import purge_expired
     from . import auto_checkout, birthdays, checkin_requests, gate
     from . import memberships, party_booking
+    from .leads.service import run_scheduled as leads_safety_check
 
     results = {}
     for label, job in (
@@ -44,6 +45,8 @@ def run_once():
         ("unused tickets", gate.expire_unused_tickets),
         # Families whose membership ends in a few days (once each).
         ("membership reminders", memberships.run_reminders),
+        # Meta lead-form leads the webhook may have missed (every few minutes).
+        ("meta leads", leads_safety_check),
     ):
         try:
             result = job()

@@ -17,6 +17,7 @@ from .config import DevelopmentConfig
 from .extensions import db
 from . import models  # noqa: F401  (import so tables register on db.metadata)
 from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
+from . import lead_models  # noqa: F401  (Leads tables)
 
 
 def create_app(config_class=DevelopmentConfig):
@@ -25,6 +26,10 @@ def create_app(config_class=DevelopmentConfig):
     _refuse_insecure_secrets(app)
 
     db.init_app(app)
+    # Live updates for the Leads page; the same origin only (no CORS).
+    from .extensions import socketio
+    from .services import leads  # noqa: F401  (registers the event handlers and socket events)
+    socketio.init_app(app, async_mode="threading", cors_allowed_origins=None, logger=False, engineio_logger=False)
 
     _ensure_schema(app)
     _ensure_firms(app)
@@ -263,6 +268,17 @@ def _ensure_schema(app):
         ("party_bookings", "category", "VARCHAR(12) NOT NULL DEFAULT 'private'"),
         ("party_rooms", "shared", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("fm_settings", "party_shared_per_slot", "INT NOT NULL DEFAULT 4"),
+        # Meta AI Ads leads: where a lead came from (lead form or WhatsApp),
+        # who replied and when, and the reply status + outcome that replace
+        # the old five statuses. ``leads.outcome`` is added last: its
+        # after_add converts the old statuses once (see below).
+        ("leads", "source", "VARCHAR(12) NOT NULL DEFAULT 'meta_form'"),
+        ("leads", "replied_by_user_id", "INT NULL"),
+        ("leads", "replied_at", "DATETIME NULL"),
+        ("leads", "last_message_at", "DATETIME NULL"),
+        ("lead_status_history", "from_outcome", "VARCHAR(16) NULL"),
+        ("lead_status_history", "to_outcome", "VARCHAR(16) NULL"),
+        ("leads", "outcome", "VARCHAR(16) NULL"),
     ]
     # Indexes on tables that already exist.
     # create_all builds them on a fresh database (the model declares them);
@@ -277,6 +293,8 @@ def _ensure_schema(app):
         ("package_purchases", "ix_package_purchases_firm_child", ("firm_id", "child_id"), False),
         # Reception finds a family by its alternate number too.
         ("customers", "ix_customers_alt_phone", ("alt_phone",), False),
+        # Meta AI Ads: the source filter.
+        ("leads", "ix_leads_source", ("source",), False),
     ]
     # Run once, only by the startup that actually adds the column -- never
     # again afterwards, so switching a zone off (or on) later is not undone by
@@ -296,6 +314,26 @@ def _ensure_schema(app):
             "UPDATE system_config SET new_features = 1 "
             "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
         ),
+        # Old lead statuses -> reply status + outcome, once:
+        # NEW -> NOT_REPLIED; CONTACTED/QUOTED -> REPLIED;
+        # BOOKED -> REPLIED + BOOKED; LOST -> REPLIED + NOT_INTERESTED.
+        # A replied lead's "when" is its last change (the best record there is).
+        ("leads", "outcome"): [
+            "UPDATE leads SET outcome = 'BOOKED' WHERE status = 'BOOKED'",
+            "UPDATE leads SET outcome = 'NOT_INTERESTED' WHERE status = 'LOST'",
+            "UPDATE leads SET replied_at = updated_at "
+            "WHERE status IN ('CONTACTED', 'QUOTED', 'BOOKED', 'LOST') AND replied_at IS NULL",
+            "UPDATE leads SET status = 'REPLIED' WHERE status IN ('CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+            "UPDATE leads SET status = 'NOT_REPLIED' WHERE status = 'NEW'",
+            "UPDATE lead_status_history SET to_outcome = 'BOOKED' WHERE to_status = 'BOOKED'",
+            "UPDATE lead_status_history SET to_outcome = 'NOT_INTERESTED' WHERE to_status = 'LOST'",
+            "UPDATE lead_status_history SET from_outcome = 'BOOKED' WHERE from_status = 'BOOKED'",
+            "UPDATE lead_status_history SET from_outcome = 'NOT_INTERESTED' WHERE from_status = 'LOST'",
+            "UPDATE lead_status_history SET to_status = CASE WHEN to_status = 'NEW' THEN 'NOT_REPLIED' "
+            "ELSE 'REPLIED' END WHERE to_status IN ('NEW', 'CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+            "UPDATE lead_status_history SET from_status = CASE WHEN from_status = 'NEW' THEN 'NOT_REPLIED' "
+            "ELSE 'REPLIED' END WHERE from_status IN ('NEW', 'CONTACTED', 'QUOTED', 'BOOKED', 'LOST')",
+        ],
     }
     try:
         with app.app_context():
@@ -317,8 +355,10 @@ def _ensure_schema(app):
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {quoted} {ddl_type}"))
                 followup = after_add.get((table, column))
                 if followup:
+                    # One statement, or several run together in one transaction.
                     with db.engine.begin() as conn:
-                        conn.execute(text(followup))
+                        for statement in ([followup] if isinstance(followup, str) else followup):
+                            conn.execute(text(statement))
             for table, index_name, index_columns, unique in pending_indexes:
                 if table not in existing_tables:
                     continue
@@ -478,6 +518,7 @@ def _register_blueprints(app):
     from .blueprints.fm_payments import payments_bp
     from .blueprints.fm_pos import pos_bp
     from .blueprints.memberships import memberships_bp
+    from .blueprints.leads import leads_bp
 
     for blueprint in (
         pages_bp,
@@ -503,6 +544,7 @@ def _register_blueprints(app):
         payments_bp,
         pos_bp,
         memberships_bp,
+        leads_bp,
     ):
         app.register_blueprint(blueprint)
 
@@ -600,6 +642,60 @@ def _security_headers(response):
 
 
 def _register_cli(app):
+    @app.cli.command("seed-leads")
+    def seed_leads():
+        """Sample Meta AI Ads leads for the demo (MOCK_META_LEADS only)."""
+        from .services.leads.demo import seed
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: sample leads are only made in mock mode.")
+        for line in seed():
+            click.echo(line)
+
+    @app.cli.command("leads-demo")
+    @click.option("--count", default=25, show_default=True, help="How many sample leads to make (up to 100).")
+    @click.option("--reset", is_flag=True, help="Remove the sample/test leads already there first.")
+    def leads_demo(count, reset):
+        """Meta AI Ads sample leads (Meta form and WhatsApp, spread over the
+        last 14 days and the centres) in whatever database the app points at.
+        MOCK_META_LEADS only. Example: DEMO=1 flask --app wsgi leads-demo --reset"""
+        from .services.leads.demo import generate_samples, remove_samples
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: sample leads are only made in mock mode.")
+        if reset:
+            click.echo(f"Removed {remove_samples()} sample lead(s).")
+        click.echo(f"Added {generate_samples(count=count)} sample lead(s).")
+
+    @app.cli.command("add-test-lead")
+    @click.option("--name", required=True)
+    @click.option("--phone", required=True, help="10-digit mobile.")
+    @click.option("--email", default="")
+    @click.option("--city", default="")
+    def add_test_lead(name, phone, email, city):
+        """One pretend lead-form submission, through the same code as a real one."""
+        from .services.leads.service import add_test_lead as add
+
+        if not app.config.get("MOCK_META_LEADS", True):
+            raise click.ClickException("MOCK_META_LEADS is off: use Meta's Lead Ads Testing Tool instead.")
+        lead = add(name=name, phone=phone, email=email, city=city, form="Test lead form")
+        click.echo(f"Added test lead #{lead.id}: {lead.name}")
+
+    @app.cli.command("import-meta-leads")
+    @click.option("--days", default=90, show_default=True, help="How far back (Meta keeps 90 days).")
+    def import_meta_leads(days):
+        """Imports the Page's lead-form leads from the last DAYS days (run once
+        after connecting; leads already stored are skipped)."""
+        from .services.leads import meta
+        from .services.leads.service import import_recent
+
+        if not meta.configured():
+            raise click.ClickException("Meta is not connected: set META_PAGE_ACCESS_TOKEN and MOCK_META_LEADS=false.")
+        try:
+            click.echo(f"Imported {import_recent(days)} new lead(s).")
+        except meta.MetaError as exc:
+            raise click.ClickException(str(exc))
+
     @app.cli.command("run-scheduled")
     def run_scheduled():
         """One round of the server's timed work by hand (services.scheduler):

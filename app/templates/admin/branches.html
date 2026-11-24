@@ -1,0 +1,120 @@
+{% extends "admin/base.html" %}
+{% block title %}Branches | Funkey Monkey{% endblock %}
+{% block description %}Every Funkey Monkey centre: add a branch, edit its details, see its Centre Manager.{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
+{% block adm_main %}
+<main class="adm-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title">Branches <div class="fm-page-sub">Only the Admin controls every centre. Each branch has its own Centre Manager and Front Desk.</div></div>
+    <div class="adm-topbar-actions"><button class="adm-btn adm-btn-primary" id="brAdd" type="button"><i class="bi bi-plus-lg"></i> Add branch</button></div>
+  </header>
+  <div class="adm-content">
+    <div class="adm-table-wrap">
+      <table class="adm-table adm-table-simple">
+        <thead><tr><th>Branch</th><th>Code</th><th>Contact</th><th>Centre Manager</th><th>Team</th><th>Status</th><th class="adm-col-action">Actions</th></tr></thead>
+        <tbody id="brBody"><tr><td colspan="7" class="adm-table-empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="fm-page-sub" style="margin-top:8px">A new branch starts ready to trade: passes, waiver, party rooms and packages, café and shop products. Add its Centre Manager on <a href="/admin/team">Team &amp; Roles</a>. A closed branch keeps all its records and can be opened again.</p>
+  </div>
+</main>
+{% endblock %}
+{% block adm_after %}
+<div class="adm-overlay-modal" id="brModal" style="display:none;">
+  <div class="fm-modal">
+    <div class="fm-modal-head"><span id="brTitle">Add branch</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('brModal')" aria-label="Close">×</button></div>
+    <div class="fm-modal-body">
+      <div class="adm-form-stack">
+        <div><label class="adm-form-label" for="brName">Branch name</label><input class="adm-form-control" id="brName" maxlength="120" placeholder="e.g. Funkey Monkey Kharadi"></div>
+        <div><label class="adm-form-label" for="brCode">Short code <span class="adm-text-secondary">(2–6 letters, on every bill number; cannot be changed later)</span></label><input class="adm-form-control" id="brCode" maxlength="6" placeholder="e.g. KHR" style="text-transform:uppercase"></div>
+        <div><label class="adm-form-label" for="brAddress">Address</label><input class="adm-form-control" id="brAddress" maxlength="500"></div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="brPhone">Phone</label><input class="adm-form-control" id="brPhone" maxlength="10" inputmode="numeric"></div>
+          <div><label class="adm-form-label" for="brGstin">GSTIN</label><input class="adm-form-control" id="brGstin" maxlength="15" style="text-transform:uppercase"></div>
+        </div>
+      </div>
+      <div class="fm-error" id="brError" role="alert"></div>
+    </div>
+    <div class="fm-modal-foot">
+      <button class="adm-btn adm-btn-secondary" type="button" onclick="fmCloseModal('brModal')">Cancel</button>
+      <button class="adm-btn adm-btn-primary" id="brSave" type="button"><i class="bi bi-check2"></i> Save</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts_extra %}
+<script>
+const $ = (id) => document.getElementById(id);
+let branches = [], users = [], editing = null;
+const ROLE_NAME = { manager: 'Centre Manager', staff: 'Front Desk', cafe_staff: 'Café Manager', retail_staff: 'Retail Staff' };
+
+function render() {
+  $('brBody').innerHTML = branches.length ? branches.map((b) => {
+    const team = users.filter((u) => u.firmId === b.id && u.active);
+    const managers = team.filter((u) => u.role === 'manager');
+    const counts = {};
+    team.forEach((u) => { counts[u.role] = (counts[u.role] || 0) + 1; });
+    return `<tr>
+      <td class="adm-fw-600">${escapeHtml(b.name)}<div class="fm-page-sub">${escapeHtml(b.address || '')}</div></td>
+      <td>${escapeHtml(b.code)}</td>
+      <td>${escapeHtml(b.phone || '—')}</td>
+      <td>${managers.length ? managers.map((m) => escapeHtml(m.name)).join(', ') : '<span class="fm-tag fm-tag-red">No manager yet</span>'}</td>
+      <td class="fm-page-sub">${Object.entries(counts).map(([r, n]) => `${n} ${escapeHtml(ROLE_NAME[r] || r)}`).join(' · ') || '—'}</td>
+      <td>${b.active ? '<span class="fm-tag fm-tag-green">Open</span>' : '<span class="fm-tag fm-tag-muted">Closed</span>'}</td>
+      <td class="adm-nowrap"><button class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${b.id}" type="button">Edit</button>
+        <button class="adm-btn adm-btn-secondary adm-btn-sm" data-toggle="${b.id}" type="button">${b.active ? 'Close' : 'Open again'}</button></td></tr>`;
+  }).join('') : '<tr><td colspan="7" class="adm-table-empty">No branches yet.</td></tr>';
+}
+
+async function load() {
+  try {
+    [branches, users] = await Promise.all([fmGet('/api/firms'), fmGet('/api/auth/users')]);
+  } catch (err) { showToast(err.message); return; }
+  render();
+}
+
+function openModal(b) {
+  editing = b || null;
+  $('brTitle').textContent = b ? `Edit ${b.name}` : 'Add branch';
+  $('brName').value = b ? b.name : '';
+  $('brCode').value = b ? b.code : '';
+  $('brCode').disabled = !!b;
+  $('brAddress').value = b ? (b.address || '') : '';
+  $('brPhone').value = b ? (b.phone || '') : '';
+  $('brGstin').value = b ? (b.gstin || '') : '';
+  $('brError').textContent = '';
+  fmOpenModal('brModal');
+  $('brName').focus();
+}
+
+$('brAdd').addEventListener('click', () => openModal(null));
+$('brBody').addEventListener('click', async (e) => {
+  const ed = e.target.closest('[data-edit]'), tg = e.target.closest('[data-toggle]');
+  if (ed) openModal(branches.find((b) => b.id === Number(ed.dataset.edit)));
+  if (tg) {
+    const b = branches.find((x) => x.id === Number(tg.dataset.toggle));
+    if (b.active && !confirm(`Close ${b.name}? Its staff can no longer work in it, but every record is kept and you can open it again.`)) return;
+    try { await fmSend(`/api/firms/${b.id}`, 'PATCH', { active: !b.active }); showToast(b.active ? 'The branch has been closed.' : 'The branch is open again.'); load(); }
+    catch (err) { showToast(err.message); }
+  }
+});
+$('brSave').addEventListener('click', async () => {
+  $('brError').textContent = '';
+  const body = { name: $('brName').value.trim(), address: $('brAddress').value.trim(),
+    phone: $('brPhone').value.trim(), gstin: $('brGstin').value.trim() };
+  try {
+    if (editing) await fmSend(`/api/firms/${editing.id}`, 'PATCH', body);
+    else {
+      body.code = $('brCode').value.trim().toUpperCase();
+      $('brSave').disabled = true;
+      await fmSend('/api/firms', 'POST', body);
+    }
+    fmCloseModal('brModal');
+    showToast(editing ? 'The branch has been saved.' : 'The branch is ready. Next, add its Centre Manager on Team & Roles.');
+    load();
+  } catch (err) { $('brError').textContent = err.message; }
+  finally { $('brSave').disabled = false; }
+});
+document.addEventListener('admin-session-ready', load);
+</script>
+{% endblock %}

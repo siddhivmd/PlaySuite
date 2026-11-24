@@ -2111,3 +2111,22 @@ document.addEventListener('admin-session-ready', () => {
     window._admRequestsPolling = true;
     startPolling(refreshCheckinRequestBadge, 20000);
 });
+
+// ── Meta AI Ads: leads nobody has replied to yet, on the sidebar link ────
+// The Admin counts every lead; a Centre Manager only their centre's -- so a
+// lead the Admin sends to a centre shows up here for its manager.
+async function refreshLeadsBadge() {
+    const badge = document.getElementById('admLeadsBadge');
+    if (!badge || !['super_admin', 'manager'].includes(getAdminRole())) return;
+    const data = await apiGet('/api/leads/count');
+    const waiting = data && typeof data.notReplied === 'number' ? data.notReplied : 0;
+    badge.textContent = waiting > 99 ? '99+' : String(waiting);
+    badge.hidden = waiting === 0;
+    badge.title = `${waiting} lead${waiting === 1 ? '' : 's'} not replied to yet`;
+}
+
+document.addEventListener('admin-session-ready', () => {
+    if (window._admLeadsPolling) return;
+    window._admLeadsPolling = true;
+    startPolling(refreshLeadsBadge, 60000);
+});
