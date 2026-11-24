@@ -1,0 +1,522 @@
+/* ============================================================
+   Funkey Monkey — Birthday party enquiries (the WhatsApp inbox).
+   Loaded only by admin/enquiries.html, and every selector is anchored on
+   an enq- class, so nothing here can restyle another screen of the portal.
+   Builds on the admin.css tokens and the fm-admin.css components.
+
+   Breakpoints follow admin.css (1279 / 1023 / 767 / 639 / 479 px):
+     ≥1024px  two panels side by side, each scrolling on its own.
+     ≤1279px  compact cards, tabs and filters above the inbox.
+     ≤1023px  one column; an open enquiry covers the screen, with a Back
+              button at the top and its actions in a bar at the bottom.
+   ============================================================ */
+
+/* Anything this page toggles with the hidden attribute stays hidden, even
+   where a rule below gives the element its own display value. */
+.enq-main [hidden],
+.enq-modal [hidden] { display: none !important; }
+
+/* The shared .adm-btn has no disabled look of its own; here a Save that has
+   nothing to save (or is saving) has to read as unavailable. */
+.enq-main .adm-btn:disabled,
+.enq-modal .adm-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+
+/* "2 overdue", "3 hrs overdue": always words and an icon, never colour alone. */
+.enq-overdue {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: var(--adm-red); font-size: .8rem; font-weight: 800; white-space: nowrap;
+}
+
+/* ── Tabs ─────────────────────────────────────────────────── */
+.enq-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.enq-tabs button:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: -3px; border-radius: 6px; }
+.enq-tab-count {
+  min-width: 24px; padding: 1px 8px; border-radius: 999px; background: #eef1f4;
+  color: var(--adm-text-secondary); font-size: .8rem; font-weight: 800;
+  font-variant-numeric: tabular-nums; text-align: center; line-height: 1.5;
+}
+.enq-tab-count:empty { display: none; }
+/* Overdue in this tab: a red alarm and a count, words for screen readers. */
+.enq-tab-alert {
+  display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px;
+  background: var(--adm-red-soft); color: var(--adm-red); font-size: .8rem; font-weight: 800;
+  font-variant-numeric: tabular-nums; line-height: 1.5;
+}
+.enq-tab-alert > .bi { font-size: .85em; }
+.enq-tabs button.active .enq-tab-count { background: var(--adm-accent-soft); color: #0a5c4c; }
+
+/* ── Filters ──────────────────────────────────────────────── */
+.enq-filter-count {
+  min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--adm-accent);
+  color: #fff; font-size: .8rem; font-weight: 800; line-height: 1.6; text-align: center;
+}
+
+/* ── Layout: the table, and the enquiry opened over it ────── */
+/* No overflow clipping here: the sheet's header row sticks to the top of the
+   window as the page scrolls, which clipping would stop. */
+.enq-list-panel {
+  background: var(--adm-surface); border: 1px solid var(--adm-border); border-radius: 12px;
+  min-width: 0;
+}
+.enq-detail-panel { display: none; min-width: 0; background: var(--adm-surface); }
+.enq-drawer-backdrop { display: none; }
+
+@media (min-width: 1024px) {
+  /* A panel on the right, over the table; the table stays where it was, so
+     closing the panel lands on the same row and scroll position. Below the
+     dialogs (2000) and toasts (3000). */
+  .enq-detail-panel.is-open {
+    display: block; position: fixed; top: 0; right: 0; bottom: 0; z-index: 1500;
+    width: min(760px, 62vw); overflow-y: auto; overscroll-behavior: contain;
+    border-left: 1px solid var(--adm-border); box-shadow: -18px 0 40px rgba(15, 23, 42, .16);
+  }
+  .enq-drawer-backdrop:not([hidden]) {
+    display: block; position: fixed; inset: 0; z-index: 1490; background: rgba(15, 23, 42, .28);
+  }
+  /* (Anchored on the panel: the plain .enq-dtop rule below hides the bar
+     everywhere else.) */
+  .enq-detail-panel .enq-dtop {
+    display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2;
+    min-height: 56px; padding: 6px 16px 6px 10px; background: var(--adm-surface);
+    border-bottom: 1px solid var(--adm-border);
+  }
+  .enq-detail-panel .enq-back {
+    display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 44px;
+    padding: 0 12px; border: 1px solid var(--adm-border); border-radius: var(--adm-r); background: var(--adm-surface);
+    color: var(--adm-text-primary); font: inherit; font-weight: 700; cursor: pointer;
+  }
+  .enq-detail-panel .enq-back:hover { border-color: var(--adm-accent); color: var(--adm-accent); }
+  .enq-detail-panel .enq-back:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 2px; }
+  .enq-detail-panel .enq-dtop-name { min-width: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .enq-detail-panel .enq-back-phone { display: none; }
+}
+@media (max-width: 1023.98px) {
+  .enq-back-desk { display: none; }
+}
+
+/* ── The list: the portal's table style, one line per row ─── */
+/* The panel holds the search bar and the table, like the other screens'
+   white panels. The table is as wide as the panel and as long as the list
+   (the page scrolls, never a box inside it); every row is one line, a long
+   value ends in "..." (in full on hover and in the enquiry panel), and on a
+   narrower screen the least needed columns drop out so nothing wraps. */
+.enq-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 14px 16px; border-bottom: 1px solid var(--adm-border);
+}
+.enq-search { position: relative; flex: 1 1 260px; min-width: 0; }
+.enq-search .adm-form-control { width: 100%; padding-left: 38px; }
+.enq-search-icon {
+  position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+  color: var(--adm-text-secondary); pointer-events: none;
+}
+.enq-source-filter { flex: 0 0 auto; }
+.enq-source-filter .adm-form-select { min-width: 190px; }
+.enq-filter-toggle { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; }
+.enq-filter-more { display: none; flex: 1 1 100%; }
+.enq-filter-more.is-open {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: end;
+  padding-top: 12px; border-top: 1px dashed var(--adm-border);
+}
+.enq-filter-more .adm-form-control, .enq-filter-more .adm-form-select { width: 100%; min-width: 0; }
+.enq-filter-more .enq-filter-clear { grid-column: 1 / -1; justify-self: start; }
+
+.enq-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.enq-table th, .enq-table td {
+  padding: 12px 14px; font-size: .95rem; text-align: left; vertical-align: middle;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.enq-table thead th {
+  background: #f8fafc; border-bottom: 2px solid var(--adm-border);
+  font-weight: 700; color: var(--adm-text-secondary);
+}
+.enq-table tbody tr { border-bottom: 1px solid var(--adm-border); }
+.enq-table tbody tr:last-child { border-bottom: 0; }
+/* Column widths; Enquiry takes the rest of the row. */
+.enq-w-num { width: 80px; }
+.enq-w-cust { width: 170px; }
+.enq-w-phone { width: 160px; }
+.enq-w-src { width: 172px; }
+.enq-w-status { width: 162px; }
+.enq-w-party { width: 180px; }
+.enq-w-recv { width: 150px; }
+.enq-w-mgr { width: 160px; }
+.enq-table .enq-col-num, .enq-table .enq-td-num { text-align: center; color: var(--adm-text-secondary); }
+
+.enq-list { transition: opacity .15s ease; }
+.enq-list-panel.is-loading .enq-list { opacity: .55; }
+.enq-tr { cursor: pointer; }
+.enq-tr > td { transition: background-color .12s ease; }
+.enq-tr:hover > td { background: #f8fafc; }
+.enq-tr.is-selected > td { background: var(--adm-accent-soft); }
+.enq-tr.is-selected > td:first-child { box-shadow: inset 3px 0 0 var(--adm-accent); }
+
+.enq-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enq-preview { color: var(--adm-text-secondary); }
+.enq-muted { color: var(--adm-text-muted, #8a94a3); }
+.enq-num { font-variant-numeric: tabular-nums; }
+.enq-pill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; white-space: nowrap; }
+.enq-pill > .bi { font-size: .9em; }
+.enq-table .fm-tag { font-size: .82rem; }
+.enq-table .fm-tag-muted { color: var(--adm-text-secondary); }
+.enq-table .enq-src { max-width: 100%; overflow: hidden; }
+.enq-table .enq-src > span { overflow: hidden; text-overflow: ellipsis; }
+.enq-table .enq-src.enq-src-icon { display: none; }
+
+/* The name is the row's button: Tab reaches it, Enter opens the enquiry. */
+.enq-row {
+  display: flex; align-items: center; gap: 7px; width: 100%; max-width: 100%; padding: 0; border: 0;
+  background: none; color: var(--adm-text-primary); font: inherit; text-align: left; cursor: pointer;
+}
+.enq-row:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 3px; border-radius: 4px; }
+.enq-row-name { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enq-tr.is-unseen .enq-row-name { font-weight: 800; }
+.enq-unseen-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--adm-accent); }
+.enq-dbadges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.enq-dbadges .fm-tag, .enq-modal .fm-tag { font-size: .8rem; }
+.enq-dbadges .fm-tag-muted { color: var(--adm-text-secondary); }
+
+/* Empty, error and loading rows span the table. */
+.enq-state > td { padding: 28px 16px; white-space: normal; text-align: center; cursor: default; }
+.enq-skel-row > td { height: 49px; }
+.enq-skel-row > td .enq-skel { height: 10px; }
+
+/* The columns that drop out first, so Enquiry always keeps room: Party, then
+   Mobile, then S. No., then Assigned to; on a phone the table keeps Name, the
+   source's icon and Status. All of it is in the enquiry panel. */
+@media (max-width: 1799.98px) {
+  .enq-col-party, .enq-td-party, .enq-w-party { display: none; }
+}
+@media (max-width: 1599.98px) {
+  .enq-col-phone, .enq-td-phone, .enq-w-phone { display: none; }
+}
+@media (max-width: 1365.98px) {
+  .enq-col-num, .enq-td-num, .enq-w-num { display: none; }
+}
+@media (max-width: 1279.98px) {
+  .enq-col-mgr, .enq-td-mgr, .enq-w-mgr { display: none; }
+}
+@media (max-width: 1199.98px) {
+  .enq-w-cust { width: 150px; }
+  .enq-w-src { width: 160px; }
+  .enq-w-status { width: 155px; }
+  .enq-w-recv { width: 140px; }
+  .enq-table th, .enq-table td { padding-left: 12px; padding-right: 12px; }
+}
+@media (max-width: 767.98px) {
+  .enq-toolbar { padding: 12px; }
+  .enq-search { flex-basis: 100%; }
+  .enq-source-filter { flex: 1 1 0; min-width: 0; }
+  .enq-source-filter .adm-form-select { width: 100%; min-width: 0; }
+  .enq-filter-more.is-open { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .enq-col-prev, .enq-td-prev, .enq-w-prev,
+  .enq-col-recv, .enq-td-recv, .enq-w-recv { display: none; }
+  .enq-w-cust { width: auto; }
+  .enq-w-src { width: 52px; }
+  .enq-w-status { width: 150px; }
+  .enq-table th, .enq-table td { padding: 12px 10px; }
+  .enq-table .enq-src:not(.enq-src-icon) { display: none; }
+  /* The icons say which source; the header word stays for screen readers. */
+  .enq-th-src { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .enq-table .enq-src.enq-src-icon { display: inline-flex; padding: 4px 7px; }
+}
+/* Contacted / Quoted. The accent's own hover shade (admin.css) on its soft
+   tint: the plain accent is 4.47:1 there, just under AA for small text. */
+.fm-tag.enq-tag-teal { background: var(--adm-accent-soft); color: #0a5c4c; }
+
+.enq-list-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; border-top: 1px solid var(--adm-border);
+}
+.enq-state .fm-empty p { margin: 0 0 12px; overflow-wrap: anywhere; }
+
+/* ── Loading skeletons ────────────────────────────────────── */
+.enq-skel {
+  display: block; height: 12px; border-radius: 6px;
+  background: linear-gradient(90deg, #eef1f4 0%, #f8f9fb 40%, #eef1f4 80%);
+  background-size: 200% 100%;
+  animation: enq-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes enq-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .enq-skel { animation: none; }
+  .enq-list { transition: none; }
+}
+.enq-skel-w90 { width: 90%; }
+.enq-skel-w60 { width: 60%; }
+.enq-skel-w40 { width: 40%; }
+.enq-skel-title { height: 22px; width: 55%; }
+.enq-skel-block { height: 96px; }
+.enq-skel-bubble { height: 44px; width: 62%; border-radius: 14px; }
+.enq-skel-right { justify-self: end; }
+.enq-dskel { display: grid; gap: 12px; padding: 20px; }
+
+/* ── Detail panel ─────────────────────────────────────────── */
+.enq-placeholder {
+  display: grid; place-items: center; align-content: center; gap: 6px; min-height: 100%;
+  padding: 32px 20px; text-align: center; color: var(--adm-text-secondary);
+}
+.enq-placeholder .bi { font-size: 2.2rem; color: var(--adm-text-muted); }
+.enq-placeholder p { margin: 0; font-weight: 600; }
+.enq-state-box { padding: 24px 16px; }
+.enq-state-box .fm-empty p { margin: 0 0 12px; overflow-wrap: anywhere; }
+
+.enq-dtop { display: none; }
+.enq-dhead { padding: 18px 20px 4px; min-width: 0; }
+.enq-dname { margin: 0 0 8px; font-size: 1.35rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.enq-dname:focus { outline: none; }
+.enq-dname:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 2px; border-radius: 4px; }
+.enq-dbadges { margin-bottom: 10px; }
+.enq-dmeta { display: grid; gap: 5px; font-size: .92rem; color: var(--adm-text-secondary); }
+.enq-dmeta-line { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.enq-dmeta-line > .bi { flex: none; margin-top: 2px; }
+.enq-dmeta-line > span { min-width: 0; overflow-wrap: anywhere; }
+.enq-dmeta-line strong { color: var(--adm-text-primary); }
+
+.enq-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 16px;
+  border-bottom: 1px solid var(--adm-border);
+}
+.enq-actions:empty { display: none; }
+.enq-label-short { display: none; }
+
+.enq-sec { padding: 16px 20px; border-bottom: 1px solid var(--adm-border); min-width: 0; }
+.enq-sec-title {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 10px;
+  font-size: .8rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--adm-text-secondary);
+}
+.enq-sec-title .fm-page-sub { text-transform: none; letter-spacing: 0; font-size: .85rem; }
+
+/* Enquiry details form: the name on its own line, date and children side by
+   side, the notes under them. Kept to a readable width on a wide screen. */
+.enq-form { max-width: 720px; }
+.enq-form-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.enq-field-wide { grid-column: 1 / -1; }
+.enq-form textarea.adm-form-control { min-height: 88px; resize: vertical; }
+.enq-form-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
+.enq-form-status { font-size: .85rem; color: var(--adm-text-secondary); }
+.enq-form .adm-form-control:disabled { background: #f8fafc; color: var(--adm-text-secondary); }
+
+/* Conversation */
+.enq-chat {
+  display: flex; flex-direction: column; gap: 6px; min-height: 140px; max-height: min(60vh, 520px);
+  overflow-y: auto; overscroll-behavior: contain; padding: 12px;
+  border: 1px solid var(--adm-border); border-radius: 12px; background: #eef3f1;
+}
+.enq-chat:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 2px; }
+.enq-chat-empty { margin: auto; color: var(--adm-text-secondary); font-weight: 600; }
+.enq-day { align-self: center; margin: 8px 0 2px; }
+.enq-day > span {
+  display: inline-block; padding: 2px 10px; border-radius: 999px; background: #fff;
+  border: 1px solid var(--adm-border); font-size: .8rem; font-weight: 700; color: var(--adm-text-secondary);
+}
+.enq-msg { display: flex; flex-direction: column; max-width: min(85%, 520px); min-width: 0; }
+.enq-msg-in { align-self: flex-start; align-items: flex-start; }
+.enq-msg-out { align-self: flex-end; align-items: flex-end; }
+.enq-bubble {
+  max-width: 100%; min-width: 0; padding: 8px 12px; border-radius: 14px;
+  background: #fff; border: 1px solid var(--adm-border); overflow-wrap: anywhere;
+}
+.enq-msg-in .enq-bubble { border-top-left-radius: 4px; }
+.enq-msg-out .enq-bubble { background: #dcf3ea; border-color: #b8e2d2; border-top-right-radius: 4px; }
+.enq-msg-who { margin-bottom: 2px; font-size: .8rem; font-weight: 800; color: #0a5c4c; }
+.enq-msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.enq-msg-label { color: var(--adm-text-secondary); font-style: italic; }
+.enq-msg-meta {
+  display: flex; align-items: center; gap: 4px; margin-top: 2px; padding: 0 4px;
+  font-size: .8rem; color: var(--adm-text-secondary); font-variant-numeric: tabular-nums;
+}
+.enq-msg-failed { color: var(--adm-red); font-weight: 700; }
+a.enq-media-img { display: block; margin: 2px 0 6px; border-radius: 10px; overflow: hidden; line-height: 0; }
+.enq-media-img img { display: block; width: 220px; max-width: 100%; height: 160px; object-fit: cover; background: #e5e7eb; }
+a.enq-media-chip, button.enq-media-chip {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 44px;
+  margin: 2px 0 6px; padding: 8px 12px; border-radius: 10px; background: #f8fafc;
+  border: 1px solid var(--adm-border); color: var(--adm-text-primary); font-weight: 600;
+  font: inherit; font-weight: 600; cursor: pointer; text-align: left;
+}
+a.enq-media-chip:hover, button.enq-media-chip:hover { border-color: var(--adm-accent); }
+button.enq-media-chip:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: 2px; }
+.enq-media-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enq-media-missing { display: flex; align-items: flex-start; gap: 8px; color: var(--adm-text-secondary); font-style: italic; }
+.enq-media-missing > .bi { flex: none; margin-top: 2px; }
+
+/* Notes */
+.enq-notes { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.enq-note { padding: 10px 12px; border-radius: 10px; background: var(--fm-banana-soft); border: 1px solid #f0d68a; min-width: 0; }
+.enq-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.enq-note-meta { margin-top: 4px; font-size: .8rem; color: var(--adm-text-secondary); }
+.enq-note-form textarea.adm-form-control { min-height: 72px; resize: vertical; }
+
+/* Collapsible sections */
+.enq-more { border-bottom: 1px solid var(--adm-border); }
+.enq-more > summary {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 12px 20px;
+  font-weight: 700; cursor: pointer; list-style: none;
+}
+.enq-more > summary::-webkit-details-marker { display: none; }
+.enq-more > summary::after {
+  content: "\f282"; font-family: bootstrap-icons; margin-left: auto; color: var(--adm-text-secondary);
+  transition: transform .15s ease;
+}
+.enq-more[open] > summary::after { transform: rotate(180deg); }
+.enq-more > summary:hover { background: #f8fafc; }
+.enq-more > summary:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: -3px; }
+.enq-more-body { padding: 0 20px 16px; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .enq-more > summary::after { transition: none; } }
+.enq-timeline li { grid-template-columns: 40px minmax(0, 1fr); align-items: start; }
+.enq-timeline .fm-tl-title { font-weight: 600; overflow-wrap: anywhere; }
+.enq-timeline li.enq-tl-empty { display: block; color: var(--adm-text-secondary); }
+
+/* ── Dialogs ──────────────────────────────────────────────── */
+.enq-modal-title { margin: 0; font-size: inherit; font-weight: inherit; line-height: 1.3; }
+.enq-modal .fm-modal-close { min-width: 44px; min-height: 44px; margin: -10px -12px -10px 0; border-radius: var(--adm-r); }
+.enq-modal .fm-modal-close:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: -3px; }
+.enq-dialog-lead { margin: 0 0 14px; color: var(--adm-text-secondary); overflow-wrap: anywhere; }
+.enq-dialog-field { margin-bottom: 14px; }
+.enq-hint { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; font-size: .85rem; color: var(--adm-text-secondary); }
+.enq-hint > .bi { flex: none; margin-top: 2px; }
+.enq-hint-accent { color: #0a5c4c; font-weight: 600; }
+.enq-hint-warn { padding: 8px 10px; border-radius: 8px; background: var(--adm-yellow-soft); color: var(--adm-yellow); font-weight: 600; }
+.enq-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.enq-check input { flex: none; width: 20px; height: 20px; accent-color: var(--adm-accent); }
+.enq-confirm-text { margin: 4px 0 8px; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
+.enq-dialog-sec { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--adm-border); }
+.enq-dialog-sec:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+/* A block, not a flex row: a long title then wraps under its own words
+   instead of leaving the icon alone on the first line. */
+.enq-dialog-sec-title { margin: 0 0 10px; font-size: 1rem; font-weight: 800; line-height: 1.35; }
+.enq-dialog-sec-title > .bi { margin-right: 6px; }
+.enq-dialog-sec-title > .fm-sim-badge { margin-left: 6px; vertical-align: 2px; }
+.enq-pair { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.enq-status-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.enq-status-list li { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.enq-ok { color: var(--adm-green); }
+.enq-off { color: var(--adm-red); }
+.enq-copy-row { display: flex; gap: 8px; }
+.enq-copy-row .adm-form-control { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9rem; }
+.enq-sim-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.enq-sim-foot .fm-error { margin: 0 auto 0 0; }
+.enq-sim-result { font-size: .9rem; font-weight: 600; color: var(--adm-text-secondary); }
+
+/* ── Lead sources ─────────────────────────────────────────── */
+/* Where an enquiry came from: the source's icon and its name, in the same
+   neutral grey for every source (colour is kept for the status, which is
+   what needs acting on). */
+.enq-src {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+  font-size: .78rem; font-weight: 700; line-height: 1.5; white-space: nowrap;
+  background: #f1f3f5; color: #374151;
+}
+.enq-src > .bi { font-size: .9em; color: var(--adm-text-secondary); }
+
+
+/* "Simulate a lead": a small menu under its button. */
+.enq-sim-menu { position: relative; }
+.enq-sim-caret { font-size: .8em; }
+.enq-sim-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 340px; max-width: calc(100vw - 32px);
+  padding: 6px; border-radius: 12px; background: var(--adm-surface); border: 1px solid var(--adm-border);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, .16); display: grid; gap: 2px;
+}
+.enq-sim-head { margin: 4px 6px 8px; font-size: .82rem; color: var(--adm-text-secondary); line-height: 1.4; }
+.enq-sim-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px;
+  border: 0; border-radius: 8px; background: none; color: var(--adm-text-primary);
+  font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+}
+.enq-sim-item:hover, .enq-sim-item:focus-visible { background: #f1f5f9; outline: none; }
+.enq-sim-item:focus-visible { box-shadow: inset 0 0 0 2px var(--adm-accent); }
+.enq-sim-item .enq-src { flex: none; min-width: 118px; }
+.enq-sim-label { min-width: 0; }
+.enq-sim-sep { height: 1px; margin: 4px 6px; background: var(--adm-border); }
+.enq-sim-clear { color: var(--adm-red); }
+.enq-sim-clear > .bi { width: 118px; text-align: center; }
+
+/* Lead details: where the lead came from and every answer on the form. */
+.enq-lead-dl { margin-bottom: 4px; }
+.enq-lead-sub {
+  margin: 12px 0 6px; font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--adm-text-secondary);
+}
+.enq-lead-review { margin: 0 0 10px; }
+
+/* ── Tablet and phone: one column ─────────────────────────── */
+@media (max-width: 1023.98px) {
+  /* The open enquiry covers the whole screen, above the topbar and the
+     sidebar drawer but below dialogs (2000) and toasts (3000). The list stays
+     where it was underneath, so Back returns to the same scroll position. */
+  .enq-detail-panel.is-open {
+    display: block; position: fixed; inset: 0; z-index: 1500;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  body.enq-detail-open { overflow: hidden; }
+  .enq-dtop {
+    display: flex; align-items: center; gap: 6px; position: sticky; top: 0; z-index: 2;
+    min-height: 56px; padding: 6px 12px 6px 8px; background: var(--adm-surface);
+    border-bottom: 1px solid var(--adm-border);
+  }
+  .enq-back {
+    display: inline-flex; align-items: center; gap: 2px; flex: none; min-height: 44px; min-width: 44px;
+    padding: 0 12px 0 6px; border: 0; border-radius: var(--adm-r); background: none;
+    color: var(--adm-accent); font: inherit; font-weight: 700; cursor: pointer;
+  }
+  .enq-back:hover { background: var(--adm-accent-soft); }
+  .enq-back:focus-visible { outline: 3px solid var(--adm-accent); outline-offset: -3px; }
+  .enq-dtop-name { min-width: 0; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .enq-dhead, .enq-sec { padding-left: 16px; padding-right: 16px; }
+  .enq-more > summary { padding-left: 16px; padding-right: 16px; }
+  .enq-more-body { padding-left: 16px; padding-right: 16px; }
+
+  /* The actions sit in a bar at the bottom of the screen, within thumb reach. */
+  .enq-actions {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: var(--adm-surface); border-top: 1px solid var(--adm-border);
+    box-shadow: 0 -6px 18px rgba(17, 24, 39, .08);
+  }
+  .enq-actions .adm-btn {
+    flex-direction: column; gap: 2px; min-width: 0; min-height: 56px; padding: 6px 4px;
+    font-size: .85rem; line-height: 1.2;
+  }
+  .enq-actions .adm-btn .bi { font-size: 1.15rem; }
+  .enq-label-long { display: none; }
+  .enq-label-short { display: inline; }
+}
+
+/* Small laptops and below: the tabs without their icons. */
+@media (max-width: 1279.98px) {
+  .enq-tabs button { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .enq-tabs button > .bi { display: none; }
+  .enq-tab-count { min-width: 22px; padding: 1px 6px; }
+
+}
+
+
+@media (max-width: 639.98px) {
+}
+
+@media (max-width: 519.98px) {
+  .enq-pair { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 479.98px) {
+  /* The topbar's Settings button keeps its icon and its accessible name. */
+  .enq-btn-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+    white-space: nowrap; border: 0; padding: 0; margin: -1px;
+  }
+  .enq-dname { font-size: 1.2rem; }
+  .enq-msg { max-width: 92%; }
+}
+
+/* In the table the source is plain text with its icon, like the other
+   columns; only the status is a coloured label. */
+.enq-table .enq-src {
+  padding: 0; border-radius: 0; background: none; color: var(--adm-text-primary);
+  font-size: .95rem; font-weight: 500;
+}

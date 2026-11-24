@@ -156,6 +156,45 @@ class BaseConfig:
     SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
     SMTP_FROM = os.environ.get("SMTP_FROM", "")
 
+    # ---- Birthday party enquiries (WhatsApp inbox via Periskope) ----
+    # Off switch for the whole module: false hides the menu item and the Overview card,
+    # stops the polling, and every enquiry page, API and webhook answers 404.
+    ENQUIRIES_ENABLED = os.environ.get("ENQUIRIES_ENABLED", "true").lower() != "false"
+    # Periskope -> Settings -> Integrations -> Webhooks -> Signing Key. Without it the
+    # webhook refuses everything (503).
+    PERISKOPE_SIGNING_KEY = os.environ.get("PERISKOPE_SIGNING_KEY", "")
+    # Periskope -> Settings -> Integrations -> API. Optional in phase 1 (contact names).
+    PERISKOPE_API_KEY = os.environ.get("PERISKOPE_API_KEY", "")
+    # The central business number as Periskope knows it: country code + number, digits
+    # only (e.g. 919876512340). Messages on any other number of the workspace are ignored.
+    PERISKOPE_PHONE = os.environ.get("PERISKOPE_PHONE", "")
+    # Optional: ignore events from any other Periskope workspace.
+    PERISKOPE_ORG_ID = os.environ.get("PERISKOPE_ORG_ID", "")
+    PERISKOPE_API_BASE = os.environ.get("PERISKOPE_API_BASE", "https://api.periskope.app/v1")
+    # The "send a test message" tool and the "Simulate a lead" menu. Always on in
+    # development, tests and DEMO=1; on a real server only when this is true on purpose.
+    ENQUIRY_SIMULATOR_ALLOWED = os.environ.get("ENQUIRY_SIMULATOR_ALLOWED", "false").lower() == "true"
+
+    # ---- Lead sources (Facebook / Instagram / Messenger / Google Ads / agencies) ----
+    # The birthday enquiries' Meta webhook (/webhooks/meta) uses the same Meta app and
+    # Page as the Leads page, so META_APP_SECRET, META_PAGE_ACCESS_TOKEN and
+    # META_GRAPH_VERSION are the ones defined above. When META_APP_SECRET is set, every
+    # POST to /webhooks/meta must carry a valid X-Hub-Signature-256; when blank it is
+    # refused (503) unless the enquiry simulator is allowed. For Messenger names the Page
+    # token also needs pages_messaging.
+    # Any random string; type the same one into the Meta app's webhook "Verify token"
+    # for the callback https://<server>/webhooks/meta.
+    META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")
+    # The "Key" typed into the Google Ads lead form's webhook. Blank is accepted only
+    # while the enquiry simulator is allowed.
+    GOOGLE_LEAD_KEY = os.environ.get("GOOGLE_LEAD_KEY", "")
+    # WhatsApp numbers of party agencies, comma-separated, each optionally followed by
+    # =Agency name: "919900000001=PartyWala Agency, 919900000002". A message from one
+    # of these is read as a list of leads (one enquiry per person), not as a customer.
+    AGENCY_NUMBERS = os.environ.get("AGENCY_NUMBERS", "")
+    # Where files kept with an enquiry (an agency's Excel sheet) are stored.
+    ENQUIRY_MEDIA_DIR = os.environ.get("ENQUIRY_MEDIA_DIR", "") or str(ROOT_DIR / "instance" / "enquiry_media")
+
 
 
 class DevelopmentConfig(BaseConfig):

@@ -139,6 +139,34 @@ kid out; a manager's manual exit still works).
 
 ---
 
+## Birthday enquiries — lead sources (`app/blueprints/enquiries.py`)
+
+Webhooks (no sign-in). With `ENQUIRIES_ENABLED=false` every route below answers 404.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/webhooks/periskope` | `x-periskope-signature` (PERISKOPE_SIGNING_KEY) | WhatsApp `message.created`. A message from an `AGENCY_NUMBERS` number → one enquiry per person / sheet row (`{"result": "agency", "enquiries": n}`) |
+| GET | `/webhooks/meta` | `hub.verify_token` = META_VERIFY_TOKEN | Subscription handshake: echoes `hub.challenge`, else 403 |
+| POST | `/webhooks/meta` | `X-Hub-Signature-256` (META_APP_SECRET) | `object: page` (leadgen + Messenger) and `object: instagram` (DMs). 401 bad signature; 503 without a secret unless the simulator is allowed; 200 `EVENT_RECEIVED`; 500 → Meta retries; idempotent |
+| POST, OPTIONS | `/webhooks/google-leads` | `google_key` = GOOGLE_LEAD_KEY (constant-time) | Google Ads lead form. 200 `{}`; 401 `{"message": "Invalid google_key."}`; 400 not an object / no `lead_id`; CORS on this route only; `google_key` never stored |
+
+Staff API (Super Admin and Branch Managers; visibility as for every enquiry).
+
+| Method | Path | Who | Notes |
+|---|---|---|---|
+| GET | `/api/enquiries?source=` | STAFF | Source filter: `whatsapp`, `facebook_form`, `instagram_form`, `messenger`, `instagram_dm`, `google_form`, `agency`. Rows carry `source`, `sourceLabel`, `needsReview`, `agencyName`, `formName` |
+| GET | `/api/enquiries/summary` | STAFF | Adds `sources: {whatsapp: n, facebook_form: n, …}`: how many enquiries this person can see came from each source (the counts in the Source dropdown) |
+| GET | `/api/enquiries/<id>` | STAFF | Adds `lead: {formName, campaignName, adName, agencyName, answers:[{question, answer}]}`, `contact.channel`; messages carry `channel`, `hasFile` |
+| GET | `/api/enquiries/<id>/messages/<mid>/file` | STAFF | Download a kept file (an agency's sheet) |
+| POST | `/api/enquiries/simulate/<kind>` | Super Admin, simulator allowed (else 404; managers 403) | `whatsapp`, `facebook_form`, `instagram_form`, `messenger`, `instagram_dm`, `agency_text`, `agency_excel` → `{enquiryId, enquiryIds, label, name}`; `google_form` → `{mode: "browser", webhookUrl, body, leadId}` for the browser to post |
+| GET | `/api/enquiries/simulate/lookup?leadId=sample-…` | as above | The enquiry a sample Google lead became |
+| POST | `/api/enquiries/simulate/clear` | as above | Deletes simulated data only → `{removedEnquiries, removedMessages}` |
+
+New nullable columns (added by `_ensure_schema` to an existing database): `birthday_enquiries.source`
+(existing rows set to `whatsapp`), `external_id` (unique), `form_name`, `campaign_name`, `ad_name`,
+`form_answers_json`, `agency_name`, `needs_review`; `wa_contacts.channel`, `external_id` (unique);
+`wa_messages.channel`, `stored_file`.
+
 ## Database changes (migrations)
 
 No existing table was dropped or rewritten. Everything below is **new** and is created by

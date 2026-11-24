@@ -17,6 +17,7 @@ from .config import DevelopmentConfig
 from .extensions import db
 from . import models  # noqa: F401  (import so tables register on db.metadata)
 from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
+from . import enquiry_models  # noqa: F401  (birthday party enquiries: new tables only)
 from . import lead_models  # noqa: F401  (Leads tables)
 
 
@@ -260,6 +261,21 @@ def _ensure_schema(app):
         # Waivers name each kid they cover (NULL = an older, name-only one).
         ("waiver_signatures", "child_ids_json", "TEXT NULL"),
         ("waiver_signatures", "request_id", "INT NULL"),
+        # Birthday enquiries from every lead source (services.lead_ingest).
+        # NULL everywhere reads as "WhatsApp, as before"; the source of the
+        # enquiries already on file is set to whatsapp once, below.
+        ("birthday_enquiries", "source", "VARCHAR(20) NULL"),
+        ("birthday_enquiries", "external_id", "VARCHAR(191) NULL"),
+        ("birthday_enquiries", "form_name", "VARCHAR(200) NULL"),
+        ("birthday_enquiries", "campaign_name", "VARCHAR(200) NULL"),
+        ("birthday_enquiries", "ad_name", "VARCHAR(200) NULL"),
+        ("birthday_enquiries", "form_answers_json", "TEXT NULL"),
+        ("birthday_enquiries", "agency_name", "VARCHAR(200) NULL"),
+        ("birthday_enquiries", "needs_review", "TINYINT(1) NULL"),
+        ("wa_contacts", "channel", "VARCHAR(12) NULL"),
+        ("wa_contacts", "external_id", "VARCHAR(191) NULL"),
+        ("wa_messages", "channel", "VARCHAR(12) NULL"),
+        ("wa_messages", "stored_file", "VARCHAR(255) NULL"),
         # Private and shared (non-private) parties: the kind on each booking
         # (backfilled once from its package, see after_add below), the
         # branch's shared play area room, and how many shared parties a slot
@@ -293,6 +309,11 @@ def _ensure_schema(app):
         ("package_purchases", "ix_package_purchases_firm_child", ("firm_id", "child_id"), False),
         # Reception finds a family by its alternate number too.
         ("customers", "ix_customers_alt_phone", ("alt_phone",), False),
+        # Lead sources: the same names the models declare, so a fresh
+        # database (create_all) already has them and nothing is doubled.
+        ("birthday_enquiries", "ix_birthday_enquiries_source", ("source",), False),
+        ("birthday_enquiries", "ux_birthday_enquiries_external_id", ("external_id",), True),
+        ("wa_contacts", "ux_wa_contacts_external_id", ("external_id",), True),
         # Meta AI Ads: the source filter.
         ("leads", "ix_leads_source", ("source",), False),
     ]
@@ -313,6 +334,10 @@ def _ensure_schema(app):
         ("system_config", "new_features"): (
             "UPDATE system_config SET new_features = 1 "
             "WHERE firm_id = (SELECT id FROM firms WHERE code = 'FKM')"
+        ),
+        # Every enquiry before lead sources came in on WhatsApp.
+        ("birthday_enquiries", "source"): (
+            "UPDATE birthday_enquiries SET source = 'whatsapp' WHERE source IS NULL"
         ),
         # Old lead statuses -> reply status + outcome, once:
         # NEW -> NOT_REPLIED; CONTACTED/QUOTED -> REPLIED;
@@ -517,6 +542,7 @@ def _register_blueprints(app):
     from .blueprints.fm_party import party_bp
     from .blueprints.fm_payments import payments_bp
     from .blueprints.fm_pos import pos_bp
+    from .blueprints.enquiries import enquiries_bp
     from .blueprints.memberships import memberships_bp
     from .blueprints.leads import leads_bp
 
@@ -543,6 +569,7 @@ def _register_blueprints(app):
         party_bp,
         payments_bp,
         pos_bp,
+        enquiries_bp,
         memberships_bp,
         leads_bp,
     ):

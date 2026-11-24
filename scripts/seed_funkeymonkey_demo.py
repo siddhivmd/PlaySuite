@@ -169,6 +169,16 @@ class Demo:
         self.call("POST", "/api/auth/active-firm", "super_admin", {"firmId": self.firm.id})
         print(f"  branch + {len(ACCOUNTS)} accounts")
 
+    def enquiries(self):
+        """Birthday enquiries from every lead source (scripts/seed_demo_enquiries.py)."""
+        from app.models import AdminUser
+        from seed_demo_enquiries import seed_enquiries
+
+        manager = AdminUser.query.filter_by(role="manager", firm_id=self.firm.id).first()
+        count = seed_enquiries(self.client, self.tokens["super_admin"], self.firm.id,
+                               manager.id if manager else None)
+        print(f"  {count} birthday enquiries from every lead source")
+
     def sign_waivers(self):
         signed = 0
         for i, (parent, phone, email, kids) in enumerate(FAMILIES):
@@ -577,6 +587,7 @@ def main():
     demo.parties()
     demo.hour_packages()
     demo.redate_numbers()
+    demo.enquiries()
     demo.finish()
     print("\nDone. Start the demo server with:")
     print("  Windows (PowerShell):  $env:DEMO='1'; .venv\\Scripts\\flask --app wsgi run")
