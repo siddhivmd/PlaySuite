@@ -26,12 +26,12 @@ from ..security import (
 ASSIGNABLE_ROLES = (
     "manager", "staff", "kiosk",
     # Funkey Monkey operational roles (services.fm_common).
-    "gate_operator", "party_manager", "cafe_staff", "retail_staff", "accountant",
+    "cafe_staff", "retail_staff",
 )
 # A Branch Manager staffs their own branch: reception and the operational
 # roles, never another manager or a kiosk.
 MANAGER_CREATABLE_ROLES = (
-    "staff", "gate_operator", "party_manager", "cafe_staff", "retail_staff", "accountant",
+    "staff", "cafe_staff", "retail_staff",
 )
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")

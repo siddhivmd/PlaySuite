@@ -7,6 +7,7 @@
   <header class="adm-topbar">
     <div class="adm-topbar-title">Overview <span class="fm-page-sub" id="ovSub"></span></div>
     <div class="adm-topbar-actions">
+<label class="adm-nowrap" id="ovAllWrap" hidden style="align-self:center"><input type="checkbox" id="ovAll"> All centres</label>
       <label class="adm-visually-hidden" for="ovDate">Date</label>
       <input type="date" class="adm-form-control" id="ovDate" style="width:auto">
       <button class="adm-btn adm-btn-secondary" id="ovRefresh" type="button" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
@@ -103,7 +104,6 @@ const LINK_ROLES = {
   '/admin/parties': ['super_admin', 'manager', 'staff', 'party_manager'],
   '/admin/products': ['super_admin', 'manager', 'cafe_staff', 'retail_staff'],
   '/admin/pos': ['super_admin', 'manager', 'staff', 'cafe_staff', 'retail_staff'],
-  '/admin/messages': ['super_admin', 'manager'],
 };
 function canOpen(link) { return !LINK_ROLES[link] || LINK_ROLES[link].includes(getAdminRole()); }
 
@@ -193,15 +193,22 @@ function render(d) {
 
 async function load() {
   try {
-    render(await fmGet(`/api/fm/overview?date=${encodeURIComponent(dateInput.value || fmTodayIso())}`));
+    const all = document.getElementById('ovAll').checked ? '&scope=all' : '';
+    const d = await fmGet(`/api/fm/overview?date=${encodeURIComponent(dateInput.value || fmTodayIso())}${all}`);
+    render(d);
+    document.getElementById('ovSub').textContent = d.scope === 'all'
+      ? `All centres: ${d.branches.map((b) => `${b.name} ${fmMoney(b.net)}`).join(' · ')}` : '';
   } catch (e) {
     showToast(e.message);
   }
 }
 dateInput.addEventListener('change', load);
+document.getElementById('ovAll').addEventListener('change', load);
 document.getElementById('ovRefresh').addEventListener('click', load);
 let firstLoad = true;
 document.addEventListener('admin-session-ready', () => {
+  // Only the Admin sees every centre added together.
+  document.getElementById('ovAllWrap').hidden = getAdminRole() !== 'super_admin';
   // startPolling runs once straight away, then every 30s while today is shown.
   startPolling(() => {
     if (firstLoad || dateInput.value === fmTodayIso()) { firstLoad = false; return load(); }

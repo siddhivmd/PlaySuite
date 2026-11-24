@@ -8,6 +8,9 @@ svglib>=1.5
 requests>=2.31
 # Reads (and, for the lead simulator, writes) agency lead sheets (.xlsx).
 openpyxl>=3.1
+# Live updates on the Leads page (threading mode; brings
+# python-socketio, python-engineio and simple-websocket for websockets).
+Flask-SocketIO>=5.3
 
 # Production WSGI server (platform-specific)
 waitress>=3.0; platform_system == "Windows"

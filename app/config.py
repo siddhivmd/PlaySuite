@@ -114,6 +114,20 @@ class BaseConfig:
     # Settings. Check the current rate in WhatsApp Manager; this is an estimate.
     WHATSAPP_PRICE_PER_MESSAGE = float(os.environ.get("WHATSAPP_PRICE_PER_MESSAGE", "0.145"))
     WHATSAPP_MONTHLY_CAP = int(os.environ.get("WHATSAPP_MONTHLY_CAP", "1000"))
+    # ---- Leads from Meta lead-form ads (app/services/leads, docs/META_LEADS.md) ----
+    # MOCK_META_LEADS=true never calls Meta and turns on "Add test lead", so the
+    # page can be tried before the Facebook Page is connected. On unless false.
+    MOCK_META_LEADS = os.environ.get("MOCK_META_LEADS", "true").lower() != "false"
+    META_PAGE_ID = os.environ.get("META_PAGE_ID", "")
+    # A long-lived Page access token with leads_retrieval permission.
+    META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
+    # The Meta app's secret: Meta signs every lead webhook with it.
+    META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
+    # Any long random text, typed in the Meta app's webhook settings too.
+    META_LEADS_VERIFY_TOKEN = os.environ.get("META_LEADS_VERIFY_TOKEN", "")
+    META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v20.0")
+    # How often the safety check asks Meta for leads the webhook may have missed.
+    META_LEADS_SYNC_MINUTES = int(os.environ.get("META_LEADS_SYNC_MINUTES", "10") or 10)
     # Automatic sends (receipts at checkout and package sale, cancellation
     # notices) go out in a background thread so the counter isn't kept waiting
     # on Meta (services.background). The tests run them inline.
@@ -162,16 +176,15 @@ class BaseConfig:
     ENQUIRY_SIMULATOR_ALLOWED = os.environ.get("ENQUIRY_SIMULATOR_ALLOWED", "false").lower() == "true"
 
     # ---- Lead sources (Facebook / Instagram / Messenger / Google Ads / agencies) ----
-    # Meta app -> Settings -> Basic -> App secret. When set, every POST to /webhooks/meta
-    # must carry a valid X-Hub-Signature-256; when blank it is refused (503) unless the
-    # enquiry simulator is allowed.
-    META_APP_SECRET = os.environ.get("META_APP_SECRET", "")
-    # Any random string; type the same one into the Meta app's webhook "Verify token".
+    # The birthday enquiries' Meta webhook (/webhooks/meta) uses the same Meta app and
+    # Page as the Leads page, so META_APP_SECRET, META_PAGE_ACCESS_TOKEN and
+    # META_GRAPH_VERSION are the ones defined above. When META_APP_SECRET is set, every
+    # POST to /webhooks/meta must carry a valid X-Hub-Signature-256; when blank it is
+    # refused (503) unless the enquiry simulator is allowed. For Messenger names the Page
+    # token also needs pages_messaging.
+    # Any random string; type the same one into the Meta app's webhook "Verify token"
+    # for the callback https://<server>/webhooks/meta.
     META_VERIFY_TOKEN = os.environ.get("META_VERIFY_TOKEN", "")
-    # A Page access token with leads_retrieval and pages_messaging: reads lead form
-    # answers, form names and Messenger / Instagram profile names from the Graph API.
-    META_PAGE_ACCESS_TOKEN = os.environ.get("META_PAGE_ACCESS_TOKEN", "")
-    META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v21.0")
     # The "Key" typed into the Google Ads lead form's webhook. Blank is accepted only
     # while the enquiry simulator is allowed.
     GOOGLE_LEAD_KEY = os.environ.get("GOOGLE_LEAD_KEY", "")

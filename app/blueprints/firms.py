@@ -36,6 +36,21 @@ def list_firms():
     return jsonify([f.to_dict() for f in firms])
 
 
+@firms_bp.route("", methods=["POST"])
+@role_required("super_admin", firm_optional=True)
+def create_firm():
+    """Opens a new branch, set up and ready to trade (services.branches).
+    Only the Admin can; Centre Managers run one branch each."""
+    from ..services import branches
+
+    try:
+        firm = branches.create(request.get_json(silent=True) or {})
+    except branches.BranchError as exc:
+        db.session.rollback()
+        return jsonify({"error": exc.message}), exc.status
+    return jsonify(firm.to_dict()), 201
+
+
 @firms_bp.route("/<int:firm_id>", methods=["PATCH"])
 @role_required("super_admin", firm_optional=True)
 def update_firm(firm_id):
@@ -47,14 +62,25 @@ def update_firm(firm_id):
         return jsonify({"error": "This branch could not be found. Please refresh the page and try again."}), 404
 
     data = request.get_json(silent=True) or {}
-    if "name" in data:
-        name = (data.get("name") or "").strip()
-        if not name:
-            return jsonify({"error": "Please enter a branch name."}), 400
-        firm.name = name
-    for field in ("address", "phone", "gstin"):
-        if field in data:
-            setattr(firm, field, (data.get(field) or "").strip())
+    from ..services import branches
+
+    try:
+        if "name" in data:
+            name = branches._text(data, "name", "branch name", 120, required=True)
+            if Firm.query.filter(db.func.lower(Firm.name) == name.lower(), Firm.id != firm.id).first():
+                return jsonify({"error": "Another branch already has this name. Please choose a different one."}), 409
+            firm.name = name
+        if "address" in data:
+            firm.address = branches._text(data, "address", "address", 500)
+        if "phone" in data:
+            phone = branches._text(data, "phone", "phone number", 10)
+            if phone and not branches.PHONE_RE.match(phone):
+                return jsonify({"error": "Please enter a 10-digit phone number, or leave it blank."}), 400
+            firm.phone = phone
+        if "gstin" in data:
+            firm.gstin = branches._text(data, "gstin", "GSTIN", 15).upper()
+    except branches.BranchError as exc:
+        return jsonify({"error": exc.message}), exc.status
     if "active" in data:
         firm.active = bool(data["active"])
 

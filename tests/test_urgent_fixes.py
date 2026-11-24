@@ -170,7 +170,7 @@ def test_cancelled_visit_cannot_be_refunded_again_by_a_ticket_void(client, staff
     again = client.post(f"/api/tickets/{ticket['id']}/void",
                         json={"reason": "Left", "refundAmount": 799, "refundMethod": "cash"}, headers=manager)
     assert again.status_code == 409
-    assert "already void" in again.get_json()["error"]
+    assert "already been voided" in again.get_json()["error"]
 
 
 # ── Ledger ───────────────────────────────────────────────────────────────

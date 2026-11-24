@@ -272,7 +272,7 @@ def open_session_error(child, firm):
                                      GateTicket.entered_at.is_(None)).first()
     if unused is not None:
         return VisitError(
-            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}). Please scan it at the gate, "
+            409, f"{child.name} has an unused gate ticket ({unused.ticket_number}). Please use it at the gate, "
                  f"or void it before checking in another way.",
             code="KID_HAS_UNUSED_TICKET", checkinId=open_session.id,
         )
@@ -561,8 +561,15 @@ def gate_exit_guard(checkin, role):
     """A kid inside on a gate ticket or wristband leaves through the gate:
     the exit scan checks them out (and asks about the return gift there).
     A check-out by hand would mark them gone while still on the floor, so
-    only a manager may do it (a lost band, the scanner down)."""
+    only a manager may do it (a lost band, the scanner down).
+
+    With no gate (play starts at the sale), the Live Floor is where every
+    child is checked out, by anyone at the desk."""
     if role in ("super_admin", "manager"):
+        return
+    from .fm_common import get_settings
+
+    if get_settings(checkin.firm_id).play_starts_at_sale:
         return
     from ..fm_models import GateTicket
 
@@ -571,7 +578,7 @@ def gate_exit_guard(checkin, role):
     if inside is not None:
         raise VisitError(
             409, f"{checkin.child_name} came in on a gate ticket ({inside.ticket_number}). "
-                 "Please scan their ticket or wristband out at the gate.",
+                 "Please check them out at the gate with the parent's mobile number or the ticket number.",
             code="EXIT_AT_GATE",
         )
 

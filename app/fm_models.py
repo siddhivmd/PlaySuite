@@ -59,12 +59,19 @@ class FmSettings(db.Model):
 
     # Parties
     party_deposit_percent = db.Column(db.Integer, nullable=False, default=30)
+    # "percent" (of the total) or "fixed" (party_deposit_amount, e.g. Rs 5,000;
+    # never more than the total).
+    party_deposit_mode = db.Column(db.String(10), nullable=False, default="percent")
+    party_deposit_amount = db.Column(db.Integer, nullable=False, default=5000)
     party_hold_minutes = db.Column(db.Integer, nullable=False, default=15)
     party_min_days_ahead = db.Column(db.Integer, nullable=False, default=1)
     party_max_days_ahead = db.Column(db.Integer, nullable=False, default=120)
     party_free_cancel_days = db.Column(db.Integer, nullable=False, default=7)
     party_open_time = db.Column(db.String(5), nullable=False, default="10:00")
     party_close_time = db.Column(db.String(5), nullable=False, default="22:00")
+    # Shared (non-private) parties held in the shared play area at once, per
+    # time slot: they take no room of their own, so this is their only limit.
+    party_shared_per_slot = db.Column(db.Integer, nullable=False, default=4)
 
     # POS
     pos_allow_tab = db.Column(db.Boolean, nullable=False, default=True)
@@ -75,6 +82,19 @@ class FmSettings(db.Model):
     # The gate refuses an exit scan while the kid's family has an unpaid tab
     # (a manager's manual exit still lets them out).
     gate_hold_unpaid_tab = db.Column(db.Boolean, nullable=False, default=False)
+    # Play time starts when the ticket is bought: the sale enters every child
+    # straight away (no gate), and needs each child on a signed waiver first.
+    play_starts_at_sale = db.Column(db.Boolean, nullable=False, default=True)
+    # No longer used: wristbands were removed (no scanner hardware); the
+    # column stays so existing databases keep working.
+    use_wristbands = db.Column(db.Boolean, nullable=False, default=True)
+    # The branch's UPI ID (HDFC merchant VPA) and payee name: the counters show
+    # a QR for the exact bill amount when UPI is chosen.
+    upi_vpa = db.Column(db.String(100), nullable=False, default="")
+    upi_payee_name = db.Column(db.String(100), nullable=False, default="")
+    # Café and merchandise billed separately: a POS bill holds one kind only,
+    # numbered in its own series (CAF- / MER-).
+    separate_bills = db.Column(db.Boolean, nullable=False, default=False)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
                                default="Thank you for playing at Funkey Monkey!")
@@ -92,16 +112,21 @@ class FmSettings(db.Model):
             "playCapacity": self.play_capacity,
             "staffDiscountLimitPercent": self.staff_discount_limit_percent,
             "partyDepositPercent": self.party_deposit_percent,
+            "partyDepositMode": self.party_deposit_mode or "percent",
+            "partyDepositAmount": self.party_deposit_amount or 0,
             "partyHoldMinutes": self.party_hold_minutes,
             "partyMinDaysAhead": self.party_min_days_ahead,
             "partyMaxDaysAhead": self.party_max_days_ahead,
             "partyFreeCancelDays": self.party_free_cancel_days,
             "partyOpenTime": self.party_open_time,
             "partyCloseTime": self.party_close_time,
+            "partySharedPerSlot": self.party_shared_per_slot or 4,
             "posAllowTab": self.pos_allow_tab,
             "posTabLimit": self.pos_tab_limit or 0,
             "posTabBlockOld": bool(self.pos_tab_block_old),
             "gateHoldUnpaidTab": bool(self.gate_hold_unpaid_tab),
+            "upiVpa": self.upi_vpa or "", "upiPayeeName": self.upi_payee_name or "",
+            "separateBills": bool(self.separate_bills),
             "gstin": self.gstin,
             "invoiceFooter": self.invoice_footer,
         }
@@ -118,7 +143,17 @@ class TicketType(db.Model):
     name = db.Column(db.String(60), nullable=False)
     description = db.Column(db.String(200), nullable=False, default="")
     minutes = db.Column(db.Integer, nullable=False)          # play time per kid
-    price = db.Column(db.Numeric(10, 2), nullable=False)     # per kid, GST-inclusive
+    price = db.Column(db.Numeric(10, 2), nullable=False)     # per kid, GST-inclusive (weekdays)
+    # Saturday/Sunday and bank-holiday prices (services.pricing); None = the
+    # weekday price.
+    weekend_price = db.Column(db.Numeric(10, 2), nullable=True)
+    holiday_price = db.Column(db.Numeric(10, 2), nullable=True)
+    # Plays until the ticket expires instead of for ``minutes`` (e.g.
+    # Wednesday unlimited).
+    unlimited = db.Column(db.Boolean, nullable=False, default=False)
+    # The days it is on sale: digits Monday=0 .. Sunday=6 ("2" = Wednesdays
+    # only); blank = every day.
+    sale_days = db.Column(db.String(7), nullable=False, default="")
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
     min_kids = db.Column(db.Integer, nullable=False, default=1)  # a Group Pass needs >= N kids
     color = db.Column(db.String(12), nullable=False, default="#F59E0B")
@@ -130,9 +165,54 @@ class TicketType(db.Model):
         return {
             "id": self.id, "name": self.name, "description": self.description,
             "minutes": self.minutes, "price": _money(self.price),
+            "weekendPrice": _money(self.weekend_price) if self.weekend_price is not None else None,
+            "holidayPrice": _money(self.holiday_price) if self.holiday_price is not None else None,
+            "unlimited": bool(self.unlimited), "saleDays": [int(d) for d in (self.sale_days or "")],
             "gstRate": _money(self.gst_rate), "minKids": self.min_kids,
             "color": self.color, "active": self.active, "sortOrder": self.sort_order,
         }
+
+
+class Holiday(db.Model):
+    """A bank holiday: passes are sold at their holiday price on this date, at
+    every centre. Managed by the Admin."""
+    __tablename__ = "holidays"
+
+    id = db.Column(db.Integer, primary_key=True)
+    day = db.Column(db.Date, nullable=False, unique=True)
+    name = db.Column(db.String(80), nullable=False, default="")
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def to_dict(self):
+        return {"id": self.id, "date": self.day.isoformat(), "name": self.name}
+
+
+class HappyHour(db.Model):
+    """Cheaper play at set hours: ``percent`` off passes on ``days`` between
+    ``start_time`` and ``end_time`` (IST, "HH:MM"). ``ticket_type_ids`` empty
+    = every pass. Not on bank holidays."""
+    __tablename__ = "happy_hours"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    name = db.Column(db.String(60), nullable=False)
+    days = db.Column(db.String(7), nullable=False, default="01234")
+    start_time = db.Column(db.String(5), nullable=False)
+    end_time = db.Column(db.String(5), nullable=False)
+    percent = db.Column(db.Integer, nullable=False)
+    ticket_type_ids_json = db.Column(db.Text, nullable=False, default="[]")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def ticket_type_ids(self):
+        return [int(x) for x in _loads(self.ticket_type_ids_json, []) if str(x).isdigit()]
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "days": [int(d) for d in self.days],
+                "startTime": self.start_time, "endTime": self.end_time, "percent": self.percent,
+                "ticketTypeIds": self.ticket_type_ids, "active": self.active}
 
 
 class TicketOrder(db.Model):
@@ -149,6 +229,9 @@ class TicketOrder(db.Model):
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # before discount
     discount_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     discount_reason = db.Column(db.String(120), nullable=True)
+    # Which price applied ("Weekend price · Happy hour 20% off"), and a
+    # manager's override and its reason (services.pricing).
+    price_note = db.Column(db.String(200), nullable=True)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # GST inside total
     total = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     payment_method = db.Column(db.String(20), nullable=False, default="cash")
@@ -162,6 +245,7 @@ class TicketOrder(db.Model):
             "ticketTypeId": self.ticket_type_id, "ticketTypeName": self.ticket_type_name,
             "kidsCount": self.kids_count, "subtotal": _money(self.subtotal),
             "discountAmount": _money(self.discount_amount), "discountReason": self.discount_reason,
+            "priceNote": self.price_note or "",
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "paymentMethod": self.payment_method, "status": self.status,
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),
@@ -401,12 +485,17 @@ class PartyRoom(db.Model):
     color = db.Column(db.String(12), nullable=False, default="#8B5CF6")
     active = db.Column(db.Boolean, nullable=False, default=True)
     sort_order = db.Column(db.Integer, nullable=False, default=0)
+    # The branch's "Shared play area" (one per branch, made at start-up by
+    # fm_seed.ensure_shared_area): where every non-private party is held. It
+    # is never offered as a room for a private party, and a shared booking
+    # takes no slot lock in it -- party_shared_per_slot limits them instead.
+    shared = db.Column(db.Boolean, nullable=False, default=False)
 
     def to_dict(self):
         return {
             "id": self.id, "name": self.name, "description": self.description,
             "maxKids": self.max_kids, "maxGuests": self.max_guests, "color": self.color,
-            "active": self.active, "sortOrder": self.sort_order,
+            "active": self.active, "sortOrder": self.sort_order, "shared": bool(self.shared),
         }
 
 
@@ -456,6 +545,9 @@ class PartyPackage(db.Model):
     included_kids = db.Column(db.Integer, nullable=False, default=15)
     max_kids = db.Column(db.Integer, nullable=False, default=25)
     extra_kid_price = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    # Private (the party area to themselves) or non-private (a shared area
+    # alongside regular visitors): each package belongs to one, priced apart.
+    category = db.Column(db.String(12), nullable=False, default="private")
     duration_minutes = db.Column(db.Integer, nullable=False, default=150)
     inclusions = db.Column(db.Text, nullable=False, default="")   # one per line
     gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
@@ -465,7 +557,7 @@ class PartyPackage(db.Model):
 
     def to_dict(self):
         return {
-            "id": self.id, "name": self.name, "tagline": self.tagline,
+            "id": self.id, "name": self.name, "tagline": self.tagline, "category": self.category or "private",
             "price": _money(self.price),
             "weekendPrice": _money(self.weekend_price) if self.weekend_price is not None else None,
             "includedKids": self.included_kids, "maxKids": self.max_kids,
@@ -519,6 +611,9 @@ class PartyBooking(db.Model):
     status = db.Column(db.String(20), nullable=False, default="pending", index=True)
     slot_lock = db.Column(db.String(60), nullable=True, unique=True)
     source = db.Column(db.String(10), nullable=False, default="online")  # online | counter
+    # "private" (a room to itself, slot_lock set) or "non_private" (shared:
+    # in the branch's shared play area, no slot lock), from the package.
+    category = db.Column(db.String(12), nullable=False, default="private")
 
     room_id = db.Column(db.Integer, db.ForeignKey("party_rooms.id"), nullable=False)
     room_name = db.Column(db.String(80), nullable=False, default="")
@@ -591,7 +686,7 @@ class PartyBooking(db.Model):
     def to_dict(self):
         return {
             "id": self.id, "bookingNumber": self.booking_number, "publicToken": self.public_token,
-            "status": self.status, "source": self.source,
+            "status": self.status, "source": self.source, "category": self.category or "private",
             "roomId": self.room_id, "roomName": self.room_name,
             "partyDate": self.party_date.isoformat() if self.party_date else None,
             "slotId": self.slot_id, "startTime": self.start_time, "endTime": self.end_time,
@@ -688,6 +783,7 @@ class PosOrder(db.Model):
     party_booking_id = db.Column(db.Integer, db.ForeignKey("party_bookings.id"), nullable=True, index=True)
     customer_name = db.Column(db.String(200), nullable=False, default="")
     phone = db.Column(db.String(30), nullable=False, default="")
+    table_number = db.Column(db.String(10), nullable=True)   # café orders: the table served
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # sum of lines
     discount_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
@@ -708,7 +804,7 @@ class PosOrder(db.Model):
             "id": self.id, "orderNumber": self.order_number, "channel": self.channel,
             "status": self.status, "customerId": self.customer_id, "checkinId": self.checkin_id,
             "gateTicketId": self.gate_ticket_id, "partyBookingId": self.party_booking_id,
-            "customerName": self.customer_name, "phone": self.phone,
+            "customerName": self.customer_name, "phone": self.phone, "tableNumber": self.table_number or "",
             "subtotal": _money(self.subtotal), "discountAmount": _money(self.discount_amount),
             "taxAmount": _money(self.tax_amount), "total": _money(self.total),
             "amountRefunded": _money(self.amount_refunded), "notes": self.notes,
@@ -817,7 +913,7 @@ class Payment(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
     payment_number = db.Column(db.String(40), nullable=False, unique=True)
-    source_type = db.Column(db.String(20), nullable=False)  # ticket_order | party_booking | pos_order
+    source_type = db.Column(db.String(20), nullable=False)  # ticket_order | party_booking | pos_order | membership
     source_id = db.Column(db.Integer, nullable=False)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True, index=True)
     kind = db.Column(db.String(10), nullable=False, default="payment")  # payment | refund
@@ -931,3 +1027,143 @@ class NotificationLog(db.Model):
             "status": self.status, "error": self.error, "relatedType": self.related_type,
             "relatedId": self.related_id, "createdAt": to_iso_utc(self.created_at),
         }
+
+
+# ──────────────────────────────── memberships ───────────────────────────────
+
+class MembershipPlan(db.Model):
+    """A membership the Admin sells at every centre: free entry while valid.
+
+    * ``kind="period"`` -- valid for ``days`` (30 = monthly, 90 = quarterly):
+      one free session per day.
+    * ``kind="visits"`` -- ``visits`` free sessions, within ``days``.
+
+    ``ticket_type_names`` limits which passes it covers (by name, so one plan
+    works at every centre); empty = every pass that isn't unlimited."""
+    __tablename__ = "membership_plans"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(60), nullable=False, unique=True)
+    kind = db.Column(db.String(10), nullable=False, default="period")   # period | visits
+    days = db.Column(db.Integer, nullable=False, default=30)
+    visits = db.Column(db.Integer, nullable=True)
+    price = db.Column(db.Numeric(10, 2), nullable=False)
+    gst_rate = db.Column(db.Numeric(5, 2), nullable=False, default=18)
+    ticket_type_names_json = db.Column(db.Text, nullable=False, default="[]")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    @property
+    def ticket_type_names(self):
+        return [str(n) for n in _loads(self.ticket_type_names_json, []) if str(n).strip()]
+
+    def to_dict(self):
+        return {"id": self.id, "name": self.name, "kind": self.kind, "days": self.days, "visits": self.visits,
+                "price": _money(self.price), "gstRate": _money(self.gst_rate),
+                "ticketTypeNames": self.ticket_type_names, "active": self.active}
+
+
+class Membership(db.Model):
+    """One child's membership, found by the family's mobile at any centre."""
+    __tablename__ = "memberships"
+
+    id = db.Column(db.Integer, primary_key=True)
+    membership_number = db.Column(db.String(40), nullable=False, unique=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)   # sold at
+    plan_id = db.Column(db.Integer, db.ForeignKey("membership_plans.id"), nullable=False)
+    plan_name = db.Column(db.String(60), nullable=False)
+    kind = db.Column(db.String(10), nullable=False)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("children.id"), nullable=False, index=True)
+    child_name = db.Column(db.String(120), nullable=False, default="")
+    starts_on = db.Column(db.Date, nullable=False)
+    ends_on = db.Column(db.Date, nullable=False, index=True)
+    visits_total = db.Column(db.Integer, nullable=True)
+    visits_used = db.Column(db.Integer, nullable=False, default=0)
+    price_paid = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    payment_method = db.Column(db.String(20), nullable=False, default="cash")
+    status = db.Column(db.String(12), nullable=False, default="active")   # active | cancelled
+    reminded_at = db.Column(db.DateTime, nullable=True)
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    def to_dict(self):
+        left = None if self.visits_total is None else max(0, self.visits_total - self.visits_used)
+        return {"id": self.id, "membershipNumber": self.membership_number, "firmId": self.firm_id,
+                "planId": self.plan_id, "planName": self.plan_name, "kind": self.kind,
+                "customerId": self.customer_id, "childId": self.child_id, "childName": self.child_name,
+                "startsOn": self.starts_on.isoformat(), "endsOn": self.ends_on.isoformat(),
+                "visitsTotal": self.visits_total, "visitsUsed": self.visits_used, "visitsLeft": left,
+                "pricePaid": _money(self.price_paid), "paymentMethod": self.payment_method, "status": self.status,
+                "createdAt": to_iso_utc(self.created_at)}
+
+
+class MembershipVisit(db.Model):
+    """A free session a membership paid for (one per child per day for a
+    period plan)."""
+    __tablename__ = "membership_visits"
+    __table_args__ = (db.UniqueConstraint("membership_id", "day", name="uq_membership_visit_day"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    membership_id = db.Column(db.Integer, db.ForeignKey("memberships.id"), nullable=False, index=True)
+    day = db.Column(db.Date, nullable=False)
+    ticket_order_id = db.Column(db.Integer, db.ForeignKey("ticket_orders.id"), nullable=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class PartyRequest(db.Model):
+    """A party a customer asked for on the website, before anyone has checked
+    the day (the availability calendar is not shown to customers). The party
+    team confirms it -- choosing the room and slot, which becomes a
+    PartyBooking and sends the deposit link -- or declines it."""
+    __tablename__ = "party_requests"
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    request_number = db.Column(db.String(40), nullable=False, unique=True)
+    token = db.Column(db.String(64), nullable=False, unique=True)
+    status = db.Column(db.String(12), nullable=False, default="new", index=True)   # new | confirmed | declined
+    category = db.Column(db.String(12), nullable=False, default="private")
+    package_id = db.Column(db.Integer, db.ForeignKey("party_packages.id"), nullable=True)
+    package_name = db.Column(db.String(60), nullable=False, default="")
+    preferred_date = db.Column(db.Date, nullable=False, index=True)
+    preferred_slot_id = db.Column(db.Integer, db.ForeignKey("party_slots.id"), nullable=True)
+    preferred_time = db.Column(db.String(60), nullable=False, default="")
+    kids = db.Column(db.Integer, nullable=False, default=10)
+    adults = db.Column(db.Integer, nullable=False, default=0)
+    theme_id = db.Column(db.Integer, db.ForeignKey("party_addons.id"), nullable=True)
+    service_ids_json = db.Column(db.Text, nullable=False, default="[]")
+    estimate = db.Column(db.Numeric(10, 2), nullable=False, default=0)   # the quote shown when asking
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    phone = db.Column(db.String(30), nullable=False, default="")
+    email = db.Column(db.String(255), nullable=False, default="")
+    birthday_child = db.Column(db.String(120), nullable=False, default="")
+    child_age = db.Column(db.Integer, nullable=True)
+    notes = db.Column(db.String(1000), nullable=False, default="")
+    booking_id = db.Column(db.Integer, db.ForeignKey("party_bookings.id"), nullable=True)
+    decline_reason = db.Column(db.String(300), nullable=True)
+    handled_by_name = db.Column(db.String(120), nullable=True)
+    handled_at = db.Column(db.DateTime, nullable=True)
+    client_ip = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    @property
+    def service_ids(self):
+        return [int(x) for x in _loads(self.service_ids_json, []) if str(x).isdigit()]
+
+    def to_dict(self, staff=True):
+        data = {
+            "requestNumber": self.request_number, "status": self.status, "category": self.category,
+            "packageId": self.package_id, "packageName": self.package_name,
+            "preferredDate": self.preferred_date.isoformat(), "preferredSlotId": self.preferred_slot_id,
+            "preferredTime": self.preferred_time, "kids": self.kids, "adults": self.adults,
+            "themeId": self.theme_id, "serviceIds": self.service_ids, "estimate": _money(self.estimate),
+            "birthdayChild": self.birthday_child, "childAge": self.child_age,
+            "createdAt": to_iso_utc(self.created_at), "declineReason": self.decline_reason or "",
+        }
+        if staff:
+            data.update({"id": self.id, "parentName": self.parent_name, "phone": self.phone, "email": self.email,
+                         "notes": self.notes, "bookingId": self.booking_id, "handledByName": self.handled_by_name,
+                         "handledAt": to_iso_utc(self.handled_at)})
+        return data

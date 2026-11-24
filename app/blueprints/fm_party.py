@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from flask import Blueprint, Response, g, jsonify, render_template, request
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 
 from ..extensions import db
 from ..fm_models import BlackoutDate, PartyAddon, PartyBooking, PartyPackage, PartyRoom, PartySlot
@@ -237,6 +237,9 @@ def staff_board():
     try:
         day = pb.parse_day(request.args.get("date") or pb.now_ist().date().isoformat())
         data = pb.day_availability(g.firm_id, day, override=True, with_bookings=True)
+        # The shared play area: its slots with "N of M parties" and the
+        # shared parties in each (non-private packages are booked here).
+        data["shared"] = pb.shared_availability(g.firm_id, day, override=True, with_bookings=True)
     except fm.FmError as exc:
         return _err(exc)
     rows = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,
@@ -247,6 +250,8 @@ def staff_board():
         "kids": sum(b.kids_count for b in rows if b.status != "pending"),
         "value": fm.money(sum(float(b.total) for b in rows if b.status != "pending")),
         "balanceDue": fm.money(sum(max(b.balance_due, 0) for b in rows if b.status != "pending")),
+        "private": len([b for b in rows if b.status != "pending" and not pb.is_shared(b)]),
+        "shared": len([b for b in rows if b.status != "pending" and pb.is_shared(b)]),
     }
     return jsonify(data)
 
@@ -275,6 +280,13 @@ def staff_bookings():
             query = query.filter(PartyBooking.party_date <= pb.parse_day(request.args["to"]))
     except fm.FmError as exc:
         return _err(exc)
+    category = request.args.get("category") or ""
+    if category in ("shared", "non_private"):
+        query = query.filter(PartyBooking.category == pb.SHARED)
+    elif category == "private":
+        query = query.filter(PartyBooking.category != pb.SHARED)
+    elif category not in ("", "all"):
+        return jsonify({"error": "Please choose all, private or shared parties."}), 400
     status = request.args.get("status")
     if status == "upcoming":
         query = query.filter(PartyBooking.status.in_(("pending", "partially_paid", "confirmed")))
@@ -567,6 +579,7 @@ SPECS = {
         "price": ("price", _f_money(), True), "weekendPrice": ("weekend_price", _f_money(True), False),
         "includedKids": ("included_kids", _f_int(1, 300), True), "maxKids": ("max_kids", _f_int(1, 500), True),
         "extraKidPrice": ("extra_kid_price", _f_money(), False),
+        "category": ("category", _f_choice("private", "non_private"), False),
         "durationMinutes": ("duration_minutes", _f_int(30, 720), False),
         "inclusions": ("inclusions", _f_lines, False), "gstRate": ("gst_rate", _f_rate, False),
         "popular": ("popular", _f_bool, False), "active": ("active", _f_bool, False),
@@ -704,8 +717,11 @@ def blackout_create():
             raise pb.PartyError("This date is already closed" + ("" if room_id is None else " for this room") + ".", 409)
     except fm.FmError as exc:
         return _err(exc)
+    # Live parties that day: private ones hold a slot lock, shared ones none.
     clash = PartyBooking.query.filter(PartyBooking.firm_id == g.firm_id, PartyBooking.party_date == day,
-                                      PartyBooking.slot_lock.isnot(None))
+                                      or_(PartyBooking.slot_lock.isnot(None),
+                                          and_(PartyBooking.category == pb.SHARED,
+                                               PartyBooking.status.in_(pb.LIVE_STATUSES))))
     if room_id:
         clash = clash.filter(PartyBooking.room_id == room_id)
     row = BlackoutDate(firm_id=g.firm_id, date=day, room_id=room_id, reason=reason)
@@ -730,3 +746,101 @@ def blackout_delete(row_id):
     db.session.delete(row)
     db.session.commit()
     return jsonify({"ok": True})
+
+
+# ── Party requests (the website asks; the party team confirms) ───────────
+
+@party_bp.route("/api/public/party/requests", methods=["POST"])
+def public_request():
+    """A customer's party request: {category, packageId, date, slotId? |
+    preferredTime?, kids, adults, themeId?, serviceIds[], parentName, phone,
+    email?, childName, childAge?, notes?, acceptTerms}. No availability is
+    shown or checked here: the party team does that before confirming."""
+    from ..services import party_requests
+
+    data = request.get_json(silent=True) or {}
+    if not data.get("acceptTerms"):
+        return jsonify({"error": "Please accept the booking terms to continue."}), 400
+    ip = ratelimit.client_ip()
+    phone = str(data.get("phone") or "").strip()[:30]
+    if (ratelimit.too_many("party_request_ip", ip, HOLDS_PER_IP_PER_HOUR, timedelta(hours=1))
+            or ratelimit.too_many("party_request_phone", phone, HOLDS_PER_PHONE_PER_DAY, timedelta(days=1))):
+        return jsonify({"error": "Too many requests have been sent. Please try again later, or call us."}), 429
+    ratelimit.record("party_request_ip", ip)
+    ratelimit.record("party_request_phone", phone)
+    db.session.commit()
+    try:
+        row = party_requests.create(_public_firm(), data, client_ip=request.remote_addr)
+    except fm.FmError as exc:
+        return _err(exc)
+    return jsonify({**row.to_dict(staff=False), "token": row.token}), 201
+
+
+@party_bp.route("/api/public/party/requests/<token>", methods=["GET"])
+def public_request_status(token):
+    from ..fm_models import PartyRequest
+
+    row = PartyRequest.query.filter_by(token=str(token)[:64]).first()
+    if row is None:
+        return jsonify({"error": "This request could not be found."}), 404
+    out = row.to_dict(staff=False)
+    if row.status == "confirmed" and row.booking_id:
+        booking = db.session.get(PartyBooking, row.booking_id)
+        out["bookingUrl"] = f"/party/booking/{booking.public_token}" if booking else None
+    return jsonify(out)
+
+
+@party_bp.route("/api/party/requests", methods=["GET"])
+@role_required(*fm.PARTY_VIEW)
+@firm_required
+def staff_requests():
+    from ..fm_models import PartyRequest
+
+    status = request.args.get("status") or "new"
+    q = PartyRequest.query.filter_by(firm_id=g.firm_id)
+    if status != "all":
+        q = q.filter_by(status=status)
+    rows = q.order_by(PartyRequest.preferred_date, PartyRequest.id).limit(300).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+def _request_or_404(request_id):
+    from ..fm_models import PartyRequest
+    return PartyRequest.query.filter_by(id=request_id, firm_id=g.firm_id).first()
+
+
+@party_bp.route("/api/party/requests/<int:request_id>/confirm", methods=["POST"])
+@role_required(*PARTY_DESK)
+@firm_required
+def staff_confirm_request(request_id):
+    """Books it in the room and slot chosen here (plus any changes to the
+    package, guests, theme or extras), and sends the customer the deposit link."""
+    from ..services import party_requests
+
+    row = _request_or_404(request_id)
+    if row is None:
+        return jsonify({"error": "This request could not be found."}), 404
+    data = request.get_json(silent=True) or {}
+    allowed = {k: data[k] for k in ("date", "roomId", "slotId", "packageId", "kids", "adults", "themeId",
+                                    "serviceIds", "notes") if k in data}
+    try:
+        booking = party_requests.confirm(db.session.get(Firm, g.firm_id), row, allowed, fm.actor_name())
+    except fm.FmError as exc:
+        return _err(exc)
+    return jsonify(_detail(booking))
+
+
+@party_bp.route("/api/party/requests/<int:request_id>/decline", methods=["POST"])
+@role_required(*PARTY_DESK)
+@firm_required
+def staff_decline_request(request_id):
+    from ..services import party_requests
+
+    row = _request_or_404(request_id)
+    if row is None:
+        return jsonify({"error": "This request could not be found."}), 404
+    try:
+        party_requests.decline(row, (request.get_json(silent=True) or {}).get("reason"), fm.actor_name())
+    except fm.FmError as exc:
+        return _err(exc)
+    return jsonify(row.to_dict())

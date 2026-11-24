@@ -1,27 +1,42 @@
 {% extends "admin/base.html" %}
-{% block title %}Passes &amp; Waivers | Funkey Monkey{% endblock %}
-{% block description %}Play passes, waiver versions, signed waivers and gate rules.{% endblock %}
+{% block title %}Waivers &amp; Rules | Funkey Monkey{% endblock %}
+{% block description %}Bank holidays, happy hours, waiver versions, signed waivers and counter rules.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
-    <div class="adm-topbar-title">Passes &amp; Waivers <div class="fm-page-sub">What the counter sells and what the gate checks</div></div>
+    <div class="adm-topbar-title">Waivers &amp; Rules <div class="fm-page-sub">Holiday prices, happy hours, waivers and counter rules. Passes are added and edited on the Ticket Counter.</div></div>
   </header>
   <div class="adm-content">
     <div class="fm-tabs" role="tablist" id="tabs">
-      <button type="button" class="active" data-tab="passes" role="tab"><i class="bi bi-ticket-perforated"></i> Play passes</button>
+      <button type="button" class="active" data-tab="holidays" role="tab"><i class="bi bi-calendar-heart"></i> Bank holidays</button>
+      <button type="button" data-tab="happy" role="tab"><i class="bi bi-clock-history"></i> Happy hours</button>
       <button type="button" data-tab="versions" role="tab"><i class="bi bi-file-earmark-text"></i> Waiver versions</button>
       <button type="button" data-tab="signed" role="tab"><i class="bi bi-pen"></i> Signed waivers</button>
-      <button type="button" data-tab="rules" role="tab"><i class="bi bi-sliders"></i> Gate rules</button>
+      <button type="button" data-tab="rules" role="tab"><i class="bi bi-sliders"></i> Counter rules</button>
     </div>
 
-    <section data-panel="passes">
-      <div class="fm-panel-head"><div class="adm-text-secondary">Prices are per child and include GST. Inactive passes remain on earlier tickets but cannot be sold.</div>
-        <button type="button" class="adm-btn adm-btn-primary" id="btnAddPass"><i class="bi bi-plus-lg"></i> Add pass</button></div>
+    <section data-panel="holidays">
+      <div class="fm-panel-head"><div class="adm-text-secondary">On these dates every centre sells passes at their bank holiday price (a pass without one uses its weekend price). Happy hours do not apply on bank holidays.</div></div>
+      <form class="fm-toolbar" id="holidayForm">
+        <div><label class="adm-form-label" for="hDate">Date</label><input type="date" class="adm-form-control" id="hDate" required></div>
+        <div class="fm-grow"><label class="adm-form-label" for="hName">Name</label><input class="adm-form-control" id="hName" maxlength="80" placeholder="e.g. Diwali"></div>
+        <button type="submit" class="adm-btn adm-btn-primary"><i class="bi bi-plus-lg"></i> Add holiday</button>
+      </form>
+      <div class="fm-page-sub" id="holidayNote" hidden>Only the Admin can change the holiday calendar.</div>
+      <div class="fm-error" id="holidayError"></div>
       <div class="adm-table-wrap"><table class="adm-table">
-        <thead><tr><th>Pass</th><th>Play time</th><th>Price</th><th>GST</th><th>Min. children</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
-        <tbody id="passRows"></tbody></table></div>
+        <thead><tr><th>Date</th><th>Day</th><th>Holiday</th><th class="adm-col-action"></th></tr></thead>
+        <tbody id="holidayRows"></tbody></table></div>
+    </section>
+
+    <section data-panel="happy" hidden>
+      <div class="fm-panel-head"><div class="adm-text-secondary">Lower prices at quiet times, applied automatically at the counter. When two overlap, the bigger discount wins.</div>
+        <button type="button" class="adm-btn adm-btn-primary" id="btnAddHappy"><i class="bi bi-plus-lg"></i> Add happy hour</button></div>
+      <div class="adm-table-wrap"><table class="adm-table">
+        <thead><tr><th>Name</th><th>Days</th><th>Time</th><th>Discount</th><th>Passes</th><th>Status</th><th class="adm-col-action">Edit</th></tr></thead>
+        <tbody id="happyRows"></tbody></table></div>
     </section>
 
     <section data-panel="versions" hidden>
@@ -54,6 +69,13 @@
           </div>
           <div><label class="adm-form-label" for="rDiscount">Maximum discount reception can give without a manager (%)</label><input type="number" class="adm-form-control" id="rDiscount" min="0" max="100" style="max-width:200px"></div>
 
+          <div class="adm-card-title adm-mt" style="margin-bottom:0"><i class="bi bi-qr-code"></i> Payments &amp; bills</div>
+          <div class="adm-form-pair">
+            <div><label class="adm-form-label" for="rUpiVpa">UPI ID for the counter QR (HDFC merchant)</label><input class="adm-form-control" id="rUpiVpa" maxlength="100" placeholder="e.g. funkeymonkey@hdfcbank"></div>
+            <div><label class="adm-form-label" for="rUpiName">Name shown when paying</label><input class="adm-form-control" id="rUpiName" maxlength="100" placeholder="Funkey Monkey"></div>
+          </div>
+          <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rSeparateBills" style="width:20px;height:20px"> Separate café and merchandise bills (each its own counter and invoice series)</label>
+
           <div class="adm-card-title adm-mt" style="margin-bottom:0"><i class="bi bi-cup-hot"></i> Café tabs</div>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rAllowTab" style="width:20px;height:20px"> Allow café &amp; shop orders on a tab (paid at check-out)</label>
           <div><label class="adm-form-label" for="rTabLimit">Maximum one family can owe on tabs (₹, 0 = no limit)</label><input type="number" class="adm-form-control" id="rTabLimit" min="0" max="100000" step="1" style="max-width:200px"></div>
@@ -68,28 +90,22 @@
 </main>
 {% endblock %}
 {% block adm_after %}
-<div class="adm-overlay-modal" id="passModal" style="display:none;">
-  <form class="fm-modal" id="passForm" role="dialog" aria-modal="true" aria-labelledby="passTitle">
-    <div class="fm-modal-head"><span id="passTitle">Add pass</span><button type="button" class="fm-modal-close" data-close="passModal" aria-label="Close">×</button></div>
+<div class="adm-overlay-modal" id="happyModal" style="display:none;">
+  <form class="fm-modal" id="happyForm" role="dialog" aria-modal="true" aria-labelledby="happyTitle">
+    <div class="fm-modal-head"><span id="happyTitle">Add happy hour</span><button type="button" class="fm-modal-close" data-close="happyModal" aria-label="Close">×</button></div>
     <div class="fm-modal-body adm-form-stack">
-      <div><label class="adm-form-label" for="pName">Name</label><input class="adm-form-control" id="pName" maxlength="60" required></div>
-      <div><label class="adm-form-label" for="pDesc">Short description</label><input class="adm-form-control" id="pDesc" maxlength="200"></div>
+      <div><label class="adm-form-label" for="hhName">Name</label><input class="adm-form-control" id="hhName" maxlength="60" required placeholder="e.g. Weekday afternoons"></div>
+      <fieldset style="border:0;padding:0;margin:0"><legend class="adm-form-label">Days</legend><div style="display:flex;flex-wrap:wrap;gap:12px" id="hhDays"></div></fieldset>
       <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pMinutes">Play time (minutes)</label><input type="number" class="adm-form-control" id="pMinutes" min="15" max="1440" required></div>
-        <div><label class="adm-form-label" for="pPrice">Price per child (₹, GST incl.)</label><input type="number" class="adm-form-control" id="pPrice" min="0" step="1" required></div>
+        <div><label class="adm-form-label" for="hhStart">From</label><input type="time" class="adm-form-control" id="hhStart" required></div>
+        <div><label class="adm-form-label" for="hhEnd">Until</label><input type="time" class="adm-form-control" id="hhEnd" required></div>
       </div>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pGst">GST rate</label><select class="adm-form-control" id="pGst"><option>0</option><option>5</option><option>12</option><option selected>18</option><option>28</option></select></div>
-        <div><label class="adm-form-label" for="pMinKids">Minimum children</label><input type="number" class="adm-form-control" id="pMinKids" min="1" max="100" value="1"></div>
-      </div>
-      <div class="adm-form-pair">
-        <div><label class="adm-form-label" for="pColor">Colour (tickets &amp; bands)</label><input type="color" class="adm-form-control" id="pColor" value="#0E7C66" style="height:44px;padding:4px"></div>
-        <div><label class="adm-form-label" for="pSort">Order on the counter</label><input type="number" class="adm-form-control" id="pSort" min="0" max="999" value="0"></div>
-      </div>
-      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="pActive" checked style="width:18px;height:18px"> On sale</label>
-      <div class="fm-error" id="passError" role="alert"></div>
+      <div><label class="adm-form-label" for="hhPercent">Discount (%)</label><input type="number" class="adm-form-control" id="hhPercent" min="1" max="90" required style="max-width:160px"></div>
+      <fieldset style="border:0;padding:0;margin:0"><legend class="adm-form-label">Passes <span class="fm-page-sub">(none ticked = every pass)</span></legend><div style="display:grid;gap:6px" id="hhPasses"></div></fieldset>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="hhActive" checked style="width:18px;height:18px"> Active</label>
+      <div class="fm-error" id="happyError" role="alert"></div>
     </div>
-    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-secondary" data-close="passModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Save pass</button></div>
+    <div class="fm-modal-foot"><button type="button" class="adm-btn adm-btn-danger" id="hhDelete" hidden>Delete</button><span style="flex:1"></span><button type="button" class="adm-btn adm-btn-secondary" data-close="happyModal">Cancel</button><button type="submit" class="adm-btn adm-btn-primary">Save</button></div>
   </form>
 </div>
 
@@ -116,46 +132,81 @@
 {% block scripts_extra %}
 <script>
 const $ = (id) => document.getElementById(id);
-let passes = [], versions = [], editingPass = null;
+let passes = [], versions = [];
 
 document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('#tabs [data-tab]').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-  ({ passes: loadPasses, versions: loadVersions, signed: loadSignatures, rules: loadRules })[b.dataset.tab]();
+  ({ holidays: loadHolidays, happy: loadHappy, versions: loadVersions, signed: loadSignatures, rules: loadRules })[b.dataset.tab]();
 }));
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => fmCloseModal(b.dataset.close)));
 
-// ── Passes ──
-async function loadPasses() {
-  passes = (await apiGet('/api/ticket-types?all=1')) || [];
-  $('passRows').innerHTML = passes.length ? passes.map((p) => `<tr>
-    <td class="adm-fw-600"><span class="su-swatch" style="background:${escapeHtml(p.color)}"></span>${escapeHtml(p.name)}<div class="adm-text-secondary" style="font-size:.82rem;font-weight:400">${escapeHtml(p.description)}</div></td>
-    <td>${fmMinutes(p.minutes)}</td><td class="fm-num">${fmMoney(p.price)}</td><td>${p.gstRate}%</td><td>${p.minKids}</td>
-    <td>${p.active ? '<span class="fm-tag fm-tag-green">On sale</span>' : '<span class="fm-tag fm-tag-muted">Inactive</span>'}</td>
-    <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-edit="${p.id}">Edit</button></td></tr>`).join('')
-    : '<tr><td colspan="7" class="adm-table-empty">No passes yet.</td></tr>';
+// ── Day pickers ──
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+function dayBoxes(box, name, chosen) {
+  box.innerHTML = DAYS.map((d, i) => `<label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" name="${name}" value="${i}" ${chosen.includes(i) ? 'checked' : ''} style="width:18px;height:18px"> ${d}</label>`).join('');
 }
-$('passRows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) openPass(passes.find((p) => p.id === Number(b.dataset.edit))); });
-$('btnAddPass').addEventListener('click', () => openPass(null));
-function openPass(p) {
-  editingPass = p;
-  $('passTitle').textContent = p ? `Edit ${p.name}` : 'Add pass';
-  $('pName').value = p ? p.name : ''; $('pDesc').value = p ? p.description : '';
-  $('pMinutes').value = p ? p.minutes : 60; $('pPrice').value = p ? p.price : '';
-  $('pGst').value = String(p ? p.gstRate : 18); $('pMinKids').value = p ? p.minKids : 1;
-  $('pColor').value = p ? p.color : '#0E7C66'; $('pSort').value = p ? p.sortOrder : passes.length;
-  $('pActive').checked = p ? p.active : true; $('passError').textContent = '';
-  fmOpenModal('passModal'); $('pName').focus();
+function checkedDays(name) { return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => Number(x.value)); }
+
+// ── Bank holidays (every centre; Admin only) ──
+const isAdmin = () => getAdminRole() === 'super_admin';
+async function loadHolidays() {
+  $('holidayForm').hidden = !isAdmin(); $('holidayNote').hidden = isAdmin();
+  const rows = (await apiGet('/api/holidays')) || [];
+  $('holidayRows').innerHTML = rows.length ? rows.map((h) => `<tr><td>${escapeHtml(fmDate(h.date))}</td>
+    <td>${escapeHtml(new Date(h.date + 'T00:00:00').toLocaleDateString([], { weekday: 'long' }))}</td><td>${escapeHtml(h.name || '—')}</td>
+    <td>${isAdmin() ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-del-holiday="${h.id}">Remove</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="adm-table-empty">No bank holidays yet.</td></tr>';
 }
-$('passForm').addEventListener('submit', async (e) => {
+$('holidayForm').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('holidayError').textContent = '';
+  try { await fmSend('/api/holidays', 'POST', { date: $('hDate').value, name: $('hName').value }); $('hDate').value = ''; $('hName').value = ''; loadHolidays(); }
+  catch (err) { $('holidayError').textContent = err.message; }
+});
+$('holidayRows').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-del-holiday]'); if (!b) return;
+  try { await fmSend(`/api/holidays/${b.dataset.delHoliday}`, 'DELETE'); loadHolidays(); } catch (err) { showToast(err.message); }
+});
+
+// ── Happy hours ──
+let happyRows = [], editingHappy = null;
+async function loadHappy() {
+  if (!passes.length) passes = (await apiGet('/api/ticket-types?all=1')) || [];
+  happyRows = (await apiGet('/api/happy-hours')) || [];
+  const passName = (id) => (passes.find((p) => p.id === id) || {}).name || `#${id}`;
+  $('happyRows').innerHTML = happyRows.length ? happyRows.map((h) => `<tr><td class="adm-fw-600">${escapeHtml(h.name)}</td>
+    <td>${escapeHtml(h.days.map((d) => DAYS[d]).join(', '))}</td><td>${escapeHtml(h.startTime)}–${escapeHtml(h.endTime)}</td>
+    <td>${h.percent}% off</td><td>${escapeHtml(h.ticketTypeIds.length ? h.ticketTypeIds.map(passName).join(', ') : 'Every pass')}</td>
+    <td>${h.active ? '<span class="fm-tag fm-tag-green">Active</span>' : '<span class="fm-tag fm-tag-muted">Off</span>'}</td>
+    <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-edit-happy="${h.id}">Edit</button></td></tr>`).join('')
+    : '<tr><td colspan="7" class="adm-table-empty">No happy hours yet.</td></tr>';
+}
+function openHappy(h) {
+  editingHappy = h;
+  $('happyTitle').textContent = h ? `Edit ${h.name}` : 'Add happy hour';
+  $('hhName').value = h ? h.name : ''; $('hhStart').value = h ? h.startTime : '14:00'; $('hhEnd').value = h ? h.endTime : '17:00';
+  $('hhPercent').value = h ? h.percent : 20; $('hhActive').checked = h ? h.active : true;
+  dayBoxes($('hhDays'), 'hhDay', h ? h.days : [0, 1, 2, 3, 4]);
+  $('hhPasses').innerHTML = passes.map((p) => `<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="hhPass" value="${p.id}" ${h && h.ticketTypeIds.includes(p.id) ? 'checked' : ''} style="width:18px;height:18px"> ${escapeHtml(p.name)}</label>`).join('');
+  $('hhDelete').hidden = !h; $('happyError').textContent = '';
+  fmOpenModal('happyModal'); $('hhName').focus();
+}
+$('btnAddHappy').addEventListener('click', () => openHappy(null));
+$('happyRows').addEventListener('click', (e) => { const b = e.target.closest('[data-edit-happy]'); if (b) openHappy(happyRows.find((h) => h.id === Number(b.dataset.editHappy))); });
+$('happyForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const body = { name: $('pName').value, description: $('pDesc').value, minutes: Number($('pMinutes').value),
-    price: Number($('pPrice').value), gstRate: Number($('pGst').value), minKids: Number($('pMinKids').value),
-    color: $('pColor').value.toUpperCase(), sortOrder: Number($('pSort').value || 0), active: $('pActive').checked };
+  const body = { name: $('hhName').value, days: checkedDays('hhDay'), startTime: $('hhStart').value, endTime: $('hhEnd').value,
+    percent: Number($('hhPercent').value), active: $('hhActive').checked,
+    ticketTypeIds: [...document.querySelectorAll('input[name="hhPass"]:checked')].map((x) => Number(x.value)) };
   try {
-    await fmSend(editingPass ? `/api/ticket-types/${editingPass.id}` : '/api/ticket-types', editingPass ? 'PATCH' : 'POST', body);
-    fmCloseModal('passModal'); showToast('The pass has been saved.'); loadPasses();
-  } catch (err) { $('passError').textContent = err.message; }
+    await fmSend(editingHappy ? `/api/happy-hours/${editingHappy.id}` : '/api/happy-hours', editingHappy ? 'PATCH' : 'POST', body);
+    fmCloseModal('happyModal'); showToast('The happy hour has been saved.'); loadHappy();
+  } catch (err) { $('happyError').textContent = err.message; }
+});
+$('hhDelete').addEventListener('click', async () => {
+  if (!editingHappy || !confirm(`Delete the happy hour "${editingHappy.name}"?`)) return;
+  try { await fmSend(`/api/happy-hours/${editingHappy.id}`, 'DELETE'); fmCloseModal('happyModal'); loadHappy(); }
+  catch (err) { $('happyError').textContent = err.message; }
 });
 
 // ── Waiver versions ──
@@ -221,7 +272,7 @@ $('sigRows').addEventListener('click', async (e) => {
   fmOpenModal('sigModal');
 });
 
-// ── Gate rules ──
+// ── Counter rules ──
 async function loadRules() {
   const s = await apiGet('/api/fm/settings');
   if (!s) return;
@@ -231,6 +282,7 @@ async function loadRules() {
   $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
   $('rAllowTab').checked = s.posAllowTab; $('rTabLimit').value = s.posTabLimit || 0;
   $('rTabBlockOld').checked = !!s.posTabBlockOld; $('rHoldUnpaidTab').checked = !!s.gateHoldUnpaidTab;
+  $('rUpiVpa').value = s.upiVpa || ''; $('rUpiName').value = s.upiPayeeName || ''; $('rSeparateBills').checked = !!s.separateBills;
 }
 $('rulesForm').addEventListener('submit', async (e) => {
   e.preventDefault(); $('rulesError').textContent = '';
@@ -243,11 +295,12 @@ $('rulesForm').addEventListener('submit', async (e) => {
       staffDiscountLimitPercent: Number($('rDiscount').value),
       posAllowTab: $('rAllowTab').checked, posTabLimit: Number($('rTabLimit').value || 0),
       posTabBlockOld: $('rTabBlockOld').checked, gateHoldUnpaidTab: $('rHoldUnpaidTab').checked,
+      upiVpa: $('rUpiVpa').value.trim(), upiPayeeName: $('rUpiName').value.trim(), separateBills: $('rSeparateBills').checked,
     });
     showToast('The rules have been saved.');
   } catch (err) { $('rulesError').textContent = err.message; }
 });
 
-document.addEventListener('admin-session-ready', loadPasses, { once: true });
+document.addEventListener('admin-session-ready', loadHolidays, { once: true });
 </script>
 {% endblock %}

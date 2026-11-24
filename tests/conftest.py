@@ -55,9 +55,30 @@ def app(tmp_path):
 def pytest_configure(config):
     config.addinivalue_line(
         "markers",
+        "play_at_sale: keep the branch default where play time starts when the ticket is sold (no gate)",
+    )
+    config.addinivalue_line(
+        "markers",
         "new_features_off: leave every zone's trial switch (system_config.new_features) "
         "at its default, off, instead of turning it on",
     )
+
+
+@pytest.fixture(autouse=True)
+def _gate_flow_unless_marked(request):
+    """Branches now start play when the ticket is sold (no gate). Most tests
+    were written for the gate flow (sell, then let the child in), which the
+    code still has (Play Sessions' manual entry uses it), so they keep running
+    with the setting off. Tests marked ``play_at_sale`` see the new default."""
+    if "app" not in request.fixturenames or request.node.get_closest_marker("play_at_sale"):
+        return
+    request.getfixturevalue("app")
+    from app.fm_models import FmSettings
+    from app.services.fm_common import get_settings
+    for firm in Firm.query.all():
+        get_settings(firm.id)
+    FmSettings.query.update({FmSettings.play_starts_at_sale: False})
+    db.session.commit()
 
 
 @pytest.fixture(autouse=True)

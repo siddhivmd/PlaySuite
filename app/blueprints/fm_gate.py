@@ -1,12 +1,12 @@
-"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, QR codes,
-wristbands, the gate scanner, play sessions and digital waivers.
+"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, the gate
+(the parent's mobile number or the ticket number is typed in; no wristbands
+or ticket QR codes), play sessions and digital waivers.
 
 Pages
-    GET  /admin/ticket-counter · /admin/gate · /admin/entries · /admin/ticketing-setup
+    GET  /admin/ticket-counter · /admin/entries · /admin/ticketing-setup
+    (/admin/gate is gone: play starts at the sale; it opens the Live Floor)
     GET  /admin/print/tickets?ids=…        printable tickets (A6-ish cards)
-    GET  /admin/print/wristbands?ids=…     25 mm × 254 mm thermal wristbands
-Public (no sign-in; addressed by unguessable token)
-    GET  /t/<token>/qr.svg · /t/<token>/barcode.svg
+Public (no sign-in)
     GET  /api/public/waiver                 active waiver text
     POST /api/public/waivers                sign the waiver
 Staff API — see the route docstrings below.
@@ -16,7 +16,7 @@ from datetime import timedelta
 from flask import Blueprint, Response, g, jsonify, render_template, request
 
 from ..extensions import db
-from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature, Wristband
+from ..fm_models import GateScan, GateTicket, TicketOrder, TicketType, WaiverSignature
 from ..models import CheckinSession, Child, Customer, Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
@@ -52,7 +52,11 @@ def page_ticket_counter():
 
 @gate_bp.route("/admin/gate")
 def page_gate():
-    return render_template("admin/gate.html", active_page="gate")
+    """No gate any more: play time starts when the ticket is sold, and the
+    Live Floor checks children out."""
+    from flask import redirect
+
+    return redirect("/admin/playing")
 
 
 @gate_bp.route("/admin/entries")
@@ -70,12 +74,7 @@ def page_print_tickets():
     return render_template("admin/print-tickets.html", active_page="ticket-counter")
 
 
-@gate_bp.route("/admin/print/wristbands")
-def page_print_wristbands():
-    return render_template("admin/print-wristbands.html", active_page="ticket-counter")
-
-
-# ── Public: QR / barcode images, waiver ──────────────────────────────────
+# ── Public: QR images (waiver links), waiver ──────────────────────────────────
 
 def _svg(body):
     return Response(body, mimetype="image/svg+xml", headers={"Cache-Control": "private, max-age=86400"})
@@ -95,24 +94,31 @@ def _qr_size(default):
     return int(raw)
 
 
-@gate_bp.route("/t/<token>/qr.svg")
-def ticket_qr(token):
-    ticket = GateTicket.query.filter_by(token=token.lower()).first()
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found."}), 404
+@gate_bp.route("/api/payments/upi-qr", methods=["GET"])
+@role_required(*fm.GATE, "cafe_staff", "retail_staff")
+@firm_required
+def upi_qr():
+    """A UPI QR for the exact bill amount (the branch's HDFC merchant UPI ID):
+    ``?amount=&note=`` -> {configured, svg, payload}. The customer scans it
+    with any UPI app; the counter confirms the payment."""
+    from urllib.parse import quote as q
+
+    settings = fm.get_settings(g.firm_id)
+    if not settings.upi_vpa:
+        return jsonify({"configured": False,
+                        "message": "No UPI ID is set for this branch. A manager can add it in Waivers & Rules › Counter rules."})
     try:
-        size = _qr_size(220)
-    except fm.FmError as exc:
-        return _fail(exc)
-    return _svg(ticketing.qr_svg(ticketing.QR_PREFIX + ticket.token, size=size))
-
-
-@gate_bp.route("/t/<token>/barcode.svg")
-def ticket_barcode(token):
-    ticket = GateTicket.query.filter_by(token=token.lower()).first()
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found."}), 404
-    return _svg(ticketing.barcode_svg(ticket.ticket_number))
+        amount = round(float(request.args.get("amount")), 2)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Please give the amount."}), 400
+    if not 0 < amount <= 10_000_000:
+        return jsonify({"error": "The amount must be more than zero."}), 400
+    note = "".join(ch for ch in (request.args.get("note") or "") if ch.isalnum() or ch in " -/")[:40]
+    name = settings.upi_payee_name or (db.session.get(Firm, g.firm_id).name if g.firm_id else "")
+    payload = (f"upi://pay?pa={q(settings.upi_vpa, safe='@.')}&pn={q(name)}&am={amount:.2f}&cu=INR"
+               + (f"&tn={q(note)}" if note else ""))
+    return jsonify({"configured": True, "payload": payload, "vpa": settings.upi_vpa, "amount": amount,
+                    "svg": ticketing.qr_svg(payload, size=220)})
 
 
 @gate_bp.route("/qr.svg")
@@ -201,8 +207,111 @@ def public_sign_waiver():
 @role_required(*fm.GATE)
 @firm_required
 def list_ticket_types():
+    """The passes. On the counter (no ``?all=1``) each carries ``today``: whether
+    it is on sale today and the price the system will charge right now."""
     include_all = request.args.get("all") == "1"
-    return jsonify([t.to_dict() for t in ticketing.ticket_types(g.firm_id, include_inactive=include_all)])
+    from ..services import pricing
+
+    now = pricing.now_ist()
+    rows = []
+    for t in ticketing.ticket_types(g.firm_id, include_inactive=include_all):
+        row = t.to_dict()
+        row["saleDaysText"] = pricing.sale_days_text(t)
+        row["today"] = {"onSale": pricing.on_sale(t, now.date()), **pricing.price_for(t, g.firm_id, now)}
+        rows.append(row)
+    return jsonify(rows)
+
+
+# ── Holiday calendar (every centre) and happy hours (per centre) ─────────
+
+@gate_bp.route("/api/holidays", methods=["GET"])
+@role_required(*fm.GATE, firm_optional=True)
+def list_holidays():
+    from ..fm_models import Holiday
+    return jsonify([h.to_dict() for h in Holiday.query.order_by(Holiday.day).all()])
+
+
+@gate_bp.route("/api/holidays", methods=["POST"])
+@role_required("super_admin", firm_optional=True)
+def add_holiday():
+    from ..services import pricing
+
+    data = request.get_json(silent=True) or {}
+    try:
+        row = pricing.add_holiday(data.get("date"), data.get("name"), fm.actor_name())
+        db.session.flush()
+        fm.audit("holiday.add", "holiday", row.id, date=row.day.isoformat(), name=row.name)
+        db.session.commit()
+    except fm.FmError as exc:
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/holidays/<int:holiday_id>", methods=["DELETE"])
+@role_required("super_admin", firm_optional=True)
+def delete_holiday(holiday_id):
+    from ..fm_models import Holiday
+
+    row = db.session.get(Holiday, holiday_id)
+    if row is None:
+        return jsonify({"error": "This holiday could not be found. Please refresh the page."}), 404
+    fm.audit("holiday.delete", "holiday", row.id, date=row.day.isoformat(), name=row.name)
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@gate_bp.route("/api/happy-hours", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def list_happy_hours():
+    from ..fm_models import HappyHour
+    rows = HappyHour.query.filter_by(firm_id=g.firm_id).order_by(HappyHour.start_time, HappyHour.id).all()
+    return jsonify([r.to_dict() for r in rows])
+
+
+@gate_bp.route("/api/happy-hours", methods=["POST"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def create_happy_hour():
+    from ..fm_models import HappyHour
+    from ..services import pricing
+
+    try:
+        row = pricing.apply_happy_hour(HappyHour(firm_id=g.firm_id), request.get_json(silent=True) or {}, g.firm_id)
+        db.session.add(row)
+        db.session.flush()
+        fm.audit("happy_hour.create", "happy_hour", row.id, **row.to_dict())
+        db.session.commit()
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201
+
+
+@gate_bp.route("/api/happy-hours/<int:row_id>", methods=["PATCH", "DELETE"])
+@role_required(*fm.MANAGERS)
+@firm_required
+def change_happy_hour(row_id):
+    from ..fm_models import HappyHour
+    from ..services import pricing
+
+    row = HappyHour.query.filter_by(id=row_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "This happy hour could not be found. Please refresh the page."}), 404
+    if request.method == "DELETE":
+        fm.audit("happy_hour.delete", "happy_hour", row.id, name=row.name)
+        db.session.delete(row)
+        db.session.commit()
+        return jsonify({"ok": True})
+    try:
+        pricing.apply_happy_hour(row, {**row.to_dict(), **(request.get_json(silent=True) or {})}, g.firm_id)
+        fm.audit("happy_hour.update", "happy_hour", row.id, **row.to_dict())
+        db.session.commit()
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict())
 
 
 @gate_bp.route("/api/ticket-types", methods=["POST"])
@@ -221,10 +330,27 @@ def create_ticket_type():
     return jsonify(row.to_dict()), 201
 
 
+@gate_bp.route("/api/ticket-types/custom", methods=["POST"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def create_custom_pass():
+    """Anyone at the Ticket Counter can make a custom pass (play time and
+    price, with a reason); it is saved to the pass list and audited."""
+    try:
+        row, created = ticketing.custom_pass(g.firm_id, request.get_json(silent=True) or {},
+                                             g.current_admin.name or g.current_admin.email)
+    except fm.FmError as exc:
+        db.session.rollback()
+        return _fail(exc)
+    return jsonify(row.to_dict()), 201 if created else 200
+
+
 @gate_bp.route("/api/ticket-types/<int:type_id>", methods=["PATCH"])
-@role_required(*fm.MANAGERS)
+@role_required(*fm.RECEPTION)
 @firm_required
 def update_ticket_type(type_id):
+    """Edit a pass (name, play time, weekday/weekend/bank-holiday prices...).
+    Anyone at the Ticket Counter may; every change is audited."""
     row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
     if row is None:
         return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
@@ -239,6 +365,22 @@ def update_ticket_type(type_id):
     except fm.FmError as exc:
         return _fail(exc)
     return jsonify(row.to_dict())
+
+
+@gate_bp.route("/api/ticket-types/<int:type_id>", methods=["DELETE"])
+@role_required(*fm.RECEPTION)
+@firm_required
+def remove_ticket_type(type_id):
+    """The cross on a pass at the counter: takes it off sale. It is hidden,
+    not erased, so past sales and reports keep its name (a manager can switch
+    it back by making a custom pass with the same name, time and price)."""
+    row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
+    if row is None:
+        return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
+    row.active = False
+    fm.audit("ticket_type.remove", "ticket_type", row.id, name=row.name)
+    db.session.commit()
+    return jsonify({"ok": True, "id": row.id})
 
 
 # ── Counter: family lookup, quote, sale ──────────────────────────────────
@@ -270,7 +412,21 @@ def family_lookup():
         "kids": [k.to_dict() for k in kids],
         "activeTickets": [{"childId": t.child_id, "childName": t.child_name, "status": t.status,
                            "ticketNumber": t.ticket_number} for t in active],
+        # Memberships running for this family's kids (free entry at the counter).
+        "memberships": _family_memberships(customer.id),
     })
+
+
+def _family_memberships(customer_id):
+    from ..fm_models import MembershipPlan
+    from ..services import memberships
+
+    rows = memberships.family(customer_id)
+    plans = {p.id: p for p in MembershipPlan.query.filter(MembershipPlan.id.in_({r["planId"] for r in rows} or {0}))}
+    for r in rows:
+        plan = plans.get(r["planId"])
+        r["coversPasses"] = plan.ticket_type_names if plan else []
+    return rows
 
 
 @gate_bp.route("/api/tickets/quote", methods=["POST"])
@@ -371,30 +527,7 @@ def get_ticket(ticket_id):
     data["secondsLeft"] = gate.seconds_left(ticket) if ticket.entered_at else None
     data["scans"] = [s.to_dict() for s in GateScan.query.filter_by(ticket_id=ticket.id)
                      .order_by(GateScan.scanned_at.desc()).limit(30)]
-    data["wristbands"] = [b.to_dict() for b in Wristband.query.filter_by(ticket_id=ticket.id)
-                          .order_by(Wristband.id.desc())]
     return jsonify(data)
-
-
-@gate_bp.route("/api/tickets/<int:ticket_id>/wristband/print", methods=["POST"])
-@role_required(*fm.GATE)
-@firm_required
-def print_wristband(ticket_id):
-    """Records a wristband print (simulated printer). Body: template,
-    reason (needed for a reprint unless manager), replace (new band code)."""
-    ticket = _ticket_or_404(ticket_id)
-    if ticket is None:
-        return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
-    if ticket.status == "void":
-        return jsonify({"error": "This ticket has been voided, so its wristband cannot be printed."}), 409
-    data = request.get_json(silent=True) or {}
-    try:
-        band = ticketing.record_print(ticket, g.current_admin, data.get("template") or "standard",
-                                      reason=data.get("reason"), replace=bool(data.get("replace")))
-        db.session.commit()
-    except fm.FmError as exc:
-        return _fail(exc)
-    return jsonify({**band.to_dict(), "simulated": True})
 
 
 # ── Gate ─────────────────────────────────────────────────────────────────
@@ -471,10 +604,13 @@ def list_entries():
 
 
 @gate_bp.route("/api/tickets/<int:ticket_id>/override", methods=["POST"])
-@role_required(*fm.MANAGERS)
+@role_required(*fm.GATE)
 @firm_required
 def override(ticket_id):
-    """Manual check-in/out by a manager, with a reason (audited)."""
+    """Manual entry or exit, with a reason (audited, marked "manual"): the
+    Gate's "Manual entry" button and Play Sessions. A manager does it alone;
+    anyone else at the gate needs a manager's email and password
+    (``approval``), as for a price change at the counter."""
     ticket = _ticket_or_404(ticket_id)
     if ticket is None:
         return jsonify({"error": "This ticket could not be found. Please refresh the page and try again."}), 404
@@ -485,6 +621,17 @@ def override(ticket_id):
         return jsonify({"error": "Please choose a manual check-in or a manual check-out."}), 400
     if not reason:
         return jsonify({"error": "Please enter a reason for the manual override."}), 400
+    approved_by = None
+    if g.current_admin.role not in fm.MANAGERS:
+        try:
+            approver = ticketing.manager_approval(data, g.firm_id, g.current_admin)
+        except FmError as exc:
+            return _fail(exc)
+        if approver is None:
+            return jsonify({"error": "A manual entry needs a manager's approval. Please ask a manager to enter "
+                                     "their email and password.", "needsApproval": True}), 403
+        approved_by = approver.name or approver.email
+        reason = f"{reason} (approved by {approved_by})"[:200]
     # A manual check-out closes the play session like any other, so it has to
     # say what happens to the café tab: paid now, or left unpaid with a reason
     # (pos.checkout_tab_answer). Without an answer it is refused with the tab.
@@ -501,7 +648,8 @@ def override(ticket_id):
         except FmError as exc:
             db.session.rollback()
             return jsonify({"error": exc.message}), exc.status
-    fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason)
+    fm.audit("gate.override", "gate_ticket", ticket.id, direction=action, reason=reason,
+             approvedBy=approved_by)
     result = gate.scan(g.firm_id, ticket.token, action, manual=True, reason=reason)
     if tab_done and tab_done["action"] == "left":
         pos.leave_tab_unpaid(tab_orders, tab_done["reason"], ticket.child_name)

@@ -79,6 +79,7 @@ def catalog():
         "categories": [c.to_dict() for c in pos.categories(g.firm_id, include_inactive=False)],
         "products": [p.to_dict() for p in pos.products(g.firm_id, include_inactive=False)],
         "posAllowTab": settings.pos_allow_tab,
+        "separateBills": bool(settings.separate_bills),
         "staffDiscountLimitPercent": settings.staff_discount_limit_percent,
         "isManager": g.current_admin.role in pos.MANAGER_ROLES,
         "role": g.current_admin.role,

@@ -2,14 +2,14 @@
 {% block title %}Play Sessions | Funkey Monkey{% endblock %}
 {% block description %}Every ticket's entry, exit and remaining play time.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
-{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff', 'gate_operator'];</script>{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager', 'staff'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
   <header class="adm-topbar">
     <div class="adm-topbar-title">Play Sessions <div class="fm-page-sub">Tickets, entries and exits — live</div></div>
     <div class="adm-topbar-actions">
       <button type="button" class="adm-btn adm-btn-secondary" id="btnCsv"><i class="bi bi-file-earmark-spreadsheet"></i> CSV</button>
-      <a href="/admin/gate" class="adm-btn adm-btn-primary"><i class="bi bi-qr-code-scan"></i> Gate scanner</a>
+      <a href="/admin/playing" class="adm-btn adm-btn-primary"><i class="bi bi-controller"></i> Live Floor</a>
     </div>
   </header>
   <div class="adm-content">
@@ -133,10 +133,8 @@ async function openTicket(id) {
   let t;
   try { t = await fmGet(`/api/tickets/${id}`); } catch (err) { showToast(err.message); return; }
   $('actTitle').textContent = `${t.childName} · ${t.ticketNumber}`;
-  const band = t.wristbands && t.wristbands[0];
   $('actBody').innerHTML = `
-    <div style="display:grid;grid-template-columns:120px 1fr;gap:16px;align-items:start">
-      <img src="${t.qrUrl}" alt="Ticket QR" style="width:120px;height:120px">
+    <div>
       <dl class="fm-dl">
         <dt>Pass</dt><dd>${escapeHtml(t.ticketTypeName)} · ${fmMinutes(t.minutes)}</dd>
         <dt>Status</dt><dd>${fmTag(t.status)}${t.inside ? ' <span class="fm-tag fm-tag-green">inside</span>' : ''}</dd>
@@ -145,18 +143,16 @@ async function openTicket(id) {
         <dt>Entered</dt><dd>${t.enteredAt ? fmDateTime(t.enteredAt) : '—'}</dd>
         <dt>Play ends</dt><dd>${t.playEndsAt ? fmTimeDay(t.playEndsAt) : '—'}</dd>
         <dt>Exited</dt><dd>${t.exitedAt ? fmDateTime(t.exitedAt) : '—'}</dd>
-        <dt>Wristband</dt><dd>${band ? `${escapeHtml(band.bandCode)} · printed ${band.printCount}×` : '—'}</dd>
         ${t.voidReason ? `<dt>Void reason</dt><dd>${escapeHtml(t.voidReason)}</dd>` : ''}
       </dl>
     </div>
-    <h3 style="font-size:1rem;font-weight:800;margin:16px 0 6px">Scan history</h3>
+    <h3 style="font-size:1rem;font-weight:800;margin:16px 0 6px">Entry &amp; exit history</h3>
     <ul class="gt-recent" style="max-height:180px">${(t.scans || []).map((s) => `<li><span class="gt-dot ${['valid', 'reentry'].includes(s.result) ? 'ok' : s.result === 'exit' ? 'out' : 'bad'}"></span>
       <span>${escapeHtml(s.result.replace('_', ' '))} · ${escapeHtml(s.message)}${s.manual ? ' <span class="fm-tag fm-tag-violet">manual</span>' : ''} <span class="adm-text-secondary">${escapeHtml(s.operatorName || '')}</span></span>
-      <span class="adm-text-secondary adm-nowrap">${fmTime(s.scannedAt)}</span></li>`).join('') || '<li class="adm-text-secondary">No scans yet.</li>'}</ul>
+      <span class="adm-text-secondary adm-nowrap">${fmTime(s.scannedAt)}</span></li>`).join('') || '<li class="adm-text-secondary">No entries yet.</li>'}</ul>
     <div id="actForm" class="adm-mt"></div>
     <div class="fm-error" id="actError" role="alert"></div>`;
-  const foot = [`<a class="adm-btn adm-btn-secondary" href="/admin/print/wristbands?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-upc-scan"></i> Wristband</a>`,
-    `<a class="adm-btn adm-btn-secondary" href="/admin/print/tickets?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Ticket</a>`];
+  const foot = [`<a class="adm-btn adm-btn-secondary" href="/admin/print/tickets?ids=${t.id}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> Ticket</a>`];
   if (isManager() && t.status !== 'void') {
     if (!t.inside) foot.push(`<button type="button" class="adm-btn adm-btn-secondary" data-act="in"><i class="bi bi-box-arrow-in-right"></i> Manual check-in</button>`);
     else foot.push(`<button type="button" class="adm-btn adm-btn-secondary" data-act="out"><i class="bi bi-box-arrow-right"></i> Manual check-out</button>`);
@@ -214,7 +210,7 @@ function actionForm(t, act) {
   $('actForm').innerHTML = `<div class="fm-panel" style="background:#fafbfc">
     <div class="adm-form-label">${isVoid ? 'Void this ticket' : act === 'in' ? 'Manual check-in (the same entry rules apply: waiver, validity and re-entry)' : 'Manual check-out'}</div>
     <label class="adm-form-label" for="actReason">Reason (recorded in the audit log)</label>
-    <input type="text" class="adm-form-control" id="actReason" maxlength="200" placeholder="${isVoid ? 'e.g. Family left before entering' : 'e.g. Scanner down, verified by ID'}">
+    <input type="text" class="adm-form-control" id="actReason" maxlength="200" placeholder="${isVoid ? 'e.g. Family left before entering' : 'e.g. Verified by ID'}">
     ${isVoid ? `<div class="adm-form-pair adm-mt"><div><label class="adm-form-label" for="actRefund">Refund (₹, up to ${fmMoney(t.price)})</label><input type="number" class="adm-form-control" id="actRefund" min="0" max="${t.price}" value="${t.price}"></div>
       <div><label class="adm-form-label" for="actRefundMethod">Refund via</label><select class="adm-form-control" id="actRefundMethod"><option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option></select></div></div>` : ''}
     <div id="actTab"></div>

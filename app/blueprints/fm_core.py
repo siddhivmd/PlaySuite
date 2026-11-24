@@ -2,6 +2,7 @@
 overview, families, ledger, reports, team, messages and audit endpoints."""
 import json
 import math
+import re
 from datetime import datetime, timedelta
 
 from flask import Blueprint, g, jsonify, request
@@ -27,16 +28,22 @@ _SETTING_FIELDS = {
     "playCapacity": ("play_capacity", int, 1, 5000),
     "staffDiscountLimitPercent": ("staff_discount_limit_percent", int, 0, 100),
     "partyDepositPercent": ("party_deposit_percent", int, 0, 100),
+    "partyDepositMode": ("party_deposit_mode", str, 0, 10),
+    "partyDepositAmount": ("party_deposit_amount", int, 0, 1000000),
     "partyHoldMinutes": ("party_hold_minutes", int, 2, 120),
     "partyMinDaysAhead": ("party_min_days_ahead", int, 0, 60),
     "partyMaxDaysAhead": ("party_max_days_ahead", int, 1, 730),
     "partyFreeCancelDays": ("party_free_cancel_days", int, 0, 365),
     "partyOpenTime": ("party_open_time", "time", None, None),
     "partyCloseTime": ("party_close_time", "time", None, None),
+    "partySharedPerSlot": ("party_shared_per_slot", int, 1, 50),
     "posAllowTab": ("pos_allow_tab", bool, None, None),
     "posTabLimit": ("pos_tab_limit", int, 0, 100000),
     "posTabBlockOld": ("pos_tab_block_old", bool, None, None),
     "gateHoldUnpaidTab": ("gate_hold_unpaid_tab", bool, None, None),
+    "upiVpa": ("upi_vpa", str, 0, 100),
+    "upiPayeeName": ("upi_payee_name", str, 0, 100),
+    "separateBills": ("separate_bills", bool, None, None),
     "gstin": ("gstin", str, 0, 20),
     "invoiceFooter": ("invoice_footer", str, 0, 300),
 }
@@ -58,6 +65,7 @@ _SETTING_LABELS = {
     "partyFreeCancelDays": ("Free cancellation", " days before"),
     "partyOpenTime": ("Party hours open", ""),
     "partyCloseTime": ("Party hours close", ""),
+    "partySharedPerSlot": ("Shared parties per time slot", " parties"),
     "posAllowTab": ("Allow tabs at the POS", ""),
     "gstin": ("GSTIN", ""),
     "invoiceFooter": ("Invoice footer", ""),
@@ -113,6 +121,12 @@ def update_settings():
             value = str(value or "").strip()
             if len(value) > hi:
                 return jsonify({"error": f"{label} must be {hi} characters or fewer."}), 400
+            if key == "upiVpa" and value and not re.match(r"^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9.-]{1,60}$", value):
+                return jsonify({"error": "Please enter the UPI ID in the form name@bank, for example funkeymonkey@hdfcbank."}), 400
+            if key == "partyDepositMode" and value not in ("percent", "fixed"):
+                return jsonify({"error": "Please choose whether the party deposit is a percentage or a fixed amount."}), 400
+            if key == "upiPayeeName" and has_markup_chars(value):
+                return jsonify({"error": "The name shown when paying cannot contain < or >."}), 400
         clean[key] = (attr, value)
     # Rules that only make sense together: with these the portal would offer
     # no bookable day (or slot) at all.
@@ -174,13 +188,31 @@ def _range_args():
     return day_from, day_to, None
 
 
+def _all_centres():
+    """``?scope=all``: the Admin's combined view of every centre. Anyone else,
+    or no scope, gets one branch (and a 400 if none is chosen)."""
+    if request.args.get("scope") == "all":
+        if g.current_admin.role != "super_admin":
+            return None, (jsonify({"error": "Only the Admin can see all centres together."}), 403)
+        return True, None
+    if g.firm_id is None:
+        from ..security import NO_FIRM_SELECTED
+        return None, (jsonify({"error": NO_FIRM_SELECTED}), 400)
+    return False, None
+
+
 @core_bp.route("/api/fm/overview", methods=["GET"])
-@role_required(*fm.FINANCE)
-@firm_required
+@role_required(*fm.FINANCE, firm_optional=True)
 def overview():
     day = _parse_day(request.args.get("date"), fm.ist_today())
     if day is None:
         return jsonify({"error": DATE_ERROR}), 400
+    everywhere, refused = _all_centres()
+    if refused:
+        return refused
+    if everywhere:
+        from ..services.combined import combine
+        return jsonify(combine(lambda firm_id: fm_analytics.overview(firm_id, day)))
     data = fm_analytics.overview(g.firm_id, day)
     # The Accountant sees party money here but has no Party Bookings access
     # (test plan §8): only what the Upcoming parties table shows, never the
@@ -196,12 +228,17 @@ def overview():
 
 
 @core_bp.route("/api/fm/reports", methods=["GET"])
-@role_required(*fm.FINANCE)
-@firm_required
+@role_required(*fm.FINANCE, firm_optional=True)
 def reports():
     day_from, day_to, error = _range_args()
     if error:
         return error
+    everywhere, refused = _all_centres()
+    if refused:
+        return refused
+    if everywhere:
+        from ..services.combined import combine
+        return jsonify(combine(lambda firm_id: fm_analytics.reports(firm_id, day_from, day_to)))
     return jsonify(fm_analytics.reports(g.firm_id, day_from, day_to))
 
 

@@ -76,7 +76,7 @@ def _party_body(firm, phone="9876543210"):
     day = pb.now_ist().date() + timedelta(days=6)
     while day.weekday() != 1:
         day += timedelta(days=1)
-    room = PartyRoom.query.filter_by(firm_id=firm.id).order_by(PartyRoom.sort_order).first()
+    room = PartyRoom.query.filter_by(firm_id=firm.id, shared=False).order_by(PartyRoom.sort_order).first()
     slot = sorted(PartySlot.query.filter_by(firm_id=firm.id).all(), key=lambda s: s.start_time)[0]
     return {
         "date": day.isoformat(), "roomId": room.id, "slotId": slot.id,
@@ -138,8 +138,9 @@ def test_team_page_matrix_follows_the_test_plan():
     for column in ("Team, messages & audit", "Passes & waivers", "'Settings'"):
         assert column in page, column
     assert "cafe_staff: [0, 0, 0, 0, 0, 1, 'stock only'," in page
-    # Accountant: overview/reports/transactions and families only -- no parties.
-    assert "accountant: [1, 0, 0, 0, 0, 0, 0, 'view only', 0, 0, 0, 0]" in page
+    # The Accountant, Gate Operator and Party Manager roles were retired.
+    for gone in ("accountant:", "gate_operator:", "party_manager:"):
+        assert gone not in page, gone
 
 
 # ── QA-20: every staff role can change its own password ────────────────────
@@ -276,8 +277,8 @@ def test_a_manager_sending_a_malformed_branch_gets_400(client, manager, firm_id)
 
 
 def test_a_manager_sending_their_own_branch_as_text_still_works(client, manager, fkm):
-    made = client.post("/api/auth/users", json={"name": "Gate", "email": "g@fm.in", "password": "pw12345",
-                                                "role": "gate_operator", "firmId": str(fkm.id)}, headers=manager)
+    made = client.post("/api/auth/users", json={"name": "Desk", "email": "g@fm.in", "password": "pw12345",
+                                                "role": "staff", "firmId": str(fkm.id)}, headers=manager)
     assert made.status_code == 201, made.get_json()
 
 

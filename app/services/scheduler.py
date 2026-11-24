@@ -30,7 +30,8 @@ def run_once():
     """One round of every job. Returns {job: result} for the CLI to print."""
     from ..blueprints.held_entries import purge_expired
     from . import auto_checkout, birthdays, checkin_requests, gate
-    from . import party_booking
+    from . import memberships, party_booking
+    from .leads.service import run_scheduled as leads_safety_check
 
     results = {}
     for label, job in (
@@ -42,6 +43,10 @@ def run_once():
         # Kids still "inside" from a previous day, never scanned out.
         ("gate end-of-day close", gate.close_previous_days),
         ("unused tickets", gate.expire_unused_tickets),
+        # Families whose membership ends in a few days (once each).
+        ("membership reminders", memberships.run_reminders),
+        # Meta lead-form leads the webhook may have missed (every few minutes).
+        ("meta leads", leads_safety_check),
     ):
         try:
             result = job()

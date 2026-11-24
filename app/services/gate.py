@@ -43,7 +43,7 @@ NOT_REFUSALS = ACCEPTED + ("cancelled",)
 DUPLICATE_WINDOW = timedelta(minutes=2)
 # Refused for expiry: what the gate operator does next.
 NEW_TICKET = "Please send the family to the counter for a new ticket."
-REPLACED_BAND_MESSAGE = "This wristband has been replaced and no longer works. Please scan the child's new band."
+REPLACED_BAND_MESSAGE = "This old code no longer works. Please use the parent's mobile number or the ticket number."
 
 
 def _lookup(firm_id, code):
@@ -214,11 +214,20 @@ def _close_session(ticket, now):
     return checkin
 
 
+FREE_RETURN_GIFTS = False
+
+
 def gift_question(checkin):
     """The "Give a return gift?" question the gate asks after a kid's exit
     closed their visit -- ticket kids leave through the gate, not the Live
     Floor's check-out, so this is where it is answered (answer_gift). None
-    once it is answered (a re-entry's later exit keeps the first answer)."""
+    once it is answered (a re-entry's later exit keeps the first answer).
+
+    Return gifts are no longer handed out free at exit: they are sold at the
+    till under Retail -> "Merchandise & gifts". So the gate never asks.
+    (The rest is kept in case the centre brings free gifts back.)"""
+    if not FREE_RETURN_GIFTS:
+        return None
     if checkin is None or checkin.status != "checked_out" or checkin.return_gift is not None:
         return None
     from ..models import GiftOption
@@ -408,11 +417,58 @@ def _result(ticket, result, message, direction, operator, raw, manual=False, now
     return payload
 
 
+def tickets_for_phone(firm_id, phone, direction="auto", now=None):
+    """A family's tickets the gate can act on now, found by the parent's mobile
+    (no wristbands: the parent gives their number at the gate). For "out",
+    the kids inside; for "in", the kids not inside with a ticket still good;
+    for "auto", both."""
+    now = now or datetime.utcnow()
+    since = now - timedelta(days=1)
+    rows = (GateTicket.query.filter(GateTicket.firm_id == firm_id, GateTicket.phone == phone,
+                                    GateTicket.created_at >= since,
+                                    GateTicket.status.notin_(("void", "closed")))
+            .order_by(GateTicket.created_at.desc(), GateTicket.id.desc()).all())
+    out = []
+    for ticket in rows:
+        refresh(ticket, now)
+        if ticket.inside and direction in ("auto", "out"):
+            out.append(ticket)
+        elif not ticket.inside and direction in ("auto", "in") and ticket.status in ("not_entered", "exited", "active"):
+            out.append(ticket)
+    return out
+
+
+def _phone_from(code):
+    digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits if len(digits) == 10 and digits[0] in "6789" and len(str(code).strip()) <= 16 else None
+
+
 def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=None, now=None):
     now = now or datetime.utcnow()
     direction = direction if direction in ("auto", "in", "out") else "auto"
     operator = operator or fm.actor_name()
     ticket, band = _lookup(firm_id, code)
+    phone = _phone_from(code) if ticket is None else None
+    if phone:
+        # The parent's mobile instead of a ticket: one child's ticket is used
+        # straight away; with several, the gate asks which child.
+        found = tickets_for_phone(firm_id, phone, direction, now)
+        if len(found) == 1:
+            ticket = found[0]
+        elif len(found) > 1:
+            db.session.commit()
+            return {"result": "choose", "accepted": False, "direction": direction, "phone": phone,
+                    "message": "This family has more than one ticket. Please choose the child.",
+                    "options": [{"ticketNumber": t.ticket_number, "childName": t.child_name,
+                                 "ticketTypeName": t.ticket_type_name, "inside": bool(t.inside)} for t in found],
+                    "insideNow": inside_count(firm_id)}
+        else:
+            return _result(None, "invalid",
+                           "No ticket was found for this mobile number today. Please check the number, "
+                           "or sell a ticket at the counter.",
+                           "in" if direction == "auto" else direction, operator, code, manual, now)
     if ticket is None:
         return _result(None, "invalid",
                        "This ticket was not recognised. Please check the code, or sell a ticket at the counter.",
@@ -449,7 +505,7 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         if tab["amount"] > 0 and not manual and fm.get_settings(ticket.firm_id).gate_hold_unpaid_tab:
             return _result(ticket, "unpaid_tab",
                            f"{ticket.child_name} has an unpaid café tab of {fm.rupees(tab['amount'])}. "
-                           "Please send the parent to the café counter to pay, then scan again.",
+                           "Please send the parent to the café counter to pay, then check them again.",
                            "out", operator, code, manual, now, {"tab": tab, "overstayMinutes": overstay})
         ticket.inside = False
         ticket.exited_at = now
@@ -469,7 +525,7 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         since = ticket.last_entered_at or ticket.entered_at
         return _result(ticket, "already_used",
                        f"{ticket.child_name} has been inside since "
-                       f"{(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')}. This is a duplicate scan.",
+                       f"{(since + fm.IST_OFFSET).strftime('%I:%M %p').lstrip('0')}. They have already come in.",
                        "in", operator, code, manual, now)
     if ticket.status == "expired":
         why = "the play time is over" if ticket.entered_at else "it was not used in time"
@@ -570,7 +626,7 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
     if ticket.status == "void":
         raise fm.FmError("This ticket has already been voided. Please refresh the page.", 409)
     if ticket.inside:
-        raise fm.FmError("Please scan the child out before voiding the ticket.", 409)
+        raise fm.FmError("Please check the child out at the gate before voiding the ticket.", 409)
     reason = (reason or "").strip()[:200]
     if not reason:
         raise fm.FmError("Please enter a reason for voiding the ticket.")
@@ -679,7 +735,7 @@ def close_previous_days(now=None):
                 db.session.add(GateScan(
                     firm_id=ticket.firm_id, ticket_id=ticket_id, raw_code=ticket.ticket_number, direction="out",
                     result="exit",
-                    message="The child was not scanned out, so the visit was closed at the end of the play time.",
+                    message="The child was not checked out at the gate, so the visit was closed at the end of the play time.",
                     manual=True, operator_name="End-of-day close", scanned_at=exit_at,
                 ))
             return bool(won)

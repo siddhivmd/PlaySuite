@@ -172,9 +172,9 @@ function fmWaiverBox(container, getFamily) {
             return;
         }
         container.className = 'tc-waiver is-missing';
-        container.innerHTML = `<div class="tc-waiver-qr" data-role="qr" style="display:grid;place-items:center;font-size:.8rem" aria-live="polite">Preparing QR…</div>
+        container.innerHTML = `<i class="bi bi-shield-exclamation tc-waiver-icon" style="color:var(--adm-yellow)"></i>
             <div class="tc-waiver-text"><strong>${w.valid ? 'Add kids to the waiver' : 'Waiver needed for the gate'}</strong>${tags}
-              <div style="font-size:.9rem;margin-top:4px">The parent scans this QR (or opens the copied link) and signs. It opens the waiver already filled in with this family, the kids marked ✗ and their last emergency contact.</div>
+              <div style="font-size:.9rem;margin-top:4px">Please let the parent sign at the counter, or copy the link and send it to them. It opens the waiver already filled in with this family, the kids marked ✗ and their last emergency contact.</div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
                 <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-role="sign" disabled><i class="bi bi-pen"></i> Sign at counter</button>
                 <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-role="copy" disabled><i class="bi bi-link-45deg"></i> Copy link</button>
@@ -188,17 +188,36 @@ function fmWaiverBox(container, getFamily) {
                 kids: missing.map((k) => (k.childId ? { childId: k.childId, name: k.name } : { name: k.name })),
             });
             if (mine !== seq) return;
-            el('qr').outerHTML = `<img class="tc-waiver-qr" data-role="qr" src="/qr.svg?s=200&path=${encodeURIComponent(url)}" alt="QR code for the parent to open the waiver on their phone">`;
             el('sign').disabled = false;
             el('sign').onclick = () => window.open(url + '&channel=counter', '_blank', 'noopener');
             el('copy').disabled = false;
             el('copy').onclick = () => fmCopyWaiverLink(url);
         } catch (err) {
             if (mine !== seq) return;
-            el('qr').textContent = 'No QR';
             el('error').textContent = err.message;
         }
     }
 
     return { refresh };
+}
+
+// ── UPI QR for the exact amount (the branch's HDFC merchant UPI ID) ──────
+// Fills ``el`` with the QR the customer scans; the counter then confirms.
+let fmUpiSeq = 0;
+async function fmUpiQrInto(el, amount, note) {
+    const mine = ++fmUpiSeq;
+    el.innerHTML = '<div class="fm-page-sub">Preparing the UPI QR…</div>';
+    try {
+        const q = await fmGet(`/api/payments/upi-qr?amount=${encodeURIComponent(amount)}&note=${encodeURIComponent(note || '')}`);
+        if (mine !== fmUpiSeq) return;
+        if (!q.configured) { el.innerHTML = `<div class="fm-page-sub"><i class="bi bi-info-circle"></i> ${escapeHtml(q.message)}</div>`; return; }
+        el.innerHTML = `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <div style="width:160px;height:160px;background:#fff;padding:6px;border-radius:8px;border:1px solid var(--adm-border)" aria-label="UPI QR code for ${escapeHtml(fmMoney(q.amount))}">${q.svg}</div>
+            <div style="font-size:.9rem"><strong>Scan to pay ${escapeHtml(fmMoney(q.amount, { decimals: q.amount % 1 ? 2 : 0 }))}</strong>
+              <div class="fm-page-sub">To ${escapeHtml(q.vpa)}. Please confirm once the payment shows as received.</div></div></div>`;
+        const svg = el.querySelector('svg');
+        if (svg) { svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); }
+    } catch (e) {
+        if (mine === fmUpiSeq) el.innerHTML = `<div class="fm-error">${escapeHtml(e.message)}</div>`;
+    }
 }

@@ -142,6 +142,29 @@ memory. That is correct with the single Gunicorn worker used here; with more wor
 counts separately, so move it to a shared store first (see `LoginThrottle` in
 `app/blueprints/auth.py`).
 
+### Leads: live updates (Socket.IO)
+
+The Leads page keeps an open connection at `/socket.io/` for live updates. It works through the
+existing `proxy_pass` as long-polling. For a real websocket, add this block to the nginx site
+**above** the catch-all `location /`, then `sudo nginx -t && sudo systemctl reload nginx`:
+
+```nginx
+location /socket.io/ {
+    proxy_pass http://127.0.0.1:8003;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 3600s;
+}
+```
+
+Each open Leads page holds one Gunicorn thread, so raise `--threads 8` to `--threads 32` in the
+service file (`sudo systemctl daemon-reload && sudo systemctl restart funkeymonkey`). Keep
+`--workers 1`: the live-update rooms live in that one process. Connecting Meta: `docs/META_LEADS.md`.
+
 ## 7. Moving to production later
 
 For real trading, switch from the demo SQLite file to MySQL: create a dedicated database and user,
