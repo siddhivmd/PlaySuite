@@ -101,6 +101,44 @@ retail, pending payments (party balances + tabs), refunds, 14-day chart, hourly 
 stock, open tab, booking awaiting payment). Then **Reports** (CSV on every table), **Transactions →
 Daily cash reconciliation**, **Team & Roles** (8 roles + permission matrix), **Audit log**.
 
+## 5b. Lead sources & simulation — Birthday Enquiries (≈4 min)
+
+Sign in as **admin** → **Birthday Enquiries**. Every birthday-party lead lands here, whatever its source. The
+page opens on **All**, with every enquiry in one table, one line per row (S. No., Name, Mobile, Source, Status,
+Enquiry, Party, Received, Assigned to), with coloured Source and Status labels. The **Source** dropdown next to
+Search shows one source at a time, with each source's count in its option; **Filters** holds branch, manager and
+dates. A row opens the
+enquiry in a panel on the right. The demo seed already contains about 20 enquiries from every source. To add
+them to an older demo database, run `.venv\Scripts\python scripts\seed_demo_enquiries.py`.
+
+1. **Simulate a lead** (top right; a test tool, shown only on the demo) → **Facebook lead form**. A new lead
+   appears and opens, with its form ("Birthday Party Enquiry" or "Weekend Play Pass"), campaign, ad and every
+   answer under **Lead details**. The party date and number of children are already filled in.
+2. **Messenger chat** → a chat with no phone number: the enquiry says "Messenger contact (no phone number)".
+3. **Google Ads lead form** → the browser posts the lead to the real Google webhook, as Google Ads does.
+4. **Agency message** → one WhatsApp text from "PartyWala Agency" listing two families gives **two** enquiries.
+   **Agency Excel file** → a real `.xlsx` with 2–4 rows gives one enquiry per row, and the sheet can be downloaded
+   from the conversation.
+5. Assign one to a branch manager as usual. **Settings** lists the webhook addresses for Meta and Google Ads.
+6. Before going live: **Simulate a lead → Clear simulated…** removes only the simulated leads.
+
+| Menu item | Creates |
+|---|---|
+| WhatsApp message | A customer message through the Periskope webhook path |
+| Facebook / Instagram lead form | A Meta lead form webhook; answers come from the simulator instead of Meta |
+| Messenger chat / Instagram DM | A Meta chat message from a sender with no phone number |
+| Google Ads lead form | A Google-format sample lead, posted by the browser to `/webhooks/google-leads` |
+| Agency message / Agency Excel file | An agency's WhatsApp list → one enquiry per person / row |
+| Clear simulated… | Deletes simulated leads only (ids starting `sim-` / `sample-`); real enquiries stay |
+
+**Switching to real data** (configuration only. The full steps are in the README under "Lead sources & simulation"):
+1. Press **Clear simulated…** first.
+2. Set `META_APP_SECRET`, `META_VERIFY_TOKEN` and `META_PAGE_ACCESS_TOKEN`, and give Meta the callback
+   `https://<server>/webhooks/meta`.
+3. Set `GOOGLE_LEAD_KEY` and give Google Ads the webhook `https://<server>/webhooks/google-leads` with the same key.
+4. Set `AGENCY_NUMBERS`, for example `919900000001=PartyWala Agency`.
+5. Turn the simulator off: no `DEMO=1`, `APP_ENV=production`, and `ENQUIRY_SIMULATOR_ALLOWED` unset. Then restart.
+
 ---
 
 ## 6. Honest answers to likely questions
@@ -109,6 +147,7 @@ Daily cash reconciliation**, **Team & Roles** (8 roles + permission matrix), **A
 |---|---|
 | Is the payment real? | No — a simulated gateway with the same protocol as Razorpay (server order, signed callback, webhook, idempotent capture). Going live needs the client's Razorpay account/KYC and a small adapter. |
 | Do messages go out? | Every confirmation/receipt is generated and logged (**Messages**). WhatsApp needs Meta-approved templates; email works as soon as SMTP details are entered. |
+| Are the Facebook / Google leads real? | Not yet — they are simulated in the platforms' exact webhook formats and go through the same code real ones will. Connecting the real Meta and Google Ads accounts is configuration only (keys and webhook URLs), no code change. |
 | Which hardware? | USB/Bluetooth barcode scanners (keyboard mode) work with no setup. Wristbands: Zebra ZD510-HC / HC100 or Honeywell PC42 with 25 mm media, via the print dialog; silent printing is the next step. Card machine integration is not included — card is recorded as a payment method. |
 | Multiple branches? | The engine is multi-branch underneath; the demo is configured as one branch. |
 | Mobile app? | The console is responsive (tablet POS, phone portal/waiver). A native app is not part of this demo. |
