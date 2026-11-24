@@ -1,0 +1,2274 @@
+{% extends "admin/base.html" %}
+{% block title %}Birthday Enquiries | Funkey Monkey{% endblock %}
+{% block description %}Birthday party enquiries from WhatsApp, Facebook, Instagram, Google Ads and party agencies: who is handling each one, the conversation, notes and follow-up.{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-enquiries.css') }}?v=20261124q">{% endblock %}
+{% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
+{% block adm_main %}
+{% set src_icons = {'whatsapp': 'bi-whatsapp', 'facebook_form': 'bi-facebook', 'instagram_form': 'bi-instagram', 'messenger': 'bi-messenger', 'instagram_dm': 'bi-instagram', 'google_form': 'bi-google', 'agency': 'bi-briefcase'} %}
+<main class="adm-main enq-main" id="admMain">
+  <header class="adm-topbar">
+    <div class="adm-topbar-title"><span id="enqPageTitle">Birthday Enquiries</span><div class="fm-page-sub">Party leads from every source</div></div>
+    <div class="adm-topbar-actions">
+      {% if simulate_items %}
+      <!-- Test tool: only drawn where the lead simulator is allowed, and only shown to the Super Admin. -->
+      <div class="enq-sim-menu adm-role-gate" data-roles="super_admin" id="enqSimMenu">
+        <button type="button" class="adm-btn adm-btn-secondary" id="enqSimBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="enqSimList"><i class="bi bi-magic" aria-hidden="true"></i> <span class="enq-btn-label">Simulate a lead</span> <i class="bi bi-chevron-down enq-sim-caret" aria-hidden="true"></i></button>
+        <div class="enq-sim-list" id="enqSimList" role="menu" aria-labelledby="enqSimBtn" hidden>
+          <p class="enq-sim-head"><span class="fm-sim-badge">Test tool</span> Each click makes one new lead. Nothing is sent to anyone.</p>
+          {% for item in simulate_items %}
+          <button type="button" role="menuitem" class="enq-sim-item" data-sim-kind="{{ item.kind }}" tabindex="-1"><span class="enq-src enq-src-{{ item.source }}"><i class="bi {{ src_icons.get(item.source, 'bi-inbox') }}" aria-hidden="true"></i>{{ item.short }}</span><span class="enq-sim-label">{{ item.label }}</span></button>
+          {% endfor %}
+          <div class="enq-sim-sep" role="separator"></div>
+          <button type="button" role="menuitem" class="enq-sim-item enq-sim-clear" data-sim-clear tabindex="-1"><i class="bi bi-trash3" aria-hidden="true"></i><span class="enq-sim-label">Clear simulated…</span></button>
+        </div>
+      </div>
+      {% endif %}
+      <button type="button" class="adm-btn adm-btn-secondary adm-role-gate" data-roles="super_admin" id="enqSettingsBtn" aria-haspopup="dialog"><i class="bi bi-gear" aria-hidden="true"></i> <span class="enq-btn-label">Settings</span></button>
+    </div>
+  </header>
+
+  <div class="adm-content enq-content" id="enqContent">
+    <div class="fm-tabs enq-tabs" role="tablist" aria-label="Enquiry lists" id="enqTabs"></div>
+
+    <div class="enq-layout" id="enqLayout">
+      <!-- Every enquiry, one row each, in the portal's own table style. The
+           search, the source and the filters sit at the top of the same
+           panel. A row opens the enquiry in the panel on the right (on a
+           phone, over the screen). -->
+      <section class="enq-list-panel" id="enqListPanel" role="tabpanel" aria-busy="true">
+        <div class="enq-toolbar" id="enqToolbar">
+          <div class="enq-search"><label class="adm-visually-hidden" for="enqQ">Search</label>
+            <i class="bi bi-search enq-search-icon" aria-hidden="true"></i>
+            <input type="search" class="adm-form-control" id="enqQ" placeholder="Search by name or mobile number" autocomplete="off" enterkeyhint="search"></div>
+          <div class="enq-source-filter"><label class="adm-visually-hidden" for="enqFilterSource">Source</label>
+            <select class="adm-form-select" id="enqFilterSource">
+              <option value="" data-label="All sources">All sources</option>
+              {% for s in enquiry_sources %}<option value="{{ s.code }}" data-label="{{ s.short }}">{{ s.short }}</option>{% endfor %}
+            </select></div>
+          <button type="button" class="adm-btn adm-btn-secondary enq-filter-toggle adm-role-gate" data-roles="super_admin" id="enqFilterToggle" aria-expanded="false" aria-controls="enqFilterMore"><i class="bi bi-funnel" aria-hidden="true"></i> Filters <span class="enq-filter-count" id="enqFilterCount" hidden></span></button>
+          <div class="enq-filter-more adm-role-gate" data-roles="super_admin" id="enqFilterMore">
+            <div><label class="adm-form-label" for="enqFilterBranch">Branch</label>
+              <select class="adm-form-select" id="enqFilterBranch"><option value="">All branches</option><option value="none">No branch yet</option></select></div>
+            <div><label class="adm-form-label" for="enqFilterManager">Manager</label>
+              <select class="adm-form-select" id="enqFilterManager"><option value="">All managers</option></select></div>
+            <div><label class="adm-form-label" for="enqFilterFrom">From</label><input type="date" class="adm-form-control" id="enqFilterFrom"></div>
+            <div><label class="adm-form-label" for="enqFilterTo">To</label><input type="date" class="adm-form-control" id="enqFilterTo"></div>
+            <button type="button" class="adm-btn adm-btn-link enq-filter-clear" id="enqFilterClear" hidden>Clear filters</button>
+          </div>
+        </div>
+        <div class="enq-table-wrap">
+          <table class="enq-table" aria-label="Enquiries">
+            <colgroup>
+              <col class="enq-w-num"><col class="enq-w-cust"><col class="enq-w-phone"><col class="enq-w-src"><col class="enq-w-status">
+              <col class="enq-w-prev"><col class="enq-w-party"><col class="enq-w-recv"><col class="enq-w-mgr">
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" class="enq-col-num">S. No.</th>
+                <th scope="col" class="enq-col-cust">Name</th>
+                <th scope="col" class="enq-col-phone">Mobile</th>
+                <th scope="col" class="enq-col-src"><span class="enq-th-src">Source</span></th>
+                <th scope="col" class="enq-col-status">Status</th>
+                <th scope="col" class="enq-col-prev">Enquiry</th>
+                <th scope="col" class="enq-col-party">Party</th>
+                <th scope="col" class="enq-col-recv">Received</th>
+                <th scope="col" class="enq-col-mgr">Assigned to</th>
+              </tr>
+            </thead>
+            <tbody class="enq-list" id="enqList"></tbody>
+          </table>
+        </div>
+        <div class="enq-list-foot" id="enqListFoot" hidden>
+          <span class="fm-page-sub" id="enqListCount"></span>
+          <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="enqMore" hidden>Load more</button>
+        </div>
+        <div class="adm-visually-hidden" role="status" aria-live="polite" id="enqListStatus"></div>
+      </section>
+      <div class="enq-drawer-backdrop" id="enqBackdrop" hidden></div>
+      <section class="enq-detail-panel" id="enqDetail" aria-label="Enquiry" tabindex="-1">
+        <div class="enq-placeholder"><i class="bi bi-chat-left-text" aria-hidden="true"></i><p>Select an enquiry to see the conversation.</p></div>
+      </section>
+    </div>
+  </div>
+</main>
+{% endblock %}
+
+{% block adm_after %}
+<!-- One dialog for Assign, Close and Settings (the portal's overlay pattern). -->
+<div class="adm-overlay-modal" id="enqModal" style="display:none;">
+  <div class="fm-modal enq-modal" role="dialog" aria-modal="true" aria-labelledby="enqModalTitle">
+    <div class="fm-modal-head"><h2 class="enq-modal-title" id="enqModalTitle"></h2><button type="button" class="fm-modal-close" id="enqModalX" aria-label="Close">×</button></div>
+    <div class="fm-modal-body" id="enqModalBody"></div>
+    <div class="fm-modal-foot"><div class="fm-error" id="enqModalError" role="alert" style="margin:0 auto 0 0"></div>
+      <button type="button" class="adm-btn adm-btn-secondary" id="enqModalCancel">Cancel</button>
+      <button type="button" class="adm-btn adm-btn-primary" id="enqModalSave">Save</button></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+// ── Birthday enquiries: the WhatsApp inbox ───────────────────────────────
+// Every name on this page starts with enq / ENQ: page scripts share one
+// global scope with admin.js and fm-admin.js, so a plain `state` or `load`
+// here could collide with one of theirs.
+//
+// Live refresh never throws away what someone is doing. List rows are patched
+// in place (the selected row, the focused row and the scroll position stay
+// where they are), and an open enquiry only redraws what came from the server:
+// never a details field with unsaved edits, never the note being typed.
+const ENQ_PAGE_SIZE = 50;
+const ENQ_POLL_MS = 15000;
+const ENQ_TIMEOUT_MS = 20000;
+const ENQ_OPEN_STATUSES = ['new', 'assigned', 'contacted', 'quoted'];
+
+// This page reads the summary every 15 seconds and sets the sidebar badges
+// from it, so the 30-second badge poll in admin.js stands down here.
+window._admEnquiriesPolling = true;
+
+const ENQ = {
+  role: null, started: false, tab: null,
+  items: [], total: 0, hasMore: false, listLoaded: false, listReq: 0, listUserBusy: 0, rovingId: null,
+  summary: null, summaryReq: 0,
+  selectedId: null, detail: null, builtFor: null, detailReq: 0, detailUserBusy: 0, actionBusy: 0,
+  formBase: null, saving: false, noteSaving: false, leaveConfirmed: false,
+  clockOffset: 0, assignees: null, searchTimer: null,
+  source: '',   // the source chip that is on ('' = every source)
+};
+
+const ENQ_TABS = {
+  // "All" first: the page opens on every enquiry, whatever its status.
+  super_admin: [
+    ['all', 'All', 'bi-inbox'], ['new', 'New', 'bi-envelope'], ['reply_not_sent', 'Reply not sent', 'bi-exclamation-circle'],
+    ['assigned', 'Assigned', 'bi-person-check'], ['in_progress', 'In progress', 'bi-telephone'],
+    ['booked', 'Booked', 'bi-check-circle'], ['lost', 'Lost', 'bi-x-circle'],
+  ],
+  manager: [
+    ['all', 'All', 'bi-collection'], ['open', 'Open', 'bi-inbox'], ['booked', 'Booked', 'bi-check-circle'], ['lost', 'Lost', 'bi-x-circle'],
+  ],
+};
+const ENQ_DEFAULT_TAB = 'all';
+const ENQ_EMPTY = {
+  new: 'No new enquiries. New messages and leads appear here automatically.',
+  reply_not_sent: 'No pending replies. Every assigned enquiry has had its reply.',
+  assigned: 'No enquiries waiting with a manager.',
+  in_progress: 'Nothing in progress right now.',
+  open: 'No open enquiries.',
+  booked: 'No bookings from enquiries yet.',
+  lost: 'No lost enquiries.',
+  all: 'No enquiries yet. WhatsApp messages, lead forms, chats and agency leads appear here automatically.',
+};
+// Status badges: always words and an icon, never colour alone.
+const ENQ_STATUS = {
+  new: ['New', 'fm-tag-blue', 'bi-envelope'],
+  assigned: ['Assigned', 'fm-tag-violet', 'bi-person-check'],
+  contacted: ['Contacted', 'enq-tag-teal', 'bi-telephone'],
+  quoted: ['Quoted', 'enq-tag-teal', 'bi-receipt'],
+  booked: ['Booked', 'fm-tag-green', 'bi-check-circle'],
+  lost: ['Lost', 'fm-tag-muted', 'bi-x-circle'],
+  closed: ['Closed', 'fm-tag-muted', 'bi-lock'],
+};
+// What a message without text shows (the same labels as the list preview).
+const ENQ_MEDIA = {
+  image: ['[Photo]', 'bi-image'], video: ['[Video]', 'bi-camera-video'], document: ['[Document]', 'bi-file-earmark-text'],
+  audio: ['[Audio]', 'bi-music-note-beamed'], ptt: ['[Voice note]', 'bi-mic'], location: ['[Location]', 'bi-geo-alt'],
+  vcard: ['[Contact card]', 'bi-person-vcard'], poll_creation: ['[Poll]', 'bi-bar-chart'], sticker: ['[Sticker]', 'bi-emoji-smile'],
+};
+const ENQ_CLOSE_REASONS = [
+  { code: 'not_party', label: 'Not a party enquiry' }, { code: 'spam', label: 'Spam' },
+  { code: 'duplicate', label: 'Duplicate' }, { code: 'other', label: 'Other' },
+];
+// Words of a branch name that say nothing about where it is (as the server's
+// branch suggestion leaves them out).
+const ENQ_GENERIC_WORDS = ['funkey', 'funky', 'monkey', 'play', 'arena', 'zone', 'branch', 'kids', 'centre', 'center', 'road', 'mall', 'city', 'area', 'park'];
+const ENQ_ACTIVITY_ICONS = {
+  created: ['bi-whatsapp', ''], assigned: ['bi-person-check', 'is-party'], reassigned: ['bi-arrow-left-right', 'is-party'],
+  note_added: ['bi-sticky', 'is-pos'], details_updated: ['bi-pencil', ''], closed: ['bi-lock', 'is-refund'],
+  reopened: ['bi-unlock', ''], reply_marked_sent: ['bi-check2', ''], reminder_sent: ['bi-bell', 'is-pos'],
+  status_changed: ['bi-flag', ''], call_logged: ['bi-telephone', ''], converted: ['bi-balloon-heart', 'is-party'],
+  booking_linked: ['bi-link-45deg', ''], portal_reply_sent: ['bi-send', ''], lead_added: ['bi-plus-circle', 'is-party'],
+};
+// Where an enquiry came from: [short label for the badge, icon, sentence for the activity log].
+// Always words and an icon, never colour alone.
+const ENQ_SOURCES = {
+  whatsapp: ['WhatsApp', 'bi-whatsapp', 'on WhatsApp'],
+  facebook_form: ['Facebook form', 'bi-facebook', 'from a Facebook lead form'],
+  instagram_form: ['Instagram form', 'bi-instagram', 'from an Instagram lead form'],
+  messenger: ['Messenger', 'bi-messenger', 'on Messenger'],
+  instagram_dm: ['Instagram DM', 'bi-instagram', 'as an Instagram DM'],
+  google_form: ['Google form', 'bi-google', 'from a Google Ads lead form'],
+  agency: ['Agency', 'bi-briefcase', 'from a party agency'],
+};
+// What a contact with no phone number is, for the line where the number would be.
+const ENQ_NO_PHONE = { messenger: 'Messenger contact (no phone number)', instagram: 'Instagram contact (no phone number)', lead: 'No phone number given' };
+const ENQ_FORM_FIELDS = { name: 'enqEdName', partyDate: 'enqEdDate', kidsCount: 'enqEdKids', notes: 'enqEdNotes' };
+const ENQ_FORM_ERRORS = { name: 'enqEdNameErr', partyDate: 'enqEdDateErr', kidsCount: 'enqEdKidsErr', notes: 'enqEdNotesErr' };
+const ENQ_ROW_KEYS = ['name', 'phone', 'phoneDisplay', 'source', 'sourceLabel', 'sourceShort', 'needsReview', 'agencyName', 'formName', 'campaignName',
+  'preview', 'status', 'replyStatus', 'firmId', 'firmName', 'assignedToId',
+  'assignedToName', 'reminderCount', 'lastReminderAt', 'partyDate', 'kidsCount', 'bookingId', 'createdAt', 'assignedAt',
+  'replySentAt', 'firstMessageAt', 'lastMessageAt', 'lastInboundAt', 'unseen', 'overdue', 'overdueSince'];
+const ENQ_IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+const ENQ_MQ = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
+
+// ── Small helpers ────────────────────────────────────────────────────────
+const enqEl = (id) => document.getElementById(id);
+const enqIsAdmin = () => ENQ.role === 'super_admin';
+const enqIsDesktop = () => (ENQ_MQ ? ENQ_MQ.matches : window.innerWidth >= 1024);
+function enqCount(v) { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; }
+function enqPlural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
+function enqAddDays(iso, n) { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function enqFieldError(field, message) { const err = new Error(message); err.data = { field }; return err; }
+
+// A GET that cannot hang the live refresh: startPolling waits for each tick,
+// so one request that never answers would otherwise stop every later one.
+function enqGet(url) {
+  let timer = null;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('The server is taking too long to answer. Please try again.')), ENQ_TIMEOUT_MS);
+  });
+  return Promise.race([fmGet(url), timeout]).finally(() => clearTimeout(timer));
+}
+
+// Ages are measured against the server's clock (every answer carries "now"),
+// not this computer's, so a till with a wrong clock still shows "25 min".
+function enqSyncClock(nowIso) {
+  if (!nowIso) return;
+  const t = parseUTCDate(nowIso).getTime();
+  if (!Number.isNaN(t)) ENQ.clockOffset = t - Date.now();
+}
+function enqNowMs() { return Date.now() + ENQ.clockOffset; }
+function enqNowIso() { return new Date(enqNowMs()).toISOString(); }
+
+// "just now", "25 min", "1 hr", "1 hr 20 min", "3 hrs", "1 day", "4 days".
+function enqAgo(fromIso, nowIso) {
+  if (!fromIso) return '';
+  const from = parseUTCDate(fromIso).getTime();
+  const now = nowIso ? parseUTCDate(nowIso).getTime() : enqNowMs();
+  if (Number.isNaN(from) || Number.isNaN(now)) return '';
+  const mins = Math.floor((now - from) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min`;
+  if (mins < 120) return mins === 60 ? '1 hr' : `1 hr ${mins - 60} min`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hrs`;
+  const days = Math.floor(hrs / 24);
+  return days === 1 ? '1 day' : `${days} days`;
+}
+function enqAgoPhrase(fromIso) { const ago = enqAgo(fromIso, enqNowIso()); return !ago || ago === 'just now' ? 'just now' : `${ago} ago`; }
+function enqOverdueText(row) {
+  if (!row || !row.overdue || !row.overdueSince) return '';
+  const ago = enqAgo(row.overdueSince, enqNowIso());
+  return ago && ago !== 'just now' ? `${ago} overdue` : 'Overdue';
+}
+
+// The IST calendar day of a moment, and the label of a day in the chat.
+function enqIstDay(ms) { return ENQ_IST_DAY.format(new Date(ms)); }
+function enqDayLabel(iso) {
+  const ms = parseUTCDate(iso).getTime();
+  if (Number.isNaN(ms)) return '';
+  const day = enqIstDay(ms);
+  const today = enqIstDay(enqNowMs());
+  if (day === today) return 'Today';
+  if (day === enqIstDay(enqNowMs() - 86400000)) return 'Yesterday';
+  const parts = {};
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+    .formatToParts(new Date(ms)).forEach((p) => { parts[p.type] = p.value; });
+  return `${parts.weekday}, ${parts.day} ${parts.month}${day.slice(0, 4) === today.slice(0, 4) ? '' : ` ${parts.year}`}`;
+}
+
+// Only http(s) links from the server ever reach an href or a src.
+function enqSafeUrl(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.trim();
+  return /^https?:\/\/[^\s"'<>`]+$/i.test(v) ? v : null;
+}
+function enqDigits(d) { const s = String((d && d.phone) || '').replace(/\D/g, ''); return s.length >= 6 && s.length <= 15 ? s : ''; }
+function enqTelHref(d) {
+  const raw = d.contact && typeof d.contact.telLink === 'string' ? d.contact.telLink.trim() : '';
+  if (/^tel:\+?\d{6,15}$/.test(raw)) return raw;
+  return enqDigits(d) ? `tel:+${enqDigits(d)}` : null;
+}
+function enqWhatsAppHref(d) {
+  return enqSafeUrl(d.contact && d.contact.whatsappLink) || (enqDigits(d) ? `https://wa.me/${enqDigits(d)}` : null);
+}
+function enqFamilyHref(family) {
+  const url = family && typeof family.url === 'string' ? family.url : '';
+  if (/^\/admin\/families\/\d+$/.test(url)) return url;
+  const id = Number(family && family.customerId);
+  return Number.isInteger(id) && id > 0 ? `/admin/families/${id}` : null;
+}
+function enqName(row) {
+  if (!row) return '';
+  return row.name || row.phoneDisplay || (row.phone ? `+${row.phone}` : 'Unknown number');
+}
+
+// Replaces an element's HTML only when it actually changed, and puts the
+// focus back on the same control (matched by data-fk) when it was inside.
+function enqSetHtml(el, html) {
+  if (!el || el._enqHtml === html) return false;
+  const active = document.activeElement;
+  const key = active && el.contains && el.contains(active) && active.getAttribute ? active.getAttribute('data-fk') : null;
+  el.innerHTML = html;
+  el._enqHtml = html;
+  if (key) {
+    const again = el.querySelector(`[data-fk="${key}"]`);
+    if (again && again.focus) again.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+// ── Badges ───────────────────────────────────────────────────────────────
+function enqTag(label, cls, icon) { return `<span class="fm-tag ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(label)}</span>`; }
+function enqStatusLabel(status) { return (ENQ_STATUS[status] || [String(status || '').replace(/_/g, ' ')])[0]; }
+function enqStatusBadge(status) {
+  const s = ENQ_STATUS[status] || [String(status || 'Unknown').replace(/_/g, ' '), 'fm-tag-muted', 'bi-question-circle'];
+  return enqTag(s[0], s[1], s[2]);
+}
+function enqReplyBadge(row) {
+  if (row.replyStatus === 'sent') return enqTag('Reply sent', 'fm-tag-green', 'bi-check2');
+  if (row.replyStatus === 'not_sent') return enqTag('Reply not sent', row.overdue === 'reply' ? 'fm-tag-red' : 'fm-tag-yellow', 'bi-exclamation-circle');
+  return '';
+}
+function enqSourceKey(row) { return row && ENQ_SOURCES[row.source] ? row.source : 'whatsapp'; }
+function enqSourceBadge(row) {
+  const key = enqSourceKey(row);
+  const [label, icon] = ENQ_SOURCES[key];
+  return `<span class="enq-src enq-src-${key}" title="${escapeHtml((row && row.sourceLabel) || label)}"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
+}
+function enqBadges(row) { return enqSourceBadge(row) + enqStatusBadges(row); }
+function enqStatusBadges(row) {
+  const out = [enqStatusBadge(row.status), enqReplyBadge(row)];
+  if (row.needsReview) out.push(enqTag('Needs review', 'fm-tag-yellow', 'bi-search'));
+  const overdue = enqOverdueText(row);
+  if (overdue) out.push(`<span class="enq-overdue"><i class="bi bi-alarm" aria-hidden="true"></i>${escapeHtml(overdue)}</span>`);
+  const reminded = enqCount(row.reminderCount);
+  if (reminded) out.push(enqTag(`Reminded ${reminded}×`, 'fm-tag-muted', 'bi-bell'));
+  return out.filter(Boolean).join('');
+}
+
+// ── Tabs ─────────────────────────────────────────────────────────────────
+function enqRenderTabs() {
+  const tabs = ENQ_TABS[ENQ.role] || ENQ_TABS.manager;
+  if (!tabs.some((t) => t[0] === ENQ.tab)) ENQ.tab = ENQ_DEFAULT_TAB;
+  enqEl('enqTabs').innerHTML = tabs.map(([key, label, icon]) => {
+    const on = key === ENQ.tab;
+    return `<button type="button" role="tab" id="enqTab-${key}" data-tab="${key}" aria-controls="enqListPanel" aria-selected="${on}" tabindex="${on ? 0 : -1}" class="${on ? 'active' : ''}"><i class="bi ${icon}" aria-hidden="true"></i> ${label} <span class="enq-tab-count" data-count="${key}"></span><span class="enq-tab-alert" data-alert="${key}" hidden></span></button>`;
+  }).join('');
+  enqEl('enqListPanel').setAttribute('aria-labelledby', `enqTab-${ENQ.tab}`);
+  enqRenderSummary();
+}
+
+function enqSelectTab(tab) {
+  if (!tab || tab === ENQ.tab) return;
+  ENQ.tab = tab;
+  enqEl('enqTabs').querySelectorAll('[data-tab]').forEach((b) => {
+    const on = b.getAttribute('data-tab') === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.tabIndex = on ? 0 : -1;
+    if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+  enqEl('enqListPanel').setAttribute('aria-labelledby', `enqTab-${tab}`);
+  ENQ.items = [];
+  ENQ.listLoaded = false;
+  enqLoadList('reset');
+}
+
+enqEl('enqTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('[data-tab]');
+  if (btn) enqSelectTab(btn.getAttribute('data-tab'));
+});
+// Arrow keys move between the tabs (and open the one they land on).
+enqEl('enqTabs').addEventListener('keydown', (e) => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const btns = Array.from(enqEl('enqTabs').querySelectorAll('[data-tab]'));
+  const i = btns.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const last = btns.length - 1;
+  const j = e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : (i === 0 ? last : i - 1);
+  btns[j].focus();
+  enqSelectTab(btns[j].getAttribute('data-tab'));
+});
+
+// ── Filters ──────────────────────────────────────────────────────────────
+const ENQ_FILTER_IDS = ['enqFilterBranch', 'enqFilterManager', 'enqFilterFrom', 'enqFilterTo'];
+
+function enqFilters() {
+  const admin = enqIsAdmin();
+  return {
+    firmId: admin ? enqEl('enqFilterBranch').value : '',
+    managerId: admin ? enqEl('enqFilterManager').value : '',
+    from: admin ? enqEl('enqFilterFrom').value : '',
+    to: admin ? enqEl('enqFilterTo').value : '',
+    source: ENQ.source,
+    q: enqEl('enqQ').value.trim(),
+  };
+}
+function enqActiveFilterCount() { return enqIsAdmin() ? ENQ_FILTER_IDS.filter((id) => enqEl(id).value).length : 0; }
+
+function enqUpdateFilterUi() {
+  const n = enqActiveFilterCount();
+  const badge = enqEl('enqFilterCount');
+  badge.textContent = n ? String(n) : '';
+  badge.hidden = !n;
+  enqEl('enqFilterClear').hidden = !n;
+  enqEl('enqFilterFrom').max = enqEl('enqFilterTo').value || '';
+  enqEl('enqFilterTo').min = enqEl('enqFilterFrom').value || '';
+}
+
+function enqFiltersChanged() {
+  clearTimeout(ENQ.searchTimer);
+  enqUpdateFilterUi();
+  enqLoadList('filter');
+}
+
+async function enqLoadFilterOptions() {
+  try {
+    ENQ.assignees = await enqGet('/api/enquiries/assignees');
+  } catch (e) {
+    return;   // the filters stay at "All"; the inbox itself still works
+  }
+  const branches = Array.isArray(ENQ.assignees.branches) ? ENQ.assignees.branches : [];
+  const select = enqEl('enqFilterBranch');
+  const keep = select.value;
+  select.innerHTML = '<option value="">All branches</option>'
+    + branches.map((b) => `<option value="${Number(b.id)}">${escapeHtml(b.name)}</option>`).join('')
+    + '<option value="none">No branch yet</option>';
+  select.value = Array.from(select.options).some((o) => o.value === keep) ? keep : '';
+  enqFillManagerFilter();
+}
+
+// The Manager filter lists the chosen branch's managers, or every branch's
+// (grouped by branch) when no branch is chosen.
+function enqFillManagerFilter() {
+  const select = enqEl('enqFilterManager');
+  const keep = select.value;
+  const branches = ENQ.assignees && Array.isArray(ENQ.assignees.branches) ? ENQ.assignees.branches : [];
+  const branch = enqEl('enqFilterBranch').value;
+  const option = (m) => `<option value="${Number(m.id)}">${escapeHtml(m.name || m.email || 'Branch Manager')}</option>`;
+  let html = '<option value="">All managers</option>';
+  if (branch && branch !== 'none') {
+    const b = branches.find((x) => String(x.id) === branch);
+    html += (b && Array.isArray(b.managers) ? b.managers : []).map(option).join('');
+  } else if (!branch) {
+    html += branches.filter((b) => Array.isArray(b.managers) && b.managers.length)
+      .map((b) => `<optgroup label="${escapeHtml(b.name)}">${b.managers.map(option).join('')}</optgroup>`).join('');
+  }
+  select.innerHTML = html;
+  select.value = Array.from(select.options).some((o) => o.value === keep) ? keep : '';
+}
+
+enqEl('enqFilterBranch').addEventListener('change', () => { enqFillManagerFilter(); enqFiltersChanged(); });
+['enqFilterManager', 'enqFilterFrom', 'enqFilterTo'].forEach((id) => enqEl(id).addEventListener('change', enqFiltersChanged));
+
+// ── Source: a dropdown, each option with its count ───────────────────────
+function enqRenderSources() {
+  const counts = ENQ.summary && ENQ.summary.sources;
+  if (!counts || typeof counts !== 'object') return;
+  const select = enqEl('enqFilterSource');
+  let total = 0;
+  Array.from(select.options).forEach((option) => {
+    if (!option.value) return;
+    const n = enqCount(counts[option.value]);
+    total += n;
+    const text = `${option.getAttribute('data-label')} (${n})`;
+    if (option.textContent !== text) option.textContent = text;
+  });
+  const all = select.querySelector('option[value=""]');
+  const allText = `${all.getAttribute('data-label')} (${total})`;
+  if (all.textContent !== allText) all.textContent = allText;
+}
+enqEl('enqFilterSource').addEventListener('change', (e) => {
+  ENQ.source = e.target.value || '';
+  enqFiltersChanged();
+});
+enqEl('enqQ').addEventListener('input', () => { clearTimeout(ENQ.searchTimer); ENQ.searchTimer = setTimeout(enqFiltersChanged, 300); });
+enqEl('enqQ').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); enqFiltersChanged(); } });
+enqEl('enqFilterClear').addEventListener('click', () => {
+  ENQ_FILTER_IDS.forEach((id) => { enqEl(id).value = ''; });
+  enqFillManagerFilter();
+  enqFiltersChanged();
+});
+enqEl('enqFilterToggle').addEventListener('click', () => {
+  const more = enqEl('enqFilterMore');
+  const open = !more.classList.contains('is-open');
+  more.classList.toggle('is-open', open);
+  enqEl('enqFilterToggle').setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+
+// ── The list ─────────────────────────────────────────────────────────────
+function enqListUrl(offset, limit) {
+  const f = enqFilters();
+  const p = new URLSearchParams({ tab: ENQ.tab, offset: String(offset), limit: String(limit) });
+  ['firmId', 'managerId', 'from', 'to', 'source', 'q'].forEach((k) => { if (f[k]) p.set(k, f[k]); });
+  return `/api/enquiries?${p.toString()}`;
+}
+
+// Enough pages (100 rows each, the server's cap) to cover `count` rows, so a
+// refresh redraws everything already on screen, "Load more" pages included.
+async function enqFetchRows(count) {
+  let rows = [];
+  let last = null;
+  do {
+    last = await enqGet(enqListUrl(rows.length, Math.min(100, Math.max(1, count - rows.length))));
+    const items = Array.isArray(last.items) ? last.items : [];
+    rows = rows.concat(items);
+    if (!items.length) break;
+  } while (last.hasMore && rows.length < count);
+  return { rows, last };
+}
+
+function enqDedupe(rows) {
+  const seen = new Set();
+  return rows.filter((r) => {
+    const id = r && Number(r.id);
+    if (!Number.isInteger(id) || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+// mode: 'reset' (a new tab: skeleton rows), 'filter' (new filters: the old
+// rows stay, dimmed, until the answer), 'more' (the next page) or 'refresh'
+// (live refresh: silent, and it never interrupts one of the others).
+async function enqLoadList(mode) {
+  if (!ENQ.tab) return;
+  if (mode === 'refresh' && ENQ.listUserBusy > 0) return;
+  const req = ++ENQ.listReq;
+  const byUser = mode !== 'refresh';
+  const panel = enqEl('enqListPanel');
+  const more = enqEl('enqMore');
+  const moreHadFocus = mode === 'more' && document.activeElement === more;
+  if (byUser) ENQ.listUserBusy += 1;
+  if (mode === 'reset') enqRenderListSkeleton();
+  if (mode === 'filter') { panel.classList.add('is-loading'); panel.setAttribute('aria-busy', 'true'); }
+  if (mode === 'more') { more.disabled = true; more.textContent = 'Loading…'; }
+  try {
+    let rows;
+    let last;
+    if (mode === 'more') {
+      last = await enqGet(enqListUrl(ENQ.items.length, ENQ_PAGE_SIZE));
+      rows = ENQ.items.concat(Array.isArray(last.items) ? last.items : []);
+    } else {
+      ({ rows, last } = await enqFetchRows(mode === 'refresh' ? Math.max(ENQ_PAGE_SIZE, ENQ.items.length) : ENQ_PAGE_SIZE));
+    }
+    if (req !== ENQ.listReq) return;   // a newer list request has started; its answer wins
+    enqSyncClock(last.now);
+    const before = ENQ.items.length;
+    ENQ.items = enqDedupe(rows);
+    ENQ.total = enqCount(last.total);
+    ENQ.hasMore = !!last.hasMore;
+    ENQ.listLoaded = true;
+    enqRenderRows();
+    enqRenderListFoot();
+    if (mode === 'reset' || mode === 'filter') {
+      if (enqIsDesktop()) panel.scrollTop = 0;
+      enqEl('enqListStatus').textContent = ENQ.items.length ? `${enqPlural(ENQ.total || ENQ.items.length, 'enquiry', 'enquiries')} in this list.` : enqEmptyText();
+    }
+    if (moreHadFocus && more.hidden) {
+      const first = enqEl('enqList').querySelectorAll('.enq-row')[before];
+      if (first) first.focus();
+    }
+  } catch (err) {
+    if (req !== ENQ.listReq) return;
+    if (mode === 'refresh' && ENQ.listLoaded) return;   // keep what is on screen; the next tick tries again
+    if (mode === 'more') { showToast(err.message); return; }
+    enqRenderListError(err.message);
+  } finally {
+    if (byUser) ENQ.listUserBusy -= 1;
+    if (req === ENQ.listReq) { panel.classList.remove('is-loading'); panel.setAttribute('aria-busy', 'false'); }
+    if (mode === 'more') { more.disabled = false; more.textContent = 'Load more'; }
+  }
+}
+
+// The table's columns, in order (the <thead> in the page names them). "cust"
+// holds the row's button.
+const ENQ_CELL_KEYS = ['num', 'cust', 'phone', 'src', 'status', 'prev', 'party', 'recv', 'mgr'];
+const ENQ_COLS = ENQ_CELL_KEYS.length;
+
+function enqRenderListSkeleton() {
+  const ul = enqEl('enqList');
+  ul.dataset.state = 'skeleton';
+  const row = ENQ_CELL_KEYS.map((k, i) => `<td class="enq-td-${k}">${i ? '<span class="enq-skel enq-skel-w60"></span>' : ''}</td>`).join('');
+  ul.innerHTML = Array.from({ length: 8 }, () => `<tr class="enq-skel-row" aria-hidden="true">${row}</tr>`).join('');
+  enqEl('enqListPanel').setAttribute('aria-busy', 'true');
+  enqEl('enqListFoot').hidden = true;
+}
+
+function enqEmptyText() {
+  if (enqEl('enqQ').value.trim()) return 'No enquiries match your search.';
+  if (enqActiveFilterCount() || ENQ.source) return 'No enquiries match these filters.';
+  return ENQ_EMPTY[ENQ.tab] || 'No enquiries yet.';
+}
+
+function enqRenderListEmpty() {
+  const ul = enqEl('enqList');
+  const searching = !!(enqEl('enqQ').value.trim() || enqActiveFilterCount() || ENQ.source);
+  const icon = searching ? 'bi-search' : (ENQ.tab === 'reply_not_sent' || ENQ.tab === 'open') ? 'bi-check-circle' : 'bi-inbox';
+  ul.dataset.state = 'empty';
+  ul.innerHTML = `<tr class="enq-state"><td colspan="${ENQ_COLS}"><div class="fm-empty"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(enqEmptyText())}</div></td></tr>`;
+}
+
+function enqRenderListError(message) {
+  const ul = enqEl('enqList');
+  ul.dataset.state = 'error';
+  ul.innerHTML = `<tr class="enq-state"><td colspan="${ENQ_COLS}"><div class="fm-empty"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><p>${escapeHtml(message)}</p><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-enq-retry><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button></div></td></tr>`;
+  enqEl('enqListFoot').hidden = true;
+}
+
+// One value in a cell, on one line: a long one ends in "..." and shows in
+// full on hover (and in the enquiry panel). Nothing for an empty value.
+function enqText(text, cls) {
+  const value = text === null || text === undefined ? '' : String(text).trim();
+  if (!value) return '<span class="enq-muted">—</span>';
+  return `<span class="enq-text${cls ? ` ${cls}` : ''}" title="${escapeHtml(value)}">${escapeHtml(value)}</span>`;
+}
+function enqSourcePill(row, iconOnly) {
+  const key = enqSourceKey(row);
+  const [label, icon] = ENQ_SOURCES[key];
+  const full = row.sourceLabel || label;
+  return `<span class="enq-src enq-src-${key}${iconOnly ? ' enq-src-icon' : ''}" title="${escapeHtml(full)}"><i class="bi ${icon}" aria-hidden="true"></i><span class="${iconOnly ? 'adm-visually-hidden' : ''}">${escapeHtml(label)}</span></span>`;
+}
+// One status pill per row, the one thing to act on: overdue first, then a
+// reply still owed, then the status itself.
+function enqStatusPill(row) {
+  const status = String(row.status || '');
+  let label = enqStatusLabel(status);
+  let cls = (ENQ_STATUS[status] || [null, 'fm-tag-muted'])[1];
+  let icon = (ENQ_STATUS[status] || [null, null, 'bi-dot'])[2];
+  if (row.overdue === 'unassigned') { label = 'New · overdue'; cls = 'fm-tag-red'; icon = 'bi-alarm'; }
+  else if (row.overdue === 'reply') { label = 'Reply overdue'; cls = 'fm-tag-red'; icon = 'bi-alarm'; }
+  else if (ENQ_OPEN_STATUSES.includes(status) && row.replyStatus === 'not_sent') { label = 'Reply pending'; cls = 'fm-tag-yellow'; icon = 'bi-hourglass-split'; }
+  else if (row.needsReview && status === 'new') { label = 'Needs review'; cls = 'fm-tag-yellow'; icon = 'bi-search'; }
+  const why = enqOverdueText(row);
+  return `<span class="fm-tag ${cls} enq-pill" title="${escapeHtml(why ? `${enqStatusLabel(status)}: ${why}` : enqStatusLabel(status))}"><i class="bi ${icon}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
+}
+// "22 Nov, 2:34 pm" (the year only when it is not this year).
+function enqShortDateTime(iso) {
+  const text = fmDateTime(iso) || '';
+  const year = String(new Date(enqNowMs()).getFullYear());
+  return text.replace(` ${year},`, ',').replace(/, 0(\d):/, ', $1:');
+}
+
+// One row's cells (all but the name's button, which is kept as it is across
+// refreshes so that focus survives them).
+function enqRowCells(row, index) {
+  const kids = enqCount(row.kidsCount);
+  const phone = row.phoneDisplay || (row.phone ? `+${row.phone}` : '');
+  const party = [row.partyDate ? fmDate(String(row.partyDate)) : '', kids ? enqPlural(kids, 'child', 'children') : '']
+    .filter(Boolean).join(' · ');
+  const who = row.assignedToName || row.firmName || '';
+  const whoFull = [row.assignedToName, row.firmName].filter(Boolean).join(' · ');
+  return {
+    num: String(index + 1),
+    phone: phone ? enqText(phone, 'enq-num') : '<span class="enq-muted">No phone</span>',
+    src: `${enqSourcePill(row, false)}${enqSourcePill(row, true)}`,
+    status: enqStatusPill(row),
+    prev: enqText(row.preview, 'enq-preview'),
+    party: party ? enqText(party, 'enq-num') : '<span class="enq-muted">—</span>',
+    recv: `<span class="enq-text enq-num" title="${escapeHtml(`${fmDateTime(row.createdAt)} (${enqAgoPhrase(row.createdAt)})`)}">${escapeHtml(enqShortDateTime(row.createdAt))}</span>`,
+    mgr: who ? `<span class="enq-text" title="${escapeHtml(whoFull)}">${escapeHtml(who)}</span>` : '<span class="enq-muted">Not assigned</span>',
+  };
+}
+// The name: the row's button for the keyboard (a click anywhere on the row
+// opens it too).
+function enqRowHtml(row) {
+  return `${row.unseen ? '<span class="enq-unseen-dot" aria-hidden="true"></span><span class="adm-visually-hidden">Not opened yet: </span>' : ''}<span class="enq-row-name">${escapeHtml(enqName(row))}</span>`;
+}
+
+// Patches the rows in place, keyed by id: a row that did not change is not
+// touched, and a row that did keeps its button element -- so focus, the
+// selection and the scroll position all survive a refresh. A click anywhere
+// on a row opens it; the customer's name is the row's button for the keyboard.
+function enqRenderRows() {
+  const ul = enqEl('enqList');
+  if (!ENQ.items.length) { enqRenderListEmpty(); return; }
+  if (ul.dataset.state !== 'rows') { ul.innerHTML = ''; ul.dataset.state = 'rows'; }
+  const focusedId = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('enq-row')
+    ? document.activeElement.getAttribute('data-id') : null;
+  const ids = ENQ.items.map((r) => Number(r.id));
+  const roving = [ENQ.rovingId, ENQ.selectedId].find((id) => id && ids.includes(id)) || ids[0];
+  const existing = new Map();
+  Array.from(ul.children).forEach((tr) => existing.set(tr.getAttribute('data-id'), tr));
+  let prev = null;
+  ENQ.items.forEach((row, index) => {
+    const key = String(row.id);
+    let tr = existing.get(key);
+    let btn;
+    if (tr) {
+      existing.delete(key);
+      btn = tr.querySelector('.enq-row');
+    } else {
+      tr = document.createElement('tr');
+      tr.className = 'enq-tr';
+      tr.setAttribute('data-id', key);
+      ENQ_CELL_KEYS.forEach((k) => {
+        const td = document.createElement('td');
+        td.className = `enq-td enq-td-${k}`;
+        tr.appendChild(td);
+      });
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'enq-row';
+      btn.setAttribute('data-id', key);
+      tr.querySelector('.enq-td-cust').appendChild(btn);
+    }
+    const html = enqRowHtml(row);
+    if (btn._enqHtml !== html) { btn.innerHTML = html; btn._enqHtml = html; }
+    const btnTitle = enqName(row);
+    if (btn.title !== btnTitle) btn.title = btnTitle;
+    const cells = enqRowCells(row, index);
+    Object.keys(cells).forEach((k) => {
+      const td = tr.querySelector(`.enq-td-${k}`);
+      if (td && td._enqHtml !== cells[k]) { td.innerHTML = cells[k]; td._enqHtml = cells[k]; }
+    });
+    tr.classList.toggle('is-overdue', !!row.overdue);
+    tr.classList.toggle('is-unseen', !!row.unseen);
+    tr.classList.toggle('is-selected', Number(row.id) === ENQ.selectedId);
+    if (Number(row.id) === ENQ.selectedId) btn.setAttribute('aria-current', 'true'); else btn.removeAttribute('aria-current');
+    btn.tabIndex = Number(row.id) === roving ? 0 : -1;
+    const want = prev ? prev.nextSibling : ul.firstChild;
+    if (want !== tr) ul.insertBefore(tr, want);
+    prev = tr;
+  });
+  existing.forEach((tr) => tr.remove());
+  // A row that moved can lose the focus on the way; give it back.
+  if (focusedId && (!document.activeElement || document.activeElement === document.body)) {
+    const again = ul.querySelector(`.enq-row[data-id="${Number(focusedId)}"]`);
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+function enqRenderListFoot() {
+  const shown = ENQ.items.length;
+  enqEl('enqListFoot').hidden = !shown;
+  const total = ENQ.total || shown;
+  enqEl('enqListCount').textContent = !shown ? '' : ENQ.hasMore ? `Showing ${shown} of ${total}` : enqPlural(total, 'enquiry', 'enquiries');
+  enqEl('enqMore').hidden = !ENQ.hasMore;
+}
+
+function enqMarkSelected() {
+  enqEl('enqList').querySelectorAll('.enq-row').forEach((b) => {
+    const on = Number(b.getAttribute('data-id')) === ENQ.selectedId;
+    if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    const tr = b.closest('tr');
+    if (tr) tr.classList.toggle('is-selected', on);
+  });
+}
+
+function enqSetRoving(id) {
+  ENQ.rovingId = id;
+  enqEl('enqList').querySelectorAll('.enq-row').forEach((b) => { b.tabIndex = Number(b.getAttribute('data-id')) === id ? 0 : -1; });
+}
+
+enqEl('enqList').addEventListener('click', (e) => {
+  if (!e.target.closest) return;
+  if (e.target.closest('[data-enq-retry]')) { enqLoadList('reset'); return; }
+  const row = e.target.closest('tr[data-id]');
+  if (row) enqOpenFromRow(Number(row.getAttribute('data-id')));
+});
+enqEl('enqList').addEventListener('focusin', (e) => {
+  const row = e.target.closest && e.target.closest('.enq-row');
+  if (row) enqSetRoving(Number(row.getAttribute('data-id')));
+});
+// Up / Down move between the rows; Enter (or Space) opens the one in focus.
+enqEl('enqList').addEventListener('keydown', (e) => {
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const row = e.target.closest && e.target.closest('.enq-row');
+  if (!row) return;
+  const rows = Array.from(enqEl('enqList').querySelectorAll('.enq-row'));
+  const i = rows.indexOf(row);
+  const last = rows.length - 1;
+  const j = e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowDown' ? Math.min(last, i + 1) : Math.max(0, i - 1);
+  e.preventDefault();
+  if (j !== i) rows[j].focus();
+  else if (e.key === 'ArrowDown' && !enqEl('enqMore').hidden) enqEl('enqMore').focus();
+});
+enqEl('enqMore').addEventListener('click', () => enqLoadList('more'));
+
+// ── Summary: tab counts, the cards, the sidebar badges ───────────────────
+async function enqLoadSummary() {
+  const req = ++ENQ.summaryReq;
+  let data;
+  try { data = await enqGet('/api/enquiries/summary'); } catch (e) { return; }
+  if (req !== ENQ.summaryReq || !data || typeof data !== 'object') return;
+  enqSyncClock(data.now);
+  ENQ.summary = data;
+  enqRenderSummary();
+  window.__ENQ_SUMMARY = data;
+  if (typeof applyEnquiryBadges === 'function') applyEnquiryBadges(data);
+}
+
+function enqRenderSummary() {
+  const s = ENQ.summary;
+  if (!s) return;
+  const tabs = s.tabs || {};
+  enqEl('enqTabs').querySelectorAll('[data-count]').forEach((el) => {
+    const n = enqCount(tabs[el.getAttribute('data-count')]);
+    el.textContent = n > 999 ? '999+' : String(n);
+  });
+  // How many in a tab are overdue: a small red alarm count beside its total
+  // (New: waiting too long to be assigned; Reply not sent / Open: a reply
+  // owed for too long).
+  const c = s.cards || {};
+  const overdue = { new: c.unassignedOverdue, reply_not_sent: c.replyOverdue, open: c.replyOverdue };
+  enqEl('enqTabs').querySelectorAll('[data-alert]').forEach((el) => {
+    const n = enqCount(overdue[el.getAttribute('data-alert')]);
+    el.hidden = !n;
+    const html = n ? `<i class="bi bi-alarm" aria-hidden="true"></i>${n > 999 ? '999+' : n}<span class="adm-visually-hidden"> overdue</span>` : '';
+    if (el._enqHtml !== html) { el.innerHTML = html; el._enqHtml = html; }
+    el.title = n ? `${n} overdue` : '';
+  });
+  enqRenderSources();
+}
+
+// ── Layout ───────────────────────────────────────────────────────────────
+// On a desktop the two panels end at the bottom of the window and scroll on
+// their own. Their height follows whatever sits above them (the cards, a
+// low-stock banner, filters wrapping onto a second line).
+function enqSizeLayout() {
+  const layout = enqEl('enqLayout');
+  if (!enqIsDesktop()) { layout.style.removeProperty('--enq-h'); return; }
+  const top = layout.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+  const gutter = parseFloat(getComputedStyle(enqEl('enqContent')).paddingBottom) || 24;
+  const h = `${Math.max(440, Math.floor(window.innerHeight - top - gutter))}px`;
+  if (layout.style.getPropertyValue('--enq-h') !== h) layout.style.setProperty('--enq-h', h);
+}
+
+function enqWatchLayout() {
+  let frame = 0;
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; enqSizeLayout(); });
+  };
+  window.addEventListener('resize', schedule);
+  if (window.ResizeObserver) new ResizeObserver(schedule).observe(enqEl('enqContent'));
+  schedule();
+}
+
+// A tablet turned between landscape and portrait crosses the breakpoint: an
+// open enquiry then fills the screen (with a history step for Back), or goes
+// back into its panel.
+function enqBreakpointChanged() {
+  if (enqIsDesktop()) {
+    document.body.classList.remove('enq-detail-open');
+  } else if (ENQ.selectedId) {
+    document.body.classList.add('enq-detail-open');
+    const s = history.state;
+    if (!(s && s.enqDetail && !s.enqInPlace)) {
+      try { history.pushState({ enqDetail: ENQ.selectedId }, '', `${location.pathname}?e=${ENQ.selectedId}`); } catch (e) { /* no history API */ }
+    }
+  }
+  enqSizeLayout();
+}
+if (ENQ_MQ) {
+  if (ENQ_MQ.addEventListener) ENQ_MQ.addEventListener('change', enqBreakpointChanged);
+  else if (ENQ_MQ.addListener) ENQ_MQ.addListener(enqBreakpointChanged);
+}
+
+// ── Opening and closing an enquiry ───────────────────────────────────────
+function enqHasUnsaved() {
+  if (!ENQ.detail || ENQ.builtFor !== ENQ.detail.id) return false;
+  const note = enqEl('enqDNote');
+  return Object.keys(enqFormChanges()).length > 0 || !!(note && note.value.trim());
+}
+function enqConfirmLeave() {
+  return !enqHasUnsaved() || window.confirm('This enquiry has changes that are not saved yet. Do you want to leave without saving them?');
+}
+
+function enqOpenFromRow(id) {
+  if (!Number.isInteger(id) || id <= 0) return;
+  ENQ.rovingId = id;
+  if (id === ENQ.selectedId && enqIsDesktop()) return;   // already on screen
+  if (id !== ENQ.selectedId && !enqConfirmLeave()) return;
+  enqOpen(id, {});
+}
+
+// Desktop: the address follows the selection in place (replaceState), so the
+// browser's Back still leaves the page. Phone and tablet: opening an enquiry
+// is a step of its own (pushState), so the phone's Back button closes it.
+function enqRememberInUrl(id, deepLink) {
+  const url = `${location.pathname}?e=${id}`;
+  try {
+    if (enqIsDesktop()) {
+      history.replaceState({ enqDetail: id, enqInPlace: true }, '', url);
+    } else {
+      // Arrived by a link to one enquiry: put the inbox underneath it, so Back lands there.
+      if (deepLink) history.replaceState(null, '', location.pathname);
+      history.pushState({ enqDetail: id }, '', url);
+    }
+  } catch (e) { /* no history API: the page still works, Back just leaves it */ }
+}
+
+// The enquiry opens over the table: a panel on the right on a desktop (the
+// table dimmed behind it, a click there closes it), the whole screen on a
+// tablet or phone.
+function enqShowDetail() {
+  enqEl('enqDetail').classList.add('is-open');
+  enqEl('enqBackdrop').hidden = false;
+  if (!enqIsDesktop()) document.body.classList.add('enq-detail-open');
+}
+
+function enqOpen(id, opts) {
+  const o = opts || {};
+  const loaded = ENQ.detail && ENQ.detail.id === id && ENQ.builtFor === id;
+  ENQ.selectedId = id;
+  enqMarkSelected();
+  if (!o.fromHistory) enqRememberInUrl(id, o.deepLink);
+  enqShowDetail();
+  if (!loaded) {
+    enqRenderDetailSkeleton();
+    enqEl('enqDetail').scrollTop = 0;
+  }
+  const back = enqEl('enqDetail').querySelector('[data-enq-back]');
+  if (back) back.focus({ preventScroll: true });
+  return enqLoadDetail(id, true);
+}
+
+function enqCloseDetail() {
+  const was = ENQ.selectedId;
+  ENQ.selectedId = null;
+  ENQ.detail = null;
+  ENQ.builtFor = null;
+  ENQ.formBase = null;
+  ENQ.detailReq += 1;   // an answer still on its way is no longer wanted
+  enqEl('enqDetail').classList.remove('is-open');
+  enqEl('enqBackdrop').hidden = true;
+  document.body.classList.remove('enq-detail-open');
+  enqRenderPlaceholder();
+  enqMarkSelected();
+  const row = was ? enqEl('enqList').querySelector(`.enq-row[data-id="${was}"]`) : null;
+  if (row) row.focus({ preventScroll: true });
+}
+
+function enqBack() {
+  if (!enqConfirmLeave()) return;
+  const s = history.state;
+  if (s && s.enqDetail && !s.enqInPlace) {
+    ENQ.leaveConfirmed = true;
+    history.back();   // popstate closes it
+    return;
+  }
+  enqCloseDetail();
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* no history API */ }
+}
+
+window.addEventListener('popstate', (e) => {
+  const id = e.state && e.state.enqDetail ? Number(e.state.enqDetail) : null;
+  if (id) {
+    if (id !== ENQ.selectedId) enqOpen(id, { fromHistory: true });
+    return;
+  }
+  if (!ENQ.selectedId) return;
+  const confirmed = ENQ.leaveConfirmed;
+  ENQ.leaveConfirmed = false;
+  if (!confirmed && !enqConfirmLeave()) {
+    // Staying: put back the step that Back has just taken away.
+    try { history.pushState({ enqDetail: ENQ.selectedId }, '', `${location.pathname}?e=${ENQ.selectedId}`); } catch (err) { /* no history API */ }
+    return;
+  }
+  enqCloseDetail();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;   // a menu that closed itself has used this Escape
+  if (enqDialogIsOpen()) { enqDialogClose(); return; }
+  if (ENQ.selectedId) enqBack();
+});
+enqEl('enqBackdrop').addEventListener('click', () => { if (ENQ.selectedId) enqBack(); });
+
+// Loads (byUser) or refreshes one enquiry. A refresh never interrupts an
+// action or an opening that is still on its way, and a failed refresh keeps
+// the conversation on screen -- unless the enquiry has gone (404).
+async function enqLoadDetail(id, byUser) {
+  if (!byUser && (ENQ.detailUserBusy > 0 || ENQ.actionBusy > 0)) return;
+  const req = ++ENQ.detailReq;
+  if (byUser) ENQ.detailUserBusy += 1;
+  try {
+    const d = await enqGet(`/api/enquiries/${id}`);
+    if (req !== ENQ.detailReq || ENQ.selectedId !== id) return;
+    enqApplyDetail(d, byUser ? 'open' : 'refresh');
+  } catch (err) {
+    if (req !== ENQ.detailReq || ENQ.selectedId !== id) return;
+    if (!byUser && ENQ.detail && err.status !== 404) return;
+    enqRenderDetailError(err.message);
+  } finally {
+    if (byUser) ENQ.detailUserBusy -= 1;
+  }
+}
+function enqRefreshDetail() {
+  return ENQ.selectedId && ENQ.detail ? enqLoadDetail(ENQ.selectedId, false) : Promise.resolve();
+}
+
+// ── The detail panel ─────────────────────────────────────────────────────
+function enqTopHtml(name) {
+  // "Back" on a phone (it covers the screen); "Close" for the panel on a desktop.
+  return `<div class="enq-dtop"><button type="button" class="enq-back" data-enq-back data-fk="back"><i class="bi bi-chevron-left enq-back-phone" aria-hidden="true"></i><span class="enq-back-phone"> Back</span><i class="bi bi-x-lg enq-back-desk" aria-hidden="true"></i><span class="enq-back-desk"> Close</span></button><span class="enq-dtop-name" id="enqDTopName">${escapeHtml(name || '')}</span></div>`;
+}
+
+function enqResetDetailPanel(label) {
+  const panel = enqEl('enqDetail');
+  ENQ.builtFor = null;
+  panel.removeAttribute('aria-labelledby');
+  panel.setAttribute('aria-label', label);
+  return panel;
+}
+
+function enqRenderPlaceholder() {
+  enqResetDetailPanel('Enquiry').innerHTML = '<div class="enq-placeholder"><i class="bi bi-chat-left-text" aria-hidden="true"></i><p>Select an enquiry to see the conversation.</p></div>';
+}
+
+function enqRenderDetailSkeleton() {
+  enqResetDetailPanel('Loading the enquiry').innerHTML = `${enqTopHtml('')}<div class="enq-dskel" aria-hidden="true"><span class="enq-skel enq-skel-title"></span><span class="enq-skel enq-skel-w60"></span><span class="enq-skel enq-skel-w40"></span><span class="enq-skel enq-skel-block"></span><span class="enq-skel enq-skel-bubble"></span><span class="enq-skel enq-skel-bubble enq-skel-right"></span><span class="enq-skel enq-skel-bubble"></span></div><p class="adm-visually-hidden" role="status">Loading the enquiry…</p>`;
+}
+
+function enqRenderDetailError(message) {
+  ENQ.detail = null;
+  const back = document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute('data-enq-back');
+  enqResetDetailPanel('Enquiry').innerHTML = `${enqTopHtml('')}<div class="enq-state-box"><div class="fm-empty"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><p>${escapeHtml(message)}</p><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-enq-retry><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button></div></div>`;
+  if (back) { const again = enqEl('enqDetail').querySelector('[data-enq-back]'); if (again) again.focus({ preventScroll: true }); }
+}
+
+// The skeleton of one enquiry, drawn once when it opens. Refreshes then
+// update its parts, so the open <details>, the scroll position, the form
+// and the note being typed are all left alone.
+function enqBuildDetail(d) {
+  const panel = enqEl('enqDetail');
+  const back = document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute('data-enq-back');
+  panel.innerHTML = `${enqTopHtml(enqName(d))}
+    <div class="enq-dhead" id="enqDHead"></div>
+    <div class="enq-actions" id="enqDActions" role="group" aria-label="Actions"></div>
+    <section class="enq-sec" aria-labelledby="enqDLeadTitle" id="enqDLeadSec" hidden>
+      <h3 class="enq-sec-title" id="enqDLeadTitle"><i class="bi bi-card-checklist" aria-hidden="true"></i> Lead details</h3>
+      <div id="enqDLead"></div>
+    </section>
+    <section class="enq-sec" aria-labelledby="enqDFormTitle">
+      <h3 class="enq-sec-title" id="enqDFormTitle"><i class="bi bi-pencil-square" aria-hidden="true"></i> Enquiry details</h3>
+      <form class="enq-form" id="enqDForm" novalidate>
+        <div class="enq-form-grid">
+          <div class="enq-field-wide"><label class="adm-form-label" for="enqEdName">Name</label>
+            <input type="text" class="adm-form-control" id="enqEdName" data-enq-field="name" maxlength="120" autocomplete="off" aria-describedby="enqEdNameErr">
+            <div class="adm-field-error" id="enqEdNameErr"></div></div>
+          <div><label class="adm-form-label" for="enqEdDate">Party date</label>
+            <input type="date" class="adm-form-control" id="enqEdDate" data-enq-field="partyDate" aria-describedby="enqEdDateErr">
+            <div class="adm-field-error" id="enqEdDateErr"></div></div>
+          <div><label class="adm-form-label" for="enqEdKids">Children</label>
+            <input type="number" class="adm-form-control" id="enqEdKids" data-enq-field="kidsCount" min="1" max="500" step="1" inputmode="numeric" aria-describedby="enqEdKidsErr">
+            <div class="adm-field-error" id="enqEdKidsErr"></div></div>
+          <div class="enq-field-wide"><label class="adm-form-label" for="enqEdNotes">Notes</label>
+            <textarea class="adm-form-control" id="enqEdNotes" data-enq-field="notes" rows="3" maxlength="2000" placeholder="Theme, budget, preferred time: anything the family has asked for" aria-describedby="enqEdNotesErr"></textarea>
+            <div class="adm-field-error" id="enqEdNotesErr"></div></div>
+        </div>
+        <div class="enq-form-actions"><span class="enq-form-status" id="enqEdStatus" aria-live="polite"></span>
+          <button type="submit" class="adm-btn adm-btn-primary" id="enqEdSave" disabled>Save details</button></div>
+      </form>
+    </section>
+    <section class="enq-sec" aria-labelledby="enqDChatTitle">
+      <h3 class="enq-sec-title" id="enqDChatTitle"><i class="bi bi-chat-dots" aria-hidden="true"></i> Conversation <span class="fm-page-sub" id="enqDChatCount"></span></h3>
+      <div class="enq-chat" id="enqDChat" role="region" aria-labelledby="enqDChatTitle" tabindex="0"></div>
+    </section>
+    <section class="enq-sec" aria-labelledby="enqDNoteTitle" id="enqDNoteSec">
+      <h3 class="enq-sec-title" id="enqDNoteTitle"><i class="bi bi-sticky" aria-hidden="true"></i> Notes</h3>
+      <ul class="enq-notes" id="enqDNotes" hidden></ul>
+      <form class="enq-note-form" id="enqDNoteForm" novalidate>
+        <label class="adm-form-label" for="enqDNote">Add a note</label>
+        <textarea class="adm-form-control" id="enqDNote" rows="2" maxlength="1000" placeholder="For example: Called back, the family will confirm the date tomorrow." aria-describedby="enqDNoteErr"></textarea>
+        <div class="adm-field-error" id="enqDNoteErr"></div>
+        <div class="enq-form-actions"><button type="submit" class="adm-btn adm-btn-secondary" id="enqDNoteBtn" disabled><i class="bi bi-plus-lg" aria-hidden="true"></i> Add note</button></div>
+      </form>
+    </section>
+    <details class="enq-more" id="enqDReplyBox"><summary><i class="bi bi-reply" aria-hidden="true"></i><span>Reply &amp; reminders</span></summary><div class="enq-more-body" id="enqDReply"></div></details>
+    <details class="enq-more" id="enqDActBox"><summary><i class="bi bi-clock-history" aria-hidden="true"></i><span>Activity log (<span id="enqDActCount">0</span>)</span></summary><div class="enq-more-body"><ul class="fm-timeline enq-timeline" id="enqDActivity"></ul></div></details>`;
+  panel.removeAttribute('aria-label');
+  panel.setAttribute('aria-labelledby', 'enqDName');
+  ENQ.builtFor = d.id;
+  ENQ.formBase = null;
+  // The party dates the server accepts: a year back to two years ahead (IST).
+  const today = fmTodayIso();
+  enqEl('enqEdDate').min = enqAddDays(today, -365);
+  enqEl('enqEdDate').max = enqAddDays(today, 730);
+  if (back) { const again = panel.querySelector('[data-enq-back]'); if (again) again.focus({ preventScroll: true }); }
+}
+
+// how: 'open' (just opened), 'refresh' (live refresh), 'action' (the answer
+// to an action) or 'saved' (the answer to Save details: the form takes it all).
+function enqApplyDetail(d, how) {
+  if (!d || typeof d !== 'object') return;
+  enqSyncClock(d.now);
+  const fresh = ENQ.builtFor !== d.id;
+  ENQ.detail = d;
+  if (fresh) enqBuildDetail(d);
+  enqEl('enqDTopName').textContent = enqName(d);
+  enqRenderHead(d);
+  enqRenderActions(d);
+  enqRenderLead(d);
+  enqSyncForm(d, how === 'saved');
+  enqRenderChat(d, fresh);
+  enqRenderNotes(d);
+  enqRenderReply(d);
+  enqRenderActivity(d);
+  enqPatchRow(d, how === 'open');
+}
+
+function enqRenderHead(d) {
+  const lines = [];
+  const phone = d.phoneDisplay || (d.phone ? `+${d.phone}` : '');
+  const channel = d.contact && typeof d.contact.channel === 'string' ? d.contact.channel : 'whatsapp';
+  const received = `received ${escapeHtml(fmDateTime(d.createdAt))} (${escapeHtml(enqAgoPhrase(d.createdAt))})`;
+  if (phone) {
+    lines.push(`<div class="enq-dmeta-line"><i class="bi bi-telephone" aria-hidden="true"></i><span><strong>${escapeHtml(phone)}</strong> · ${received}</span></div>`);
+  } else {
+    const [, icon] = ENQ_SOURCES[enqSourceKey(d)];
+    lines.push(`<div class="enq-dmeta-line"><i class="bi ${icon}" aria-hidden="true"></i><span><strong>${escapeHtml(ENQ_NO_PHONE[channel] || 'No phone number')}</strong> · ${received}</span></div>`);
+  }
+  if (d.family && typeof d.family === 'object') {
+    const href = enqFamilyHref(d.family);
+    const kids = Array.isArray(d.family.kids) ? d.family.kids.filter(Boolean) : [];
+    lines.push(`<div class="enq-dmeta-line"><i class="bi bi-house-heart" aria-hidden="true"></i><span>Family on file: <strong>${escapeHtml(d.family.name || 'Unnamed family')}</strong>${kids.length ? ` · ${kids.map(escapeHtml).join(', ')}` : ''}${href ? ` · <a href="${escapeHtml(href)}" data-fk="family">Open family</a>` : ''}</span></div>`);
+  }
+  if (d.firmName || d.assignedToName) {
+    const where = [d.firmName, d.assignedToName].filter(Boolean).map(escapeHtml).join(' · ');
+    lines.push(`<div class="enq-dmeta-line"><i class="bi bi-shop" aria-hidden="true"></i><span>${where}${d.assignedAt ? ` · assigned ${escapeHtml(enqAgoPhrase(d.assignedAt))}` : ''}</span></div>`);
+  }
+  if (d.status === 'closed' || d.status === 'lost') {
+    const label = d.outcomeReasonLabel ? ` – ${escapeHtml(d.outcomeReasonLabel)}` : '';
+    lines.push(`<div class="enq-dmeta-line"><i class="bi ${d.status === 'lost' ? 'bi-x-circle' : 'bi-lock'}" aria-hidden="true"></i><span>${d.status === 'lost' ? 'Lost' : 'Closed'}${d.closedAt ? ` ${escapeHtml(fmDateTime(d.closedAt))}` : ''}${label}${d.outcomeNote ? `: ${escapeHtml(d.outcomeNote)}` : ''}</span></div>`);
+  }
+  const booking = d.booking && typeof d.booking === 'object' ? d.booking : null;
+  const bookingId = Number((booking && booking.id) || d.bookingId);
+  if (Number.isInteger(bookingId) && bookingId > 0) {
+    const number = booking && booking.bookingNumber ? ` ${escapeHtml(booking.bookingNumber)}` : '';
+    lines.push(`<div class="enq-dmeta-line"><i class="bi bi-balloon-heart" aria-hidden="true"></i><span><a href="/admin/parties?booking=${bookingId}" data-fk="booking">Open party booking${number}</a></span></div>`);
+  }
+  enqSetHtml(enqEl('enqDHead'), `<h2 class="enq-dname" id="enqDName" tabindex="-1" data-fk="title">${escapeHtml(enqName(d))}</h2><div class="enq-dbadges">${enqBadges(d)}</div><div class="enq-dmeta">${lines.join('')}</div>`);
+}
+
+function enqRenderActions(d) {
+  const p = d.permissions || {};
+  const open = ENQ_OPEN_STATUSES.includes(d.status);
+  const button = (act, label, icon, cls) => `<button type="button" class="adm-btn ${cls}" data-act="${act}" data-fk="act-${act}"><i class="bi ${icon}" aria-hidden="true"></i><span>${label}</span></button>`;
+  const out = [];
+  if (p.assign && open) out.push(button('assign', d.assignedToId ? 'Reassign' : 'Assign', 'bi-person-check', 'adm-btn-primary'));
+  if (p.close && open) out.push(button('close', 'Close', 'bi-lock', 'adm-btn-secondary'));
+  if (p.reopen) out.push(button('reopen', 'Reopen', 'bi-unlock', 'adm-btn-secondary'));
+  const tel = enqTelHref(d);
+  if (tel) out.push(`<a class="adm-btn adm-btn-secondary" href="${escapeHtml(tel)}" data-fk="call"><i class="bi bi-telephone" aria-hidden="true"></i><span>Call</span></a>`);
+  const wa = enqWhatsAppHref(d);
+  if (wa) out.push(`<a class="adm-btn adm-btn-secondary" href="${escapeHtml(wa)}" target="_blank" rel="noopener noreferrer" data-fk="whatsapp"><i class="bi bi-whatsapp" aria-hidden="true"></i><span class="enq-label-long">Open WhatsApp</span><span class="enq-label-short">WhatsApp</span></a>`);
+  enqSetHtml(enqEl('enqDActions'), out.join(''));
+}
+
+// Where the lead came from (form, campaign, ad, agency) and every answer the
+// customer gave on the form or the agency passed on. Hidden for a plain chat.
+function enqRenderLead(d) {
+  const lead = d.lead && typeof d.lead === 'object' ? d.lead : {};
+  const rows = [
+    ['Source', d.sourceLabel || ENQ_SOURCES[enqSourceKey(d)][0]],
+    ['Form', lead.formName], ['Campaign', lead.campaignName], ['Ad', lead.adName], ['Agency', lead.agencyName],
+  ].filter(([, v]) => typeof v === 'string' && v.trim());
+  const answers = (Array.isArray(lead.answers) ? lead.answers : [])
+    .filter((a) => a && typeof a.question === 'string' && typeof a.answer === 'string');
+  const show = rows.length > 1 || answers.length > 0 || !!d.needsReview;
+  enqEl('enqDLeadSec').hidden = !show;
+  if (!show) { enqSetHtml(enqEl('enqDLead'), ''); return; }
+  const review = d.needsReview
+    ? '<p class="enq-hint enq-hint-warn enq-lead-review"><i class="bi bi-search" aria-hidden="true"></i><span>Needs review: no clear name and mobile number could be read from this lead. Please check the message below and fill in the details.</span></p>'
+    : '';
+  const dl = (list) => `<dl class="fm-dl enq-lead-dl">${list.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>`;
+  const answersHtml = answers.length
+    ? `<h4 class="enq-lead-sub">Answers</h4>${dl(answers.map((a) => [a.question, a.answer]))}` : '';
+  enqSetHtml(enqEl('enqDLead'), review + dl(rows) + answersHtml);
+}
+
+// A file kept on the server with a message (an agency's lead sheet): fetched
+// with the sign-in header and handed to the browser as a download.
+async function enqDownloadFile(enquiryId, messageId, name) {
+  try {
+    const res = await fetch(`/api/enquiries/${Number(enquiryId)}/messages/${Number(messageId)}/file`, { headers: adminAuthHeaders() });
+    if (res.status === 401) { handleUnauthorized(); return; }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      showToast(data.error || 'The file could not be downloaded. Please try again.');
+      return;
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    showToast('The file could not be downloaded. Please check your connection and try again.');
+  }
+}
+
+function enqSetActionsDisabled(disabled) {
+  const box = enqEl('enqDActions');
+  if (box) box.querySelectorAll('button').forEach((b) => { b.disabled = disabled; });
+}
+
+// ── Enquiry details form ─────────────────────────────────────────────────
+function enqServerForm(d) {
+  return {
+    name: d.contact && typeof d.contact.name === 'string' ? d.contact.name.trim() : '',
+    partyDate: typeof d.partyDate === 'string' ? d.partyDate.slice(0, 10) : '',
+    kidsCount: d.kidsCount === null || d.kidsCount === undefined ? '' : String(d.kidsCount),
+    notes: typeof d.notes === 'string' ? d.notes : '',
+  };
+}
+function enqFieldValue(key) { const el = enqEl(ENQ_FORM_FIELDS[key]); return el ? String(el.value).trim() : ''; }
+
+// Fields nobody has touched take the server's values; a field someone is
+// editing keeps their text and the value they started from, so Save sends
+// only what they changed and never undoes someone else's edit.
+function enqSyncForm(d, reset) {
+  const server = enqServerForm(d);
+  const base = ENQ.formBase;
+  const next = {};
+  Object.keys(ENQ_FORM_FIELDS).forEach((key) => {
+    const input = enqEl(ENQ_FORM_FIELDS[key]);
+    const edited = !reset && base && enqFieldValue(key) !== base[key].trim();
+    if (edited) { next[key] = base[key]; return; }
+    if (input.value !== server[key]) input.value = server[key];
+    next[key] = server[key];
+  });
+  ENQ.formBase = next;
+  // With no name saved, the heading shows the family's name: say so.
+  const familyName = !server.name && d.family && d.family.name ? String(d.family.name) : '';
+  enqEl('enqEdName').placeholder = familyName ? `${familyName} (from the family on file)` : 'Name of the customer';
+  const canEdit = !!(d.permissions && d.permissions.edit);
+  Object.values(ENQ_FORM_FIELDS).forEach((id) => { enqEl(id).disabled = !canEdit; });
+  enqEl('enqEdSave').hidden = !canEdit;
+  enqUpdateSave();
+}
+
+function enqFormChanges() {
+  const base = ENQ.formBase;
+  if (!base || !enqEl('enqEdName')) return {};
+  const out = {};
+  Object.keys(ENQ_FORM_FIELDS).forEach((key) => {
+    const v = enqFieldValue(key);
+    if (v === base[key].trim()) return;
+    if (key === 'partyDate') out.partyDate = v || null;
+    else if (key === 'kidsCount') out.kidsCount = v === '' ? null : (/^\d+$/.test(v) ? Number(v) : v);
+    else out[key] = v;
+  });
+  // A number box holding something that is not a number reads as empty.
+  const kids = enqEl('enqEdKids');
+  if (kids.validity && kids.validity.badInput) out.kidsCount = 'invalid';
+  return out;
+}
+
+function enqUpdateSave() {
+  const btn = enqEl('enqEdSave');
+  if (!btn) return;
+  const changed = Object.keys(enqFormChanges()).length > 0;
+  btn.disabled = ENQ.saving || !changed;
+  if (!ENQ.saving) enqEl('enqEdStatus').textContent = changed ? 'Not saved yet' : '';
+}
+
+function enqShowInlineError(inputId, errId, message) {
+  const input = enqEl(inputId);
+  const err = enqEl(errId);
+  if (err) { err.textContent = message; err.classList.add('visible'); }
+  if (input) { input.classList.add('adm-input-invalid'); input.setAttribute('aria-invalid', 'true'); }
+}
+function enqClearInlineError(inputId, errId) {
+  const input = enqEl(inputId);
+  const err = enqEl(errId);
+  if (err) { err.textContent = ''; err.classList.remove('visible'); }
+  if (input) { input.classList.remove('adm-input-invalid'); input.removeAttribute('aria-invalid'); }
+}
+function enqShowFormError(field, message) {
+  enqShowInlineError(ENQ_FORM_FIELDS[field], ENQ_FORM_ERRORS[field], message);
+  const input = enqEl(ENQ_FORM_FIELDS[field]);
+  if (input) input.focus();
+}
+
+async function enqSaveDetails() {
+  const d = ENQ.detail;
+  if (!d || ENQ.saving) return;
+  const changes = enqFormChanges();
+  if (!Object.keys(changes).length) return;
+  Object.keys(ENQ_FORM_FIELDS).forEach((k) => enqClearInlineError(ENQ_FORM_FIELDS[k], ENQ_FORM_ERRORS[k]));
+  if ('kidsCount' in changes && changes.kidsCount !== null && !(Number.isInteger(changes.kidsCount) && changes.kidsCount >= 1 && changes.kidsCount <= 500)) {
+    enqShowFormError('kidsCount', 'Please enter the number of children as a whole number from 1 to 500.');
+    return;
+  }
+  if (changes.partyDate && !/^\d{4}-\d{2}-\d{2}$/.test(changes.partyDate)) {
+    enqShowFormError('partyDate', 'Please choose a valid party date.');
+    return;
+  }
+  const id = d.id;
+  const saveHadFocus = document.activeElement === enqEl('enqEdSave');
+  const firstChanged = ENQ_FORM_FIELDS[Object.keys(changes)[0]];
+  ENQ.saving = true;
+  ENQ.actionBusy += 1;
+  enqEl('enqEdSave').disabled = true;
+  enqEl('enqEdStatus').textContent = 'Saving…';
+  try {
+    const updated = await fmSend(`/api/enquiries/${id}`, 'PATCH', changes);
+    if (ENQ.selectedId !== id) return;
+    enqApplyDetail(updated, 'saved');
+    showToast('The enquiry details have been saved.');
+    enqAfterAction();
+  } catch (err) {
+    if (ENQ.selectedId !== id) return;
+    const field = err.data && err.data.field;
+    if (field && ENQ_FORM_FIELDS[field]) enqShowFormError(field, err.message);
+    else showToast(err.message);
+  } finally {
+    ENQ.saving = false;
+    ENQ.actionBusy -= 1;
+    if (ENQ.selectedId === id && enqEl('enqEdStatus')) enqEl('enqEdStatus').textContent = '';
+    enqUpdateSave();
+    // Save disabled itself while it had the focus: keep the keyboard in the form.
+    if (saveHadFocus && ENQ.selectedId === id && (!document.activeElement || document.activeElement === document.body)) {
+      const save = enqEl('enqEdSave');
+      const target = save && !save.disabled ? save : enqEl(firstChanged);
+      if (target) target.focus();
+    }
+  }
+}
+
+// ── Conversation ─────────────────────────────────────────────────────────
+function enqMediaLabel(m) {
+  const type = String(m.type || '');
+  if (type === 'document' && m.mediaName) return `[Document: ${m.mediaName}]`;
+  return (ENQ_MEDIA[type] || ['[Message]'])[0];
+}
+function enqMediaIcon(m) {
+  const known = ENQ_MEDIA[String(m.type || '')];
+  if (known) return known[1];
+  const mime = String(m.mediaMime || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'bi-image';
+  if (mime.startsWith('video/')) return 'bi-camera-video';
+  if (mime.startsWith('audio/')) return 'bi-music-note-beamed';
+  return 'bi-paperclip';
+}
+function enqMediaHtml(m) {
+  const url = enqSafeUrl(m.mediaUrl);
+  const mime = String(m.mediaMime || '').toLowerCase();
+  const label = enqMediaLabel(m);
+  if (m.hasFile) {
+    const name = m.mediaName || label.replace(/^\[|\]$/g, '');
+    const icon = /\.(xlsx|xlsm|csv)$/i.test(name) ? 'bi-file-earmark-spreadsheet' : enqMediaIcon(m);
+    return `<button type="button" class="enq-media-chip" data-enq-file="${Number(m.id)}" data-enq-file-name="${escapeHtml(name)}"><i class="bi ${icon}" aria-hidden="true"></i><span>${escapeHtml(name)}</span><i class="bi bi-download" aria-hidden="true"></i><span class="adm-visually-hidden"> (download)</span></button>`;
+  }
+  if (url && mime.startsWith('image/')) {
+    return `<a class="enq-media-img" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(url)}" alt="${escapeHtml(m.mediaName ? `Photo: ${m.mediaName}` : 'Photo from the chat')}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></a>`;
+  }
+  if (url) {
+    return `<a class="enq-media-chip" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><i class="bi ${enqMediaIcon(m)}" aria-hidden="true"></i><span>${escapeHtml(m.mediaName || label.replace(/^\[|\]$/g, ''))}</span></a>`;
+  }
+  if ((m.type && m.type !== 'chat') || m.mediaMime) {
+    const where = m.channel === 'messenger' || m.channel === 'instagram' ? 'Meta Business Suite' : 'Periskope';
+    return `<div class="enq-media-missing"><i class="bi ${enqMediaIcon(m)}" aria-hidden="true"></i><span>${escapeHtml(label)} — open it in ${where}</span></div>`;
+  }
+  return '';
+}
+// Who an incoming bubble is from: the customer, their lead form, or the agency that passed them on.
+function enqInboundLabel(m) {
+  if (m.channel === 'agency') return (ENQ.detail && ENQ.detail.agencyName) || 'Agency';
+  if (m.channel === 'lead_form') return 'Lead form';
+  return '';
+}
+function enqSenderLabel(m) {
+  if (m.sentByName) return m.sentByName;
+  const label = typeof m.senderLabel === 'string' ? m.senderLabel.trim() : '';
+  return label && label.toLowerCase() !== 'api' ? label : 'Funkey Monkey';
+}
+function enqMsgStatus(m) {
+  if (m.status === 'failed') return '<span class="enq-msg-failed"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Not delivered</span>';
+  if (m.status === 'queued') return '<i class="bi bi-clock" aria-hidden="true"></i><span class="adm-visually-hidden">Sending</span>';
+  return '<i class="bi bi-check2" aria-hidden="true"></i><span class="adm-visually-hidden">Sent</span>';
+}
+function enqMsgHtml(m) {
+  const out = m.direction === 'out';
+  const media = enqMediaHtml(m);
+  const text = m.body ? `<div class="enq-msg-text">${escapeHtml(m.body)}</div>` : '';
+  const fallback = !media && !text ? `<div class="enq-msg-text enq-msg-label">${escapeHtml(enqMediaLabel(m))}</div>` : '';
+  const inbound = out ? '' : enqInboundLabel(m);
+  const who = out ? `<div class="enq-msg-who">${escapeHtml(enqSenderLabel(m))}</div>`
+    : inbound ? `<div class="enq-msg-who">${escapeHtml(inbound)}</div>` : '<span class="adm-visually-hidden">Customer: </span>';
+  return `<div class="enq-msg ${out ? 'enq-msg-out' : 'enq-msg-in'}"><div class="enq-bubble">${who}${media}${text}${fallback}</div>`
+    + `<div class="enq-msg-meta"><time datetime="${escapeHtml(m.sentAt || '')}">${escapeHtml(fmTime(m.sentAt))}</time>${out ? enqMsgStatus(m) : ''}</div></div>`;
+}
+function enqChatHtml(messages) {
+  let lastDay = null;
+  return messages.map((m) => {
+    const day = enqIstDay(parseUTCDate(m.sentAt).getTime() || 0);
+    const sep = day !== lastDay ? `<div class="enq-day"><span>${escapeHtml(enqDayLabel(m.sentAt))}</span></div>` : '';
+    lastDay = day;
+    return sep + enqMsgHtml(m);
+  }).join('');
+}
+
+// Redrawn only when a message arrives or changes (or the day rolls over, for
+// "Today"). Someone reading further up stays where they are; someone at the
+// bottom follows the new message.
+function enqRenderChat(d, fresh) {
+  const box = enqEl('enqDChat');
+  const messages = Array.isArray(d.messages) ? d.messages : [];
+  const sig = `${enqIstDay(enqNowMs())}|${messages.map((m) => `${m.id}:${m.status}:${m.mediaUrl ? 1 : 0}`).join(',')}`;
+  if (!fresh && box._enqSig === sig) return;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+  const top = box.scrollTop;
+  box.innerHTML = messages.length ? enqChatHtml(messages) : '<div class="enq-chat-empty">No messages yet.</div>';
+  box._enqSig = sig;
+  enqEl('enqDChatCount').textContent = messages.length ? `(${messages.length})` : '';
+  box.scrollTop = fresh || atBottom ? box.scrollHeight : top;
+}
+
+// ── Notes, reply & reminders, activity ───────────────────────────────────
+function enqRenderNotes(d) {
+  const acts = Array.isArray(d.activity) ? d.activity : [];
+  const notes = acts.filter((a) => a && a.action === 'note_added');
+  const list = enqEl('enqDNotes');
+  enqSetHtml(list, notes.map((a) => `<li class="enq-note"><div class="enq-note-text">${escapeHtml((a.details && a.details.text) || '')}</div><div class="enq-note-meta">${escapeHtml(a.userName || 'System')} · ${escapeHtml(fmDateTime(a.createdAt))}</div></li>`).join(''));
+  list.hidden = !notes.length;
+  const canAdd = !!(d.permissions && d.permissions.addNote);
+  enqEl('enqDNoteForm').hidden = !canAdd;
+  enqEl('enqDNoteSec').hidden = !canAdd && !notes.length;
+}
+
+function enqRenderReply(d) {
+  const reminders = enqCount(d.reminderCount);
+  const rows = [
+    ['Reply status', d.replyStatus === 'sent' ? 'Sent' : d.replyStatus === 'not_sent' ? 'Not sent yet' : 'Not assigned yet'],
+    ['Assigned', d.assignedAt ? `${fmDateTime(d.assignedAt)} (${enqAgoPhrase(d.assignedAt)})${d.assignedByName ? ` by ${d.assignedByName}` : ''}` : '—'],
+    ['Reply sent', d.replySentAt ? `${fmDateTime(d.replySentAt)}${d.replySentByName ? ` by ${d.replySentByName}` : ''}` : '—'],
+  ];
+  if (d.replyNote) rows.push(['Reply note', d.replyNote]);
+  rows.push(['Reminders', reminders ? `${reminders} sent${d.lastReminderAt ? `, the last on ${fmDateTime(d.lastReminderAt)}` : ''}` : 'None sent']);
+  enqSetHtml(enqEl('enqDReply'), `<dl class="fm-dl">${rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join('')}</dl>`);
+}
+
+const ENQ_CHANGE_NAMES = { name: 'the name', partyDate: 'the party date', kidsCount: 'the number of children', notes: 'the notes' };
+function enqChangesText(changes) {
+  const c = changes && typeof changes === 'object' ? changes : {};
+  const parts = Object.keys(c).map((key) => {
+    const label = ENQ_CHANGE_NAMES[key] || 'a detail';
+    const value = Array.isArray(c[key]) ? c[key][1] : undefined;
+    if (key === 'notes' || value === undefined) return label;
+    if (value === null || value === '') return `${label} (cleared)`;
+    return `${label} to ${key === 'partyDate' ? fmDate(String(value)) : value}`;
+  });
+  if (!parts.length) return 'the details';
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+// One readable sentence per entry, e.g. "Neha assigned it to Amit Patil – Nashik Road."
+function enqActivityText(a) {
+  const who = a.userName || 'System';
+  const d = a.details && typeof a.details === 'object' ? a.details : {};
+  const firm = d.firmName ? ` – ${d.firmName}` : '';
+  switch (a.action) {
+    case 'created': {
+      const how = ENQ_SOURCES[d.source] ? ENQ_SOURCES[d.source][2] : 'on WhatsApp';
+      return `The enquiry arrived ${how}.`;
+    }
+    case 'lead_added': {
+      const how = ENQ_SOURCES[d.source] ? ENQ_SOURCES[d.source][2] : 'from another source';
+      return `A new lead ${how} with the same phone number was added to this enquiry.`;
+    }
+    case 'assigned':
+      return d.handledByAdmin ? `${who} took the enquiry on${firm}.` : `${who} assigned it to ${d.userName || 'a Branch Manager'}${firm}.`;
+    case 'reassigned': {
+      const from = d.previousUserName ? ` from ${d.previousUserName}` : '';
+      return d.handledByAdmin ? `${who} took it over${from}${firm}.` : `${who} moved it${from} to ${d.userName || 'another Branch Manager'}${firm}.`;
+    }
+    case 'note_added': return `${who} added a note: “${d.text || ''}”`;
+    case 'details_updated': return `${who} updated ${enqChangesText(d.changes)}.`;
+    case 'closed': return `${who} closed it${d.reasonLabel ? ` – ${d.reasonLabel}` : ''}${d.note ? `: ${d.note}` : '.'}`;
+    case 'reopened': return `${who} reopened it.`;
+    case 'reply_marked_sent': return `${who} marked the reply as sent.`;
+    case 'reminder_sent': return who === 'System' ? 'An automatic reminder was sent.' : `${who} sent a reminder.`;
+    case 'status_changed': return `${who} changed the status${d.to ? ` to ${enqStatusLabel(d.to)}` : ''}.`;
+    case 'call_logged': return `${who} logged a call.`;
+    case 'converted': return `${who} turned it into a party booking.`;
+    case 'booking_linked': return `${who} linked a party booking.`;
+    case 'portal_reply_sent': return `${who} replied from the portal.`;
+    default: return `${who}: ${String(a.action || 'update').replace(/_/g, ' ')}.`;
+  }
+}
+
+function enqRenderActivity(d) {
+  const acts = (Array.isArray(d.activity) ? d.activity : []).filter(Boolean);
+  enqEl('enqDActCount').textContent = String(acts.length);
+  enqSetHtml(enqEl('enqDActivity'), acts.length ? acts.map((a) => {
+    const [icon, cls] = ENQ_ACTIVITY_ICONS[a.action] || ['bi-dot', ''];
+    return `<li><span class="fm-tl-icon ${cls}"><i class="bi ${icon}" aria-hidden="true"></i></span><div><div class="fm-tl-title">${escapeHtml(enqActivityText(a))}</div><div class="fm-tl-sub">${escapeHtml(fmDateTime(a.createdAt))}</div></div></li>`;
+  }).join('') : '<li class="enq-tl-empty">Nothing has happened yet.</li>');
+}
+
+// Keeps the list row in step with what the detail now says (an assignment,
+// the unseen dot) without waiting for the next refresh.
+function enqPatchRow(d, opened) {
+  const i = ENQ.items.findIndex((r) => Number(r.id) === d.id);
+  if (i < 0) return;
+  const row = Object.assign({}, ENQ.items[i]);
+  ENQ_ROW_KEYS.forEach((k) => { if (k in d) row[k] = d[k]; });
+  if (opened) row.unseen = false;   // opening it is what marks it as seen
+  ENQ.items[i] = row;
+  if (enqEl('enqList').dataset.state === 'rows') enqRenderRows();
+}
+
+// ── Notes and actions ────────────────────────────────────────────────────
+function enqUpdateNoteButton() {
+  const ta = enqEl('enqDNote');
+  const btn = enqEl('enqDNoteBtn');
+  if (ta && btn) btn.disabled = ENQ.noteSaving || !ta.value.trim();
+}
+
+async function enqAddNote() {
+  const d = ENQ.detail;
+  const ta = enqEl('enqDNote');
+  if (!d || !ta || ENQ.noteSaving) return;
+  const text = ta.value.trim();
+  if (!text) return;
+  if (text.length > 1000) { enqShowInlineError('enqDNote', 'enqDNoteErr', 'Please type a note of up to 1,000 characters.'); return; }
+  const id = d.id;
+  ENQ.noteSaving = true;
+  ENQ.actionBusy += 1;
+  enqUpdateNoteButton();
+  try {
+    const updated = await fmSend(`/api/enquiries/${id}/notes`, 'POST', { text });
+    if (ENQ.selectedId !== id) return;
+    ta.value = '';
+    enqApplyDetail(updated, 'action');
+    showToast('The note has been added.');
+    enqAfterAction();
+  } catch (err) {
+    if (ENQ.selectedId === id) enqShowInlineError('enqDNote', 'enqDNoteErr', err.message);
+  } finally {
+    ENQ.noteSaving = false;
+    ENQ.actionBusy -= 1;
+    enqUpdateNoteButton();
+    // Ready for the next note (the button the focus was on has disabled itself).
+    if (ENQ.selectedId === id && (!document.activeElement || document.activeElement === document.body) && enqEl('enqDNote')) enqEl('enqDNote').focus();
+  }
+}
+
+async function enqReopen() {
+  const d = ENQ.detail;
+  if (!d) return;
+  enqSetActionsDisabled(true);
+  ENQ.actionBusy += 1;
+  try {
+    const updated = await fmSend(`/api/enquiries/${d.id}/status`, 'POST', { status: 'reopen' });
+    if (ENQ.selectedId === d.id) enqApplyDetail(updated, 'action');
+    showToast('The enquiry has been reopened.');
+    enqAfterAction();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    ENQ.actionBusy -= 1;
+    enqSetActionsDisabled(false);
+    // Reopen has turned into Assign / Close: the focus goes to the first action.
+    if (ENQ.selectedId === d.id && (!document.activeElement || document.activeElement === document.body)) {
+      const first = enqEl('enqDActions') && enqEl('enqDActions').querySelector('button, a[href]');
+      if (first) first.focus();
+    }
+  }
+}
+
+const enqDetailPanel = enqEl('enqDetail');
+enqDetailPanel.addEventListener('click', (e) => {
+  if (!e.target.closest) return;
+  if (e.target.closest('[data-enq-back]')) { enqBack(); return; }
+  if (e.target.closest('[data-enq-retry]')) {
+    if (ENQ.selectedId) { enqRenderDetailSkeleton(); enqLoadDetail(ENQ.selectedId, true); }
+    return;
+  }
+  const file = e.target.closest('[data-enq-file]');
+  if (file && ENQ.detail) {
+    enqDownloadFile(ENQ.detail.id, file.getAttribute('data-enq-file'), file.getAttribute('data-enq-file-name'));
+    return;
+  }
+  const act = e.target.closest('[data-act]');
+  if (!act || act.disabled || !ENQ.detail) return;
+  const name = act.getAttribute('data-act');
+  if (name === 'assign') enqAssignDialog();
+  else if (name === 'close') enqCloseEnquiryDialog();
+  else if (name === 'reopen') enqReopen();
+});
+enqDetailPanel.addEventListener('input', (e) => {
+  const key = e.target.getAttribute && e.target.getAttribute('data-enq-field');
+  if (key) { enqClearInlineError(ENQ_FORM_FIELDS[key], ENQ_FORM_ERRORS[key]); enqUpdateSave(); return; }
+  if (e.target.id === 'enqDNote') { enqClearInlineError('enqDNote', 'enqDNoteErr'); enqUpdateNoteButton(); }
+});
+enqDetailPanel.addEventListener('submit', (e) => {
+  if (e.target.id === 'enqDForm') { e.preventDefault(); enqSaveDetails(); }
+  else if (e.target.id === 'enqDNoteForm') { e.preventDefault(); enqAddNote(); }
+});
+// Ctrl+Enter (Cmd+Enter on a Mac) adds the note.
+enqDetailPanel.addEventListener('keydown', (e) => {
+  if (e.target.id === 'enqDNote' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enqAddNote(); }
+});
+// A photo link that has expired (Periskope's media privacy) shows a note
+// instead of a broken image.
+enqDetailPanel.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG' || !img.closest) return;
+  const link = img.closest('.enq-media-img');
+  if (!link) return;
+  const note = document.createElement('div');
+  note.className = 'enq-media-missing';
+  note.innerHTML = '<i class="bi bi-image" aria-hidden="true"></i><span>[Photo] — the link has expired. Please open it in Periskope.</span>';
+  link.replaceWith(note);
+}, true);
+
+// ── Dialogs ──────────────────────────────────────────────────────────────
+const ENQ_DIALOG = { token: 0, onSave: null, onBack: null, returnFocus: null, returnKey: null };
+
+function enqDialogIsOpen() { return enqEl('enqModal').style.display === 'flex'; }
+
+// Opens (or re-fills) the dialog and returns a token: an answer that arrives
+// after the dialog was closed or replaced checks it and drops itself.
+function enqDialogOpen(title, html, saveLabel, onSave, saveClass) {
+  if (!enqDialogIsOpen()) {
+    const active = document.activeElement;
+    ENQ_DIALOG.returnFocus = active;
+    ENQ_DIALOG.returnKey = active && active.getAttribute ? active.getAttribute('data-fk') : null;
+  }
+  ENQ_DIALOG.token += 1;
+  enqEl('enqModalTitle').textContent = title;
+  enqEl('enqModalBody').innerHTML = html;
+  enqEl('enqModalError').textContent = '';
+  enqEl('enqModalCancel').textContent = 'Cancel';
+  ENQ_DIALOG.onBack = null;
+  enqDialogSetSave(saveLabel, onSave, saveClass);
+  fmOpenModal('enqModal');
+  enqDialogFocusFirst();
+  return ENQ_DIALOG.token;
+}
+
+function enqDialogSetSave(label, onSave, cls) {
+  const save = enqEl('enqModalSave');
+  save.textContent = label || 'Save';
+  save.className = `adm-btn ${cls || 'adm-btn-primary'}`;
+  save.hidden = !onSave;
+  save.disabled = false;
+  ENQ_DIALOG.onSave = onSave || null;
+}
+
+function enqDialogFocusFirst() {
+  const first = enqEl('enqModalBody').querySelector('select:not([disabled]), input:not([disabled]):not([readonly]), textarea:not([disabled])');
+  const save = enqEl('enqModalSave');
+  const target = first || (save.hidden ? enqEl('enqModalCancel') : save);
+  if (target && target.focus) target.focus();
+}
+
+function enqDialogClose() {
+  if (!enqDialogIsOpen()) return;
+  ENQ_DIALOG.token += 1;
+  fmCloseModal('enqModal');
+  ENQ_DIALOG.onSave = null;
+  ENQ_DIALOG.onBack = null;
+  enqEl('enqModalBody').innerHTML = '';
+  // Back to the button that opened it -- or, when a refresh has redrawn that
+  // button in the meantime (Assign became Reassign), to its replacement.
+  let back = ENQ_DIALOG.returnFocus;
+  if (back && !document.body.contains(back)) {
+    back = ENQ_DIALOG.returnKey ? enqEl('enqDetail').querySelector(`[data-fk="${ENQ_DIALOG.returnKey}"]`) : null;
+  }
+  ENQ_DIALOG.returnFocus = null;
+  ENQ_DIALOG.returnKey = null;
+  if (back && back.focus) back.focus();
+}
+
+function enqDialogClearErrors() {
+  enqEl('enqModalError').textContent = '';
+  const body = enqEl('enqModalBody');
+  body.querySelectorAll('[data-error-for]').forEach((slot) => { slot.textContent = ''; slot.classList.remove('visible'); });
+  body.querySelectorAll('.adm-input-invalid').forEach((input) => { input.classList.remove('adm-input-invalid'); input.removeAttribute('aria-invalid'); });
+}
+
+// Shows an error next to its field when the server (or the check before it)
+// names one, otherwise in the dialog's footer (or `fallback`).
+function enqDialogFail(err, fallback) {
+  const field = err && err.data && err.data.field;
+  const safe = typeof field === 'string' && /^[A-Za-z]+$/.test(field) ? field : null;
+  const slot = safe ? enqEl('enqModalBody').querySelector(`[data-error-for="${safe}"]`) : null;
+  if (slot && !slot.closest('[hidden]')) {
+    slot.textContent = err.message;
+    slot.classList.add('visible');
+    const input = slot.getAttribute('data-input') ? enqEl(slot.getAttribute('data-input')) : null;
+    if (input) { input.classList.add('adm-input-invalid'); input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    return;
+  }
+  (fallback || enqEl('enqModalError')).textContent = (err && err.message) || 'Something went wrong. Please try again.';
+}
+
+function enqDialogLoadFailed(token, message, retry) {
+  if (token !== ENQ_DIALOG.token) return;
+  enqEl('enqModalBody').innerHTML = `<div class="fm-empty"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><p>${escapeHtml(message)}</p><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" id="enqDialogRetry"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button></div>`;
+  enqEl('enqDialogRetry').addEventListener('click', retry);
+  enqEl('enqDialogRetry').focus();
+}
+
+enqEl('enqModalSave').addEventListener('click', async () => {
+  const run = ENQ_DIALOG.onSave;
+  const save = enqEl('enqModalSave');
+  if (!run || save.disabled) return;
+  save.disabled = true;
+  enqDialogClearErrors();
+  try { await run(); } catch (err) { enqDialogFail(err); } finally {
+    save.disabled = false;
+    // Disabling the focused button dropped the focus; give it back while
+    // the dialog is still open (a field error has already taken it).
+    if (enqDialogIsOpen() && (!document.activeElement || document.activeElement === document.body)) save.focus();
+  }
+});
+enqEl('enqModalCancel').addEventListener('click', () => { if (ENQ_DIALOG.onBack) ENQ_DIALOG.onBack(); else enqDialogClose(); });
+enqEl('enqModalX').addEventListener('click', enqDialogClose);
+// Esc closes; Tab stays inside the dialog while it is open.
+enqEl('enqModal').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); enqDialogClose(); return; }
+  if (e.key !== 'Tab') return;
+  const items = Array.from(enqEl('enqModal').querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+    .filter((x) => x.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+// ── Assign / Reassign ────────────────────────────────────────────────────
+// The first word of a suggested branch's name that a customer message
+// mentions, for the hint under the Branch list ("“Nashik” is mentioned").
+function enqMentionedWord(firmName, messages) {
+  const words = String(firmName || '').split(/[^A-Za-zÀ-ɏ]+/)
+    .filter((w) => w.length >= 4 && !ENQ_GENERIC_WORDS.includes(w.toLowerCase()));
+  const texts = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && m.direction === 'in' && m.body).map((m) => String(m.body).toLowerCase());
+  return words.find((w) => {
+    const re = new RegExp(`(^|[^a-z0-9])${w.toLowerCase()}($|[^a-z0-9])`);
+    return texts.some((t) => re.test(t));
+  }) || null;
+}
+
+function enqAssignHint(d, firmValue) {
+  const suggestions = Array.isArray(d.branchSuggestions) ? d.branchSuggestions.filter(Boolean) : [];
+  const hit = suggestions.find((s) => String(s.firmId) === String(firmValue));
+  if (hit) {
+    const word = enqMentionedWord(hit.firmName, d.messages);
+    return word ? `“${word}” is mentioned in the message.` : 'This branch is mentioned in the message.';
+  }
+  const names = suggestions.map((s) => s.firmName).filter(Boolean);
+  return names.length ? `Mentioned in the message: ${names.join(', ')}.` : '';
+}
+
+async function enqAssignDialog() {
+  const d = ENQ.detail;
+  if (!d) return;
+  const token = enqDialogOpen(d.assignedToId ? 'Reassign enquiry' : 'Assign enquiry', '<p class="fm-page-sub">Loading the branches…</p>', '', null);
+  let data;
+  try {
+    data = await enqGet('/api/enquiries/assignees');
+  } catch (err) {
+    enqDialogLoadFailed(token, err.message, enqAssignDialog);
+    return;
+  }
+  if (token !== ENQ_DIALOG.token || !ENQ.detail || ENQ.detail.id !== d.id) return;
+  ENQ.assignees = data;
+  enqRenderAssignForm(ENQ.detail, data);
+}
+
+function enqRenderAssignForm(d, data) {
+  const branches = Array.isArray(data.branches) ? data.branches.filter(Boolean) : [];
+  const me = data.me || {};
+  const suggested = (Array.isArray(d.branchSuggestions) ? d.branchSuggestions : []).filter(Boolean).map((s) => Number(s.firmId));
+  const ids = branches.map((b) => Number(b.id));
+  // The current branch, else the first one the message mentions.
+  let firmId = ids.includes(Number(d.firmId)) ? Number(d.firmId) : null;
+  if (!firmId) firmId = suggested.find((id) => ids.includes(id)) || null;
+  const mine = !!d.assignedToId && Number(d.assignedToId) === Number(me.id);
+  enqEl('enqModalBody').innerHTML = `
+    <div id="enqAsStep1">
+      <p class="enq-dialog-lead">${escapeHtml(enqName(d))}${d.name && d.phoneDisplay ? ` · ${escapeHtml(d.phoneDisplay)}` : ''}${d.assignedToName ? ` · now with ${escapeHtml(d.assignedToName)}` : ''}</p>
+      <div class="enq-dialog-field">
+        <label class="adm-form-label" for="enqAsBranch">Branch</label>
+        <select class="adm-form-select" id="enqAsBranch" aria-describedby="enqAsHint enqAsBranchErr">
+          <option value="">Please choose a branch</option>
+          ${branches.map((b) => `<option value="${Number(b.id)}"${Number(b.id) === firmId ? ' selected' : ''}>${escapeHtml(b.name)}${suggested.includes(Number(b.id)) ? ' (suggested)' : ''}</option>`).join('')}
+        </select>
+        <div class="enq-hint enq-hint-accent" id="enqAsHint" hidden></div>
+        <div class="adm-field-error" id="enqAsBranchErr" data-error-for="firmId" data-input="enqAsBranch"></div>
+      </div>
+      <div class="enq-dialog-field" id="enqAsManagerField">
+        <label class="adm-form-label" for="enqAsManager">Branch Manager</label>
+        <select class="adm-form-select" id="enqAsManager" aria-describedby="enqAsNoManager enqAsManagerErr"></select>
+        <div class="enq-hint enq-hint-warn" id="enqAsNoManager" hidden><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span>This branch has no active Branch Manager. Please add one under Team &amp; Roles, or handle the enquiry yourself.</span></div>
+        <div class="adm-field-error" id="enqAsManagerErr" data-error-for="userId" data-input="enqAsManager"></div>
+      </div>
+      <label class="enq-check"><input type="checkbox" id="enqAsMe"${mine ? ' checked' : ''}><span>Handle it myself${me.name ? ` (${escapeHtml(me.name)})` : ''}</span></label>
+    </div>
+    <div id="enqAsStep2" hidden><p class="enq-confirm-text" id="enqAsConfirmText"></p></div>`;
+  const branchSel = enqEl('enqAsBranch');
+  const managerSel = enqEl('enqAsManager');
+  const meBox = enqEl('enqAsMe');
+  const refresh = () => {
+    const branch = branches.find((b) => String(b.id) === branchSel.value);
+    const managers = branch && Array.isArray(branch.managers) ? branch.managers.filter(Boolean) : [];
+    const keep = managerSel.value || String(d.assignedToId || '');
+    managerSel.innerHTML = !branch ? '<option value="">Please choose a branch first</option>'
+      : managers.length ? `<option value="">Please choose a Branch Manager</option>${managers.map((m) => `<option value="${Number(m.id)}">${escapeHtml(m.name || m.email || 'Branch Manager')}</option>`).join('')}`
+        : '<option value="">No active Branch Manager</option>';
+    if (managers.some((m) => String(m.id) === keep)) managerSel.value = keep;
+    else if (managers.length === 1) managerSel.value = String(managers[0].id);
+    managerSel.disabled = !managers.length;
+    enqEl('enqAsManagerField').hidden = meBox.checked;
+    enqEl('enqAsNoManager').hidden = !branch || managers.length > 0;
+    const hint = enqAssignHint(d, branchSel.value);
+    const hintEl = enqEl('enqAsHint');
+    hintEl.innerHTML = hint ? `<i class="bi bi-lightbulb" aria-hidden="true"></i><span>${escapeHtml(hint)}</span>` : '';
+    hintEl.hidden = !hint;
+  };
+  branchSel.addEventListener('change', () => { enqDialogClearErrors(); refresh(); });
+  managerSel.addEventListener('change', () => enqDialogClearErrors());
+  meBox.addEventListener('change', () => { enqDialogClearErrors(); refresh(); });
+  refresh();
+  enqDialogSetSave(d.assignedToId ? 'Reassign' : 'Assign', () => enqAssignSubmit(d, data));
+  enqDialogFocusFirst();
+}
+
+async function enqAssignSubmit(d, data) {
+  const me = data.me || {};
+  const branches = Array.isArray(data.branches) ? data.branches.filter(Boolean) : [];
+  const asMe = enqEl('enqAsMe').checked;
+  const firmId = Number(enqEl('enqAsBranch').value) || null;
+  const userId = Number(enqEl('enqAsManager').value) || null;
+  if (!asMe && !firmId) throw enqFieldError('firmId', 'Please choose a branch.');
+  if (!asMe && !userId) throw enqFieldError('userId', 'Please choose a Branch Manager of this branch.');
+  const branch = branches.find((b) => Number(b.id) === firmId);
+  const manager = branch && Array.isArray(branch.managers) ? branch.managers.find((m) => m && Number(m.id) === userId) : null;
+  const toId = asMe ? Number(me.id) : userId;
+  const toFirm = asMe ? (firmId || d.firmId || null) : firmId;
+  if (d.assignedToId && Number(d.assignedToId) === toId && Number(d.firmId || 0) === Number(toFirm || 0)) {
+    throw new Error(`This enquiry is already assigned to ${d.assignedToName || 'them'}.`);
+  }
+  const body = asMe ? { handleMyself: true, firmId } : { firmId, userId };
+  const toName = asMe ? 'you' : (manager && (manager.name || manager.email)) || 'the chosen Branch Manager';
+  const branchName = branch ? branch.name : (asMe ? d.firmName || '' : '');
+  if (!d.assignedToId) { await enqAssignSend(d, body, toName, branchName); return; }
+
+  // Reassigning restarts the reply clock, so it is said in so many words first.
+  const samePerson = Number(d.assignedToId) === toId;
+  const from = d.assignedToName || 'the current manager';
+  const sameName = !samePerson && manager && manager.name === d.assignedToName;
+  const question = samePerson
+    ? `Move this enquiry from ${d.firmName || 'no branch'} to ${branchName || 'no branch'}?`
+    : `Move this enquiry from ${sameName && d.firmName ? `${from} – ${d.firmName}` : from} to ${sameName && branchName ? `${toName} – ${branchName}` : toName}?`;
+  enqEl('enqAsConfirmText').textContent = `${question} The reply status will start again as Reply not sent.`;
+  enqEl('enqAsStep1').hidden = true;
+  enqEl('enqAsStep2').hidden = false;
+  enqEl('enqModalCancel').textContent = 'Back';
+  ENQ_DIALOG.onBack = () => {
+    enqEl('enqAsStep2').hidden = true;
+    enqEl('enqAsStep1').hidden = false;
+    enqEl('enqModalCancel').textContent = 'Cancel';
+    ENQ_DIALOG.onBack = null;
+    enqDialogSetSave('Reassign', () => enqAssignSubmit(d, data));
+    enqDialogClearErrors();
+    enqDialogFocusFirst();
+  };
+  enqDialogSetSave('Yes, move it', async () => {
+    try {
+      await enqAssignSend(d, body, toName, branchName);
+    } catch (err) {
+      if (ENQ_DIALOG.onBack) ENQ_DIALOG.onBack();   // back to the form, where a field error can show
+      throw err;
+    }
+  });
+  enqEl('enqModalSave').focus();
+}
+
+async function enqAssignSend(d, body, toName, branchName) {
+  const token = ENQ_DIALOG.token;
+  ENQ.actionBusy += 1;
+  try {
+    const updated = await fmSend(`/api/enquiries/${d.id}/assign`, 'POST', body);
+    // Only this dialog: if it was closed meanwhile (Esc) and another opened, that one stays.
+    if (token === ENQ_DIALOG.token) enqDialogClose();
+    if (ENQ.selectedId === d.id) enqApplyDetail(updated, 'action');
+    const name = (updated && updated.assignedToName) || toName;
+    const where = (updated && updated.firmName) || branchName;
+    showToast(body.handleMyself ? 'You are now handling this enquiry.' : `Assigned to ${name}${where ? ` – ${where}` : ''}.`);
+    enqAfterAction();
+  } finally {
+    ENQ.actionBusy -= 1;
+  }
+}
+
+// ── Close ────────────────────────────────────────────────────────────────
+function enqCloseEnquiryDialog() {
+  const d = ENQ.detail;
+  if (!d) return;
+  const reasons = (Array.isArray(d.closeReasons) && d.closeReasons.length ? d.closeReasons : ENQ_CLOSE_REASONS).filter((r) => r && r.code);
+  enqDialogOpen('Close enquiry', `
+    <p class="enq-dialog-lead">${escapeHtml(enqName(d))} moves to the All tab. If this customer writes again, a new enquiry starts.</p>
+    <div class="enq-dialog-field"><label class="adm-form-label" for="enqClReason">Reason</label>
+      <select class="adm-form-select" id="enqClReason" aria-describedby="enqClReasonErr">${reasons.map((r) => `<option value="${escapeHtml(r.code)}">${escapeHtml(r.label || r.code)}</option>`).join('')}</select>
+      <div class="adm-field-error" id="enqClReasonErr" data-error-for="reason" data-input="enqClReason"></div></div>
+    <div class="enq-dialog-field"><label class="adm-form-label" for="enqClNote">Note <span class="fm-page-sub" id="enqClNoteHint">(optional)</span></label>
+      <textarea class="adm-form-control" id="enqClNote" rows="3" maxlength="500" aria-describedby="enqClNoteErr"></textarea>
+      <div class="adm-field-error" id="enqClNoteErr" data-error-for="note" data-input="enqClNote"></div></div>`,
+  'Close enquiry', async () => {
+    const reason = enqEl('enqClReason').value;
+    const note = enqEl('enqClNote').value.trim();
+    if (!reason) throw enqFieldError('reason', 'Please choose a reason.');
+    if (reason === 'other' && !note) throw enqFieldError('note', 'Please add a note that explains the reason.');
+    if (note.length > 500) throw enqFieldError('note', 'Please keep the note to 500 characters or fewer.');
+    const token = ENQ_DIALOG.token;
+    ENQ.actionBusy += 1;
+    try {
+      const updated = await fmSend(`/api/enquiries/${d.id}/status`, 'POST', { status: 'closed', reason, note });
+      if (token === ENQ_DIALOG.token) enqDialogClose();
+      if (ENQ.selectedId === d.id) enqApplyDetail(updated, 'action');
+      showToast('The enquiry has been closed.');
+      enqAfterAction();
+    } finally {
+      ENQ.actionBusy -= 1;
+    }
+  });
+  const sync = () => { enqEl('enqClNoteHint').textContent = enqEl('enqClReason').value === 'other' ? '(required for Other)' : '(optional)'; };
+  enqEl('enqClReason').addEventListener('change', () => { enqDialogClearErrors(); sync(); });
+  sync();
+}
+
+// ── Settings (Super Admin) ───────────────────────────────────────────────
+async function enqSettingsDialog() {
+  const token = enqDialogOpen('Enquiry settings', '<p class="fm-page-sub">Loading the settings…</p>', '', null);
+  let s;
+  try {
+    s = await enqGet('/api/enquiries/settings');
+  } catch (err) {
+    enqDialogLoadFailed(token, err.message, enqSettingsDialog);
+    return;
+  }
+  if (token !== ENQ_DIALOG.token) return;
+  enqRenderSettings(s || {});
+}
+
+function enqRenderSettings(s) {
+  const p = s.periskope && typeof s.periskope === 'object' ? s.periskope : {};
+  const state = (ok, text) => `<li><i class="bi ${ok ? 'bi-check-circle-fill enq-ok' : 'bi-x-circle enq-off'}" aria-hidden="true"></i><span>${escapeHtml(text)}</span></li>`;
+  const phone = typeof p.phone === 'string' ? p.phone.replace(/\D/g, '') : '';
+  const hook = typeof p.webhookUrl === 'string' ? p.webhookUrl : '';
+  const minutes = (v) => (enqCount(v) ? String(enqCount(v)) : '');
+  const simulator = s.simulatorAvailable ? `
+    <section class="enq-dialog-sec">
+      <h3 class="enq-dialog-sec-title"><i class="bi bi-send" aria-hidden="true"></i> Send a test message <span class="fm-sim-badge">Test tool</span></h3>
+      <p class="enq-hint">Acts as if a customer had sent this to the central WhatsApp number. Nothing is sent to anyone.</p>
+      <div class="enq-pair enq-dialog-field">
+        <div><label class="adm-form-label" for="enqSimPhone">Mobile number</label>
+          <input type="tel" class="adm-form-control" id="enqSimPhone" maxlength="20" autocomplete="off" placeholder="98765 43210" aria-describedby="enqSimPhoneErr">
+          <div class="adm-field-error" id="enqSimPhoneErr" data-error-for="phone" data-input="enqSimPhone"></div></div>
+        <div><label class="adm-form-label" for="enqSimName">Name <span class="fm-page-sub">(optional)</span></label>
+          <input type="text" class="adm-form-control" id="enqSimName" maxlength="120" autocomplete="off"></div>
+      </div>
+      <div class="enq-dialog-field"><label class="adm-form-label" for="enqSimText">Message</label>
+        <textarea class="adm-form-control" id="enqSimText" rows="3" maxlength="1000" placeholder="Hi, we would like to book a birthday party for 12 children." aria-describedby="enqSimTextErr"></textarea>
+        <div class="adm-field-error" id="enqSimTextErr" data-error-for="text" data-input="enqSimText"></div></div>
+      <label class="enq-check"><input type="checkbox" id="enqSimFromMe"><span>Sent from the business number (a reply to the customer)</span></label>
+      <div class="enq-sim-foot"><div class="fm-error" id="enqSimError" role="alert"></div><span class="enq-sim-result" id="enqSimResult" aria-live="polite"></span>
+        <button type="button" class="adm-btn adm-btn-secondary" id="enqSimSend"><i class="bi bi-send" aria-hidden="true"></i> Send</button></div>
+    </section>` : '';
+  enqEl('enqModalBody').innerHTML = `
+    <section class="enq-dialog-sec">
+      <h3 class="enq-dialog-sec-title"><i class="bi bi-alarm" aria-hidden="true"></i> When an enquiry counts as overdue</h3>
+      <div class="enq-pair">
+        <div><label class="adm-form-label" for="enqSetNew">Unassigned for (minutes)</label>
+          <input type="number" class="adm-form-control" id="enqSetNew" min="5" max="1440" step="1" inputmode="numeric" value="${minutes(s.unassignedOverdueMinutes)}" aria-describedby="enqSetNewHelp enqSetNewErr">
+          <div class="enq-hint" id="enqSetNewHelp">From 5 to 1,440 minutes after it arrives.</div>
+          <div class="adm-field-error" id="enqSetNewErr" data-error-for="unassignedOverdueMinutes" data-input="enqSetNew"></div></div>
+        <div><label class="adm-form-label" for="enqSetReply">Reply not sent for (minutes)</label>
+          <input type="number" class="adm-form-control" id="enqSetReply" min="10" max="2880" step="1" inputmode="numeric" value="${minutes(s.replyOverdueMinutes)}" aria-describedby="enqSetReplyHelp enqSetReplyErr">
+          <div class="enq-hint" id="enqSetReplyHelp">From 10 to 2,880 minutes after it is assigned.</div>
+          <div class="adm-field-error" id="enqSetReplyErr" data-error-for="replyOverdueMinutes" data-input="enqSetReply"></div></div>
+      </div>
+    </section>
+    <section class="enq-dialog-sec">
+      <h3 class="enq-dialog-sec-title"><i class="bi bi-whatsapp" aria-hidden="true"></i> Periskope</h3>
+      <ul class="enq-status-list">
+        ${state(!!p.webhookConfigured, p.webhookConfigured ? 'Webhook: set up' : 'Webhook: not set up')}
+        ${state(!!p.apiConfigured, p.apiConfigured ? 'API key: set' : 'API key: not set')}
+        ${phone ? `<li><i class="bi bi-telephone" aria-hidden="true"></i><span>Business number: +${escapeHtml(phone)}</span></li>` : ''}
+      </ul>
+      ${p.webhookConfigured ? '' : '<p class="enq-hint"><i class="bi bi-info-circle" aria-hidden="true"></i><span>Until PERISKOPE_SIGNING_KEY is set on the server, the webhook refuses every message.</span></p>'}
+      <label class="adm-form-label" for="enqSetHook">Webhook URL</label>
+      <div class="enq-copy-row"><input type="text" class="adm-form-control" id="enqSetHook" value="${escapeHtml(hook)}" readonly>
+        <button type="button" class="adm-btn adm-btn-secondary" id="enqSetCopy"><i class="bi bi-clipboard" aria-hidden="true"></i> Copy</button></div>
+      <p class="enq-hint">In Periskope: Settings → Integrations → Webhooks, for the message.created event.</p>
+    </section>${enqLeadSourcesHtml(s.leadSources, state)}${simulator}`;
+  enqEl('enqSetCopy').addEventListener('click', enqCopyWebhook);
+  enqEl('enqModalBody').querySelectorAll('[data-copy-from]').forEach((btn) => btn.addEventListener('click', () => enqCopyFrom(btn.getAttribute('data-copy-from'))));
+  if (s.simulatorAvailable) {
+    enqEl('enqSimSend').addEventListener('click', enqSimSend);
+    enqEl('enqSimResult').addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-enq-open]');
+      if (!btn) return;
+      const id = Number(btn.getAttribute('data-enq-open'));
+      enqDialogClose();
+      enqOpenFromRow(id);
+    });
+  }
+  enqDialogSetSave('Save settings', async () => {
+    const a = enqEl('enqSetNew').value.trim();
+    const b = enqEl('enqSetReply').value.trim();
+    const whole = (v, lo, hi) => /^\d+$/.test(v) && Number(v) >= lo && Number(v) <= hi;
+    if (!whole(a, 5, 1440)) throw enqFieldError('unassignedOverdueMinutes', 'Please enter a whole number of minutes from 5 to 1,440.');
+    if (!whole(b, 10, 2880)) throw enqFieldError('replyOverdueMinutes', 'Please enter a whole number of minutes from 10 to 2,880.');
+    const token = ENQ_DIALOG.token;
+    await fmSend('/api/enquiries/settings', 'PATCH', { unassignedOverdueMinutes: Number(a), replyOverdueMinutes: Number(b) });
+    if (token === ENQ_DIALOG.token) enqDialogClose();
+    showToast('Settings saved.');
+    enqRefreshAll();   // what counts as overdue has just changed
+  });
+  enqDialogFocusFirst();
+}
+
+// Meta, Google Ads and agencies: what this server has been given (never a
+// key itself) and the webhook addresses to type into each platform.
+function enqLeadSourcesHtml(ls, state) {
+  const l = ls && typeof ls === 'object' ? ls : {};
+  const meta = l.meta && typeof l.meta === 'object' ? l.meta : {};
+  const google = l.google && typeof l.google === 'object' ? l.google : {};
+  const agencies = enqCount(l.agencyNumbers);
+  const urlRow = (id, url) => `<div class="enq-copy-row"><input type="text" class="adm-form-control" id="${id}" value="${escapeHtml(typeof url === 'string' ? url : '')}" readonly aria-label="Webhook URL">
+      <button type="button" class="adm-btn adm-btn-secondary" data-copy-from="${id}"><i class="bi bi-clipboard" aria-hidden="true"></i> Copy</button></div>`;
+  return `
+    <section class="enq-dialog-sec">
+      <h3 class="enq-dialog-sec-title"><i class="bi bi-diagram-3" aria-hidden="true"></i> Other lead sources</h3>
+      <p class="enq-hint">Facebook and Instagram lead forms, Messenger and Instagram DMs</p>
+      <ul class="enq-status-list">
+        ${state(!!meta.appSecretSet, meta.appSecretSet ? 'Meta app secret: set' : 'Meta app secret: not set')}
+        ${state(!!meta.verifyTokenSet, meta.verifyTokenSet ? 'Verify token: set' : 'Verify token: not set')}
+        ${state(!!meta.pageTokenSet, meta.pageTokenSet ? 'Page access token: set' : 'Page access token: not set')}
+      </ul>
+      ${urlRow('enqSetMetaHook', meta.webhookUrl)}
+      <p class="enq-hint">Google Ads lead forms</p>
+      <ul class="enq-status-list">${state(!!google.keySet, google.keySet ? 'Google lead key: set' : 'Google lead key: not set')}</ul>
+      ${urlRow('enqSetGoogleHook', google.webhookUrl)}
+      <ul class="enq-status-list">${state(agencies > 0, agencies ? `Agency numbers: ${agencies}` : 'Agency numbers: none set')}</ul>
+      <p class="enq-hint">These are set on the server (META_*, GOOGLE_LEAD_KEY, AGENCY_NUMBERS). The steps are in the README under “Lead sources &amp; simulation”.</p>
+    </section>`;
+}
+
+async function enqCopyFrom(id) {
+  const input = enqEl(id);
+  if (!input || !input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast('The webhook URL has been copied.');
+  } catch (e) {
+    input.focus();
+    input.select();
+    showToast('Please press Ctrl+C to copy the webhook URL.');
+  }
+}
+
+async function enqCopyWebhook() {
+  const input = enqEl('enqSetHook');
+  if (!input || !input.value) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast('The webhook URL has been copied.');
+  } catch (e) {
+    input.focus();
+    input.select();
+    showToast('Please press Ctrl+C to copy the webhook URL.');
+  }
+}
+
+async function enqSimSend() {
+  const btn = enqEl('enqSimSend');
+  if (!btn || btn.disabled) return;
+  const phone = enqEl('enqSimPhone').value.trim();
+  const name = enqEl('enqSimName').value.trim();
+  const text = enqEl('enqSimText').value.trim();
+  const fromMe = enqEl('enqSimFromMe').checked;
+  const errorBox = enqEl('enqSimError');
+  const result = enqEl('enqSimResult');
+  enqDialogClearErrors();
+  errorBox.textContent = '';
+  result.textContent = '';
+  if (!phone) { enqDialogFail(enqFieldError('phone', 'Please enter a mobile number.'), errorBox); return; }
+  if (!text) { enqDialogFail(enqFieldError('text', 'Please type a message.'), errorBox); return; }
+  btn.disabled = true;
+  try {
+    const res = await fmSend('/api/enquiries/simulate', 'POST', { phone, name, text, fromMe });
+    if (!enqEl('enqSimResult')) return;   // the dialog was closed meanwhile
+    if (res && res.result === 'ignored') {
+      result.textContent = 'This test message was not stored. A message from the business number needs a customer who has written in before.';
+      return;
+    }
+    showToast('The test message has been received.');
+    enqEl('enqSimText').value = '';
+    const id = Number(res && res.enquiryId);
+    result.innerHTML = Number.isInteger(id) && id > 0 ? `<button type="button" class="adm-btn adm-btn-link" data-enq-open="${id}">Open enquiry #${id}</button>` : '';
+    enqRefreshAll();
+  } catch (err) {
+    if (enqEl('enqSimError')) enqDialogFail(err, errorBox);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+enqEl('enqSettingsBtn').addEventListener('click', enqSettingsDialog);
+
+// ── Simulated leads (Super Admin; the menu is only on the page where the
+// server allows the test tool) ───────────────────────────────────────────
+// Each item makes one new lead in that platform's own webhook format and
+// sends it through the real pipeline; the Google item is posted by this
+// browser to /webhooks/google-leads, exactly as Google Ads would.
+const ENQ_SIM = { busy: false };
+
+function enqSimItems() { return Array.from(enqEl('enqSimList').querySelectorAll('[role="menuitem"]')); }
+function enqSimIsOpen() { return !!enqEl('enqSimList') && !enqEl('enqSimList').hidden; }
+function enqSimOpen() {
+  const list = enqEl('enqSimList');
+  list.hidden = false;
+  // Right-aligned under its button; on a narrow screen, nudged back inside it.
+  list.style.right = '';
+  const box = list.getBoundingClientRect();
+  if (box.left < 16) list.style.right = `${Math.round(box.left - 16)}px`;
+  enqEl('enqSimBtn').setAttribute('aria-expanded', 'true');
+  const first = enqSimItems()[0];
+  if (first) first.focus();
+}
+function enqSimClose(focusButton) {
+  if (!enqSimIsOpen()) return;
+  enqEl('enqSimList').hidden = true;
+  enqEl('enqSimBtn').setAttribute('aria-expanded', 'false');
+  if (focusButton) enqEl('enqSimBtn').focus();
+}
+
+async function enqSimulateLead(kind) {
+  if (ENQ_SIM.busy) return;
+  ENQ_SIM.busy = true;
+  const btn = enqEl('enqSimBtn');
+  btn.disabled = true;
+  try {
+    const res = await fmSend(`/api/enquiries/simulate/${encodeURIComponent(kind)}`, 'POST', {});
+    let id = Number(res && res.enquiryId);
+    let name = res && res.name;
+    if (res && res.mode === 'browser') {
+      const sent = await fetch(res.webhookUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: res.body });
+      if (!sent.ok) {
+        const data = await sent.json().catch(() => ({}));
+        throw new Error(data.message ? `The Google lead webhook refused the sample lead: ${data.message}` : 'The Google lead webhook did not accept the sample lead. Please try again.');
+      }
+      const found = await enqGet(`/api/enquiries/simulate/lookup?leadId=${encodeURIComponent(res.leadId)}`);
+      id = Number(found.enquiryId);
+      name = found.name;
+    }
+    const many = res && Array.isArray(res.enquiryIds) && res.enquiryIds.length > 1 ? ` (${res.enquiryIds.length} enquiries)` : '';
+    showToast(`Simulated ${(res && res.label) || 'lead'}: ${name || 'new lead'}${many}.`);
+    enqAfterAction();
+    if (Number.isInteger(id) && id > 0) enqOpenFromRow(id);
+  } catch (err) {
+    showToast(err.message || 'The simulated lead could not be created. Please try again.');
+  } finally {
+    ENQ_SIM.busy = false;
+    btn.disabled = false;
+  }
+}
+
+function enqClearSimulatedDialog() {
+  enqDialogOpen('Clear simulated leads', `
+    <p class="enq-confirm-text">This permanently deletes every simulated lead: the enquiries they opened, their messages, notes, history and any Excel files kept with them.</p>
+    <p class="enq-hint"><i class="bi bi-shield-check" aria-hidden="true"></i><span>Real enquiries are never touched. A simulated lead that was added to a real enquiry is removed from it, and everything else on that enquiry stays.</span></p>`,
+  'Yes, clear them', async () => {
+    const token = ENQ_DIALOG.token;
+    const res = await fmSend('/api/enquiries/simulate/clear', 'POST', {});
+    if (token === ENQ_DIALOG.token) enqDialogClose();
+    const n = enqCount(res && res.removedEnquiries);
+    showToast(n ? `Removed ${enqPlural(n, 'simulated enquiry', 'simulated enquiries')}.` : 'There were no simulated enquiries to remove.');
+    if (ENQ.selectedId) enqCloseDetail();
+    enqRefreshAll();
+  }, 'adm-btn-danger');
+}
+
+if (enqEl('enqSimBtn')) {
+  enqEl('enqSimBtn').addEventListener('click', () => { if (enqSimIsOpen()) enqSimClose(false); else enqSimOpen(); });
+  enqEl('enqSimList').addEventListener('click', (e) => {
+    const item = e.target.closest && e.target.closest('[role="menuitem"]');
+    if (!item) return;
+    enqSimClose(false);
+    if (item.hasAttribute('data-sim-clear')) enqClearSimulatedDialog();
+    else enqSimulateLead(item.getAttribute('data-sim-kind'));
+  });
+  enqEl('enqSimList').addEventListener('keydown', (e) => {
+    const items = enqSimItems();
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); enqSimClose(true); return; }
+    if (e.key === 'Tab') { enqSimClose(false); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const last = items.length - 1;
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowDown' ? (i >= last ? 0 : i + 1) : (i <= 0 ? last : i - 1);
+    items[j].focus();
+  });
+  document.addEventListener('click', (e) => {
+    if (enqSimIsOpen() && !enqEl('enqSimMenu').contains(e.target)) enqSimClose(false);
+  });
+}
+
+// ── Live refresh and start-up ────────────────────────────────────────────
+// Every part catches its own failure, so a tick never rejects (startPolling
+// would log it) and one slow part never holds back the others.
+function enqRefreshAll() {
+  return Promise.all([enqLoadSummary(), enqLoadList('refresh'), enqRefreshDetail()]).catch(() => {});
+}
+function enqAfterAction() {
+  enqLoadSummary();
+  enqLoadList('refresh');
+}
+
+function enqSetupRole() {
+  enqEl('enqPageTitle').textContent = enqIsAdmin() ? 'Birthday Enquiries' : 'My Enquiries';
+  enqRenderTabs();
+  enqUpdateFilterUi();
+  if (enqIsAdmin() && !ENQ.assignees) enqLoadFilterOptions();
+}
+
+document.addEventListener('admin-session-ready', () => {
+  const role = getAdminRole();
+  if (role !== 'super_admin' && role !== 'manager') return;   // the auth guard is already sending this account elsewhere
+  if (ENQ.started) {
+    if (role === ENQ.role) return;
+    // The server's answer names a different role from the remembered one the
+    // page was first drawn with: redraw the tabs and filters for it.
+    ENQ.role = role;
+    enqSetupRole();
+    ENQ.items = [];
+    ENQ.listLoaded = false;
+    enqLoadList('reset');
+    enqLoadSummary();
+    return;
+  }
+  ENQ.started = true;
+  ENQ.role = role;
+  enqSetupRole();
+  enqRenderListSkeleton();
+  enqWatchLayout();
+  const deep = Number(new URLSearchParams(location.search).get('e'));
+  if (Number.isInteger(deep) && deep > 0) {
+    // A reload keeps the history entry this page pushed for the enquiry; it
+    // is reused as it is rather than stacked a second time.
+    const s = history.state;
+    enqOpen(deep, s && Number(s.enqDetail) === deep && !s.enqInPlace ? { fromHistory: true } : { deepLink: true });
+  }
+  // The first tick loads the list and the counts; then every 15 seconds,
+  // paused while the tab is in the background.
+  startPolling(enqRefreshAll, ENQ_POLL_MS);
+});
+</script>
+{% endblock %}

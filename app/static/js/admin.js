@@ -2111,3 +2111,66 @@ document.addEventListener('admin-session-ready', () => {
     window._admRequestsPolling = true;
     startPolling(refreshCheckinRequestBadge, 20000);
 });
+
+// ── Birthday enquiries: the counts on the sidebar link ───────────────────
+// Quiet on purpose: a failed poll must never redirect, sign out or show a
+// toast on someone else's page — it just leaves the badges as they were.
+// Hence a raw fetch rather than apiGet/fmGet, which send an Admin to the
+// branch picker on a 400 and show a toast on a timeout. The Overview card
+// listens for 'enquiries-summary' instead of asking the server itself, and
+// the inbox page (which polls the same summary) sets the badges through
+// applyEnquiryBadges and keeps this poll from starting.
+function applyEnquiryBadges(data) {
+    const badge = data && data.badge;
+    if (!badge || typeof badge !== 'object') return;
+    const count = (value) => {
+        const n = Number(value);
+        return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    };
+    const show = (id, n, label) => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        el.textContent = n > 99 ? '99+' : String(n);
+        el.setAttribute('aria-label', `${n} ${label}`);
+        el.hidden = n === 0;
+        return n > 0;
+    };
+    // New enquiries are the Admin's queue: a Branch Manager is only ever
+    // handed assigned ones.
+    const newShown = show('admEnquiriesNewBadge', getAdminRole() === 'super_admin' ? count(badge.new) : 0, 'new');
+    show('admEnquiriesReplyBadge', count(badge.replyNotSent), 'reply not sent');
+    // Next to the New badge it keeps a small gap; on its own it goes to the
+    // right-hand edge like every other sidebar badge.
+    const reply = document.getElementById('admEnquiriesReplyBadge');
+    if (reply) reply.style.marginLeft = newShown ? '4px' : 'auto';
+}
+
+async function refreshEnquiryBadge() {
+    if (!document.getElementById('admEnquiriesLink')) return;
+    if (!['super_admin', 'manager'].includes(getAdminRole())) return;
+    const { signal, clear } = withTimeout();
+    let data = null;
+    try {
+        const res = await fetch('/api/enquiries/summary', { headers: adminAuthHeaders(), signal });
+        if (!res.ok) return;
+        data = await res.json();
+    } catch (e) {
+        return;   // offline, timed out or not JSON: keep what is on screen
+    } finally {
+        clear();
+    }
+    if (!data || typeof data !== 'object') return;
+    applyEnquiryBadges(data);
+    window.__ENQ_SUMMARY = data;
+    try {
+        document.dispatchEvent(new CustomEvent('enquiries-summary', { detail: data }));
+    } catch (e) { /* a listener's problem, not this poll's */ }
+}
+
+document.addEventListener('admin-session-ready', () => {
+    if (window._admEnquiriesPolling) return;
+    if (!document.getElementById('admEnquiriesLink')) return;   // module off, or a page without the sidebar
+    if (!['super_admin', 'manager'].includes(getAdminRole())) return;
+    window._admEnquiriesPolling = true;
+    startPolling(refreshEnquiryBadge, 30000);
+});
