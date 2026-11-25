@@ -545,6 +545,7 @@ def _register_blueprints(app):
     from .blueprints.enquiries import enquiries_bp
     from .blueprints.memberships import memberships_bp
     from .blueprints.leads import leads_bp
+    from .blueprints.branch_moves import branch_moves_bp
 
     for blueprint in (
         pages_bp,
@@ -572,6 +573,7 @@ def _register_blueprints(app):
         enquiries_bp,
         memberships_bp,
         leads_bp,
+        branch_moves_bp,
     ):
         app.register_blueprint(blueprint)
 

@@ -398,6 +398,10 @@ def update_admin_user(user_id):
         firm, error = _resolve_target_firm(data.get("firmId"))
         if error:
             return error
+        if user.firm_id != firm.id:
+            # Signed out so their next login opens the new branch, rather than
+            # an open screen still showing the old branch's name.
+            sign_out_everywhere = True
         user.firm_id = firm.id
 
     if sign_out_everywhere:

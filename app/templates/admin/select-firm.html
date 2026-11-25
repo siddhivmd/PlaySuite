@@ -3,188 +3,445 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Choose which Funkey Monkey you are working in.">
-  <title>Choose Branch | Funkey Monkey</title>
+  <meta name="description" content="Every Funkey Monkey branch at a glance, and moving work between branches.">
+  <title>All Branches | Funkey Monkey</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}?v=20261102a">
   <style>
-    /* Wider than the login card — branch names with addresses need the room. */
-    .adm-firm-card { max-width: 560px; }
-    .adm-firm-option {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      width: 100%;
-      text-align: left;
-      background: #fff;
-      border: 1px solid var(--adm-border);
-      border-radius: 10px;
-      padding: 14px 16px;
-      margin-bottom: 10px;
-      cursor: pointer;
-      transition: border-color .15s, background .15s;
-    }
-    .adm-firm-option:hover,
-    .adm-firm-option:focus-visible {
-      border-color: var(--adm-accent);
-      background: var(--adm-accent-soft);
-      outline: none;
-    }
-    .adm-firm-badge {
-      flex: 0 0 auto;
-      width: 42px;
-      height: 42px;
-      border-radius: 10px;
-      background: var(--adm-accent-soft);
-      color: var(--adm-accent);
-      font-weight: 700;
-      font-size: .8rem;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      letter-spacing: .5px;
-    }
-    .adm-firm-text { flex: 1 1 auto; min-width: 0; }
-    .adm-firm-name { font-weight: 700; }
-    .adm-firm-sub {
-      font-size: .85rem;
-      color: var(--adm-text-secondary, #64748b);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    body.admin-page { background: var(--adm-bg, #f6f7fb); }
+    .ab-wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
+    .ab-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+    .ab-head img { height: 44px; }
+    .ab-head h1 { font-size: 1.45rem; font-weight: 800; margin: 0; }
+    .ab-head .ab-sub { color: var(--adm-text-secondary, #64748b); font-size: .9rem; }
+    .ab-head .ab-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+    .ab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+    .ab-card { background: #fff; border: 1px solid var(--adm-border, #e5e7eb); border-radius: 14px; padding: 16px;
+               display: flex; flex-direction: column; gap: 12px; }
+    .ab-card.closed { opacity: .65; }
+    .ab-card-top { display: flex; gap: 12px; align-items: center; }
+    .ab-badge { flex: 0 0 auto; min-width: 46px; height: 46px; padding: 0 6px; border-radius: 10px;
+                background: var(--adm-accent-soft, #eef2ff); color: var(--adm-accent, #4f46e5); font-weight: 800;
+                font-size: .8rem; display: flex; align-items: center; justify-content: center; }
+    .ab-name { font-weight: 800; font-size: 1.05rem; }
+    .ab-addr { font-size: .82rem; color: var(--adm-text-secondary, #64748b); }
+    .ab-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .ab-stat { background: var(--adm-bg, #f8fafc); border-radius: 10px; padding: 8px 10px; }
+    .ab-stat-label { font-size: .72rem; color: var(--adm-text-secondary, #64748b); text-transform: uppercase;
+                     letter-spacing: .3px; }
+    .ab-stat-value { font-weight: 800; font-size: 1.05rem; }
+    .ab-card-foot { display: flex; gap: 8px; align-items: center; margin-top: auto; }
+    .ab-card-foot .ab-note { font-size: .8rem; color: var(--adm-text-secondary, #64748b); margin-right: auto; }
+    .ab-section { margin-top: 28px; background: #fff; border: 1px solid var(--adm-border, #e5e7eb);
+                  border-radius: 14px; padding: 16px; }
+    .ab-section h2 { font-size: 1.15rem; font-weight: 800; margin: 0 0 4px; }
+    .ab-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+    .ab-tabs button { border: 1px solid var(--adm-border, #e5e7eb); background: #fff; border-radius: 999px;
+                      padding: 6px 14px; font-weight: 600; font-size: .9rem; }
+    .ab-tabs button.active { background: var(--adm-accent, #4f46e5); border-color: var(--adm-accent, #4f46e5);
+                             color: #fff; }
+    .ab-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-bottom: 10px; }
+    .ab-row > div { min-width: 160px; }
+    .ab-table-wrap { overflow-x: auto; }
+    .ab-slots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .ab-slot { border: 1px solid var(--adm-border, #e5e7eb); background: #fff; border-radius: 8px;
+               padding: 6px 10px; font-size: .85rem; text-align: left; }
+    .ab-slot:disabled { opacity: .45; cursor: not-allowed; }
+    .ab-slot.chosen { border-color: var(--adm-accent, #4f46e5); background: var(--adm-accent-soft, #eef2ff); }
+    .ab-msg { margin-top: 8px; font-size: .9rem; }
+    .ab-msg.ok { color: #15803d; }
+    .ab-msg.err { color: #b91c1c; }
+    .ab-move-panel { border: 1px dashed var(--adm-border, #cbd5e1); border-radius: 10px; padding: 12px; margin-top: 10px; }
+    @media (max-width: 560px) { .ab-stats { grid-template-columns: repeat(2, 1fr); } }
   </style>
 </head>
 <body class="admin-page">
-
-  <div class="adm-login-wrap">
-    <div class="adm-login-card adm-firm-card">
-      <div class="adm-mb" style="display:flex;align-items:center;justify-content:center;">
-        <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey" class="adm-logo-banner">
+  <div class="ab-wrap">
+    <div class="ab-head">
+      <img src="{{ url_for('static', filename='images/logo.png') }}" alt="Funkey Monkey">
+      <div>
+        <h1>All branches</h1>
+        <div class="ab-sub" id="abDate">Every branch at a glance. Open a branch to work in it with full access.</div>
       </div>
-      <h1 class="adm-login-title">Choose a branch</h1>
-      <p class="small text-muted">
-        Please choose the branch you are working in. Everything you see and
-        record will belong to that branch.
-      </p>
-
-      <div id="firmError" class="alert alert-danger d-none py-2 small" role="alert"></div>
-      <div id="firmLoading" class="small text-muted py-3">Loading branches&hellip;</div>
-      <div id="firmList"></div>
-
-      <button type="button" class="adm-btn adm-btn-link mt-2" onclick="adminLogout()">
-        <i class="bi bi-box-arrow-right"></i> Sign out
-      </button>
+      <div class="ab-actions">
+        <button type="button" class="adm-btn adm-btn-secondary" id="abRefresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+        <button type="button" class="adm-btn adm-btn-secondary" onclick="adminLogout()"><i class="bi bi-box-arrow-right"></i> Sign out</button>
+      </div>
     </div>
+
+    <div id="abError" class="alert alert-danger d-none py-2 small" role="alert"></div>
+    <div id="abGrid" class="ab-grid"><div class="small text-muted">Loading branches&hellip;</div></div>
+
+    <section class="ab-section" id="abMoves">
+      <h2><i class="bi bi-arrow-left-right"></i> Move between branches</h2>
+      <div class="ab-sub small text-muted">Only you, the Super Admin, can move work from one branch to another. Every move is written to both branches' audit logs.</div>
+      <div class="ab-tabs" id="abTabs" role="tablist">
+        <button type="button" class="active" data-tab="parties">Party bookings</button>
+        <button type="button" data-tab="stock">Products &amp; stock</button>
+        <button type="button" data-tab="staff">Staff accounts</button>
+        <button type="button" data-tab="enquiries">Enquiries &amp; leads</button>
+      </div>
+
+      <!-- Party bookings -->
+      <div data-panel="parties">
+        <div class="ab-row">
+          <div><label class="adm-form-label" for="pbFirm">Branch</label><select class="adm-form-select" id="pbFirm"><option value="">All branches</option></select></div>
+          <div style="flex:1"><label class="adm-form-label" for="pbQ">Search</label><input class="adm-form-control" id="pbQ" placeholder="Booking number, parent, phone or child"></div>
+        </div>
+        <div class="ab-table-wrap">
+          <table class="adm-table adm-table-simple">
+            <thead><tr><th>Booking</th><th>Date &amp; time</th><th>Branch</th><th>Family</th><th>Package</th><th>Paid</th><th class="adm-col-action"></th></tr></thead>
+            <tbody id="pbBody"><tr><td colspan="7" class="adm-table-empty">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <p class="small text-muted mt-2 mb-0">Upcoming bookings with a deposit or full payment can be moved. The family keeps the price they agreed, and money already paid stays in the books of the branch that took it. The package, theme and extras are matched by name at the new branch.</p>
+      </div>
+
+      <!-- Stock -->
+      <div data-panel="stock" hidden>
+        <div class="ab-row">
+          <div><label class="adm-form-label" for="stFrom">From branch</label><select class="adm-form-select" id="stFrom"></select></div>
+          <div style="flex:1;min-width:220px"><label class="adm-form-label" for="stProduct">Product</label><select class="adm-form-select" id="stProduct"></select></div>
+          <div><label class="adm-form-label" for="stTo">To branch</label><select class="adm-form-select" id="stTo"></select></div>
+          <div style="min-width:110px"><label class="adm-form-label" for="stQty">Quantity</label><input class="adm-form-control" id="stQty" type="number" min="1" step="1" inputmode="numeric"></div>
+          <div style="flex:1;min-width:200px"><label class="adm-form-label" for="stNote">Note <span class="text-muted">(optional)</span></label><input class="adm-form-control" id="stNote" maxlength="200"></div>
+          <div style="min-width:0"><button type="button" class="adm-btn adm-btn-primary" id="stSend"><i class="bi bi-truck"></i> Send stock</button></div>
+        </div>
+        <div class="ab-msg" id="stMsg" role="status"></div>
+        <p class="small text-muted mt-2 mb-0">The stock leaves this branch and arrives as the same product at the other branch (matched by SKU, barcode or name). If the other branch does not sell it yet, the product is added there with the same price. Both branches' stock history show the transfer.</p>
+      </div>
+
+      <!-- Staff -->
+      <div data-panel="staff" hidden>
+        <div class="ab-table-wrap">
+          <table class="adm-table adm-table-simple">
+            <thead><tr><th>Name</th><th>Email (login)</th><th>Role</th><th>Branch now</th><th>Move to</th><th class="adm-col-action"></th></tr></thead>
+            <tbody id="sfBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="ab-msg" id="sfMsg" role="status"></div>
+        <p class="small text-muted mt-2 mb-0">A moved account is signed out, and from its next login it sees only its new branch.</p>
+      </div>
+
+      <!-- Enquiries & leads -->
+      <div data-panel="enquiries" hidden>
+        <p class="mb-2" id="enqText">Birthday enquiries and Meta AI Ads leads are sent to a branch from their own pages, which show you every branch.</p>
+        <div class="d-flex gap-2 flex-wrap">
+          {% if config.ENQUIRIES_ENABLED %}
+          <button type="button" class="adm-btn adm-btn-secondary" data-open-path="/admin/enquiries"><i class="bi bi-whatsapp"></i> Birthday Enquiries</button>
+          {% endif %}
+          <button type="button" class="adm-btn adm-btn-secondary" data-open-path="/admin/leads"><i class="bi bi-megaphone"></i> Meta AI Ads leads</button>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
-    // This IS the picker, so the auth guard must not bounce us here in a loop.
+    // The Super Admin's home, outside any one branch.
     window.__PAGE_ROLES = ['super_admin'];
     window.__PAGE_SKIP_FIRM_GATE = true;
   </script>
   <script src="{{ url_for('static', filename='js/admin-auth-guard.js') }}?v=20261102a"></script>
   <script>
-    const firmListEl = document.getElementById('firmList');
-    const firmLoadingEl = document.getElementById('firmLoading');
-    const firmErrorEl = document.getElementById('firmError');
+    const $ = (id) => document.getElementById(id);
+    const ROLE_NAMES = { manager: 'Branch Manager', staff: 'Reception', kiosk: 'Kiosk Tablet', cafe_staff: 'Café Staff',
+                         retail_staff: 'Retail Staff', gate_operator: 'Gate Operator', party_manager: 'Party Manager',
+                         accountant: 'Accountant' };
+    let branches = [];
+    const openBranches = () => branches.filter((b) => b.active);
 
-    function showFirmError(message) {
-      firmLoadingEl.classList.add('d-none');
-      firmErrorEl.textContent = message;
-      firmErrorEl.classList.remove('d-none');
+    function esc(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    }
+    const rupees = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+    function fmtDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso + 'T00:00:00');
+      return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+    function fmtTime(hhmm) {
+      if (!hhmm) return '';
+      const [h, m] = hhmm.split(':').map(Number);
+      return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
     }
 
-    function chooseFirm(firm) {
-      // Recorded on the login session server-side, so the choice does not depend
-      // on this browser being willing to persist anything. Only navigate once the
-      // server confirms it, and say so plainly if it refuses -- silently moving on
-      // is what produced the "pick a zone, land back on the picker" loop.
-      firmErrorEl.classList.add('d-none');
-      fetch('/api/auth/active-firm', {
-        method: 'POST',
-        headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ firmId: firm.id }),
-      })
-        .then((res) => res.json().catch(() => ({})).then((data) => ({ res, data })))
-        .then(({ res, data }) => {
-          if (!res.ok || !data.activeFirmId) {
-            showFirmError(data.error || 'That branch could not be opened. Please try again.');
-            return;
-          }
-          setActiveFirm(data.activeFirmId, data.activeFirmName);
-          window.location.href = '/admin/overview';
-        })
-        .catch(() => showFirmError('Could not reach the server. Please try again.'));
+    async function api(path, options) {
+      const opts = Object.assign({}, options || {});
+      opts.headers = adminAuthHeaders(opts.body ? { 'Content-Type': 'application/json' } : {});
+      const res = await fetch(path, opts);
+      if (res.status === 401) { window.location.href = '/login'; throw new Error('signed out'); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+      return data;
     }
 
-    function renderFirms(firms) {
-      firmLoadingEl.classList.add('d-none');
-      firmListEl.innerHTML = '';
+    function showError(message) {
+      $('abError').textContent = message;
+      $('abError').classList.toggle('d-none', !message);
+    }
 
-      firms.forEach((firm) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'adm-firm-option';
+    // ── Opening a branch ───────────────────────────────────────────────
+    async function openBranch(firm, path) {
+      showError('');
+      try {
+        const data = await api('/api/auth/active-firm', { method: 'POST', body: JSON.stringify({ firmId: firm.id }) });
+        if (!data.activeFirmId) throw new Error('That branch could not be opened. Please try again.');
+        setActiveFirm(data.activeFirmId, data.activeFirmName);
+        window.location.href = path || '/admin/overview';
+      } catch (e) { showError(e.message); }
+    }
 
-        const badge = document.createElement('div');
-        badge.className = 'adm-firm-badge';
-        badge.textContent = firm.code;
+    // ── Branch cards ───────────────────────────────────────────────────
+    function stat(label, value) {
+      return `<div class="ab-stat"><div class="ab-stat-label">${esc(label)}</div><div class="ab-stat-value">${esc(value)}</div></div>`;
+    }
 
-        const text = document.createElement('div');
-        text.className = 'adm-firm-text';
-        const name = document.createElement('div');
-        name.className = 'adm-firm-name';
-        name.textContent = firm.name;
-        const sub = document.createElement('div');
-        sub.className = 'adm-firm-sub';
-        // The address when there is one; the code is already on the badge, so
-        // fall back to what it means instead of repeating it.
-        sub.textContent = (firm.address || '').trim() || 'Bills issued as ' + firm.code;
-        text.appendChild(name);
-        text.appendChild(sub);
+    function renderCards(data) {
+      $('abDate').textContent = 'Today, ' + fmtDate(data.date) + '. Open a branch to work in it with full access.';
+      $('abGrid').innerHTML = '';
+      data.branches.forEach((b) => {
+        const card = document.createElement('div');
+        card.className = 'ab-card' + (b.active ? '' : ' closed');
+        const stats = b.active
+          ? stat("Today's takings", rupees(b.revenueToday)) + stat('This month', rupees(b.monthNet))
+            + stat('Inside now', `${b.inside} / ${b.capacity}`) + stat('Parties today', b.partiesToday)
+            + stat('Upcoming parties', b.upcomingParties) + stat('Team', b.team)
+            + stat('Open enquiries', b.openEnquiries) + stat('Leads not replied', b.leadsNotReplied)
+            + stat('Alerts', b.alerts)
+          : stat('Team', b.team) + stat('Open enquiries', b.openEnquiries) + stat('Leads not replied', b.leadsNotReplied);
+        card.innerHTML = `
+          <div class="ab-card-top">
+            <div class="ab-badge">${esc(b.code)}</div>
+            <div><div class="ab-name">${esc(b.name)}</div><div class="ab-addr">${esc(b.address || b.phone || '')}</div></div>
+          </div>
+          <div class="ab-stats">${stats}</div>
+          <div class="ab-card-foot">
+            <span class="ab-note">${b.active ? '' : 'Closed. Its records are kept; reopen it on the Branches page.'}</span>
+            ${b.active ? '<button type="button" class="adm-btn adm-btn-primary" data-open>Open branch <i class="bi bi-chevron-right"></i></button>' : ''}
+          </div>`;
+        const open = card.querySelector('[data-open]');
+        if (open) open.addEventListener('click', () => openBranch(b));
+        $('abGrid').appendChild(card);
+      });
+      const u = data.unassigned || {};
+      const waiting = [];
+      if (u.enquiries) waiting.push(`${u.enquiries} open enquir${u.enquiries === 1 ? 'y' : 'ies'}`);
+      if (u.leads) waiting.push(`${u.leads} lead${u.leads === 1 ? '' : 's'}`);
+      $('enqText').textContent = 'Birthday enquiries and Meta AI Ads leads are sent to a branch from their own pages, which show you every branch.'
+        + (waiting.length ? ` Not sent to any branch yet: ${waiting.join(' and ')}.` : '');
+    }
 
-        const chevron = document.createElement('i');
-        chevron.className = 'bi bi-chevron-right text-muted';
+    function fillBranchSelect(select, { all = false, exclude = null } = {}) {
+      const keep = select.value;
+      select.innerHTML = (all ? '<option value="">All branches</option>' : '')
+        + openBranches().filter((b) => b.id !== exclude).map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join('');
+      if ([...select.options].some((o) => o.value === keep)) select.value = keep;
+    }
 
-        button.appendChild(badge);
-        button.appendChild(text);
-        button.appendChild(chevron);
-        // textContent throughout rather than innerHTML — firm names and addresses
-        // are admin-editable, and this page must not become an injection point.
-        button.addEventListener('click', () => chooseFirm(firm));
-        firmListEl.appendChild(button);
+    async function loadSummary() {
+      showError('');
+      try {
+        const data = await api('/api/branches/summary');
+        branches = data.branches;
+        renderCards(data);
+        fillBranchSelect($('pbFirm'), { all: true });
+        fillBranchSelect($('stFrom'));
+        syncStockTo();
+        return true;
+      } catch (e) {
+        $('abGrid').innerHTML = '';
+        showError(e.message === 'signed out' ? '' : 'Could not load the branches. ' + e.message);
+        return false;
+      }
+    }
+
+    // ── Party bookings ─────────────────────────────────────────────────
+    let pbTimer = null;
+    async function loadBookings() {
+      const params = new URLSearchParams();
+      if ($('pbFirm').value) params.set('firmId', $('pbFirm').value);
+      if ($('pbQ').value.trim()) params.set('q', $('pbQ').value.trim());
+      try {
+        const rows = await api('/api/branches/party-bookings?' + params);
+        $('pbBody').innerHTML = rows.length ? '' : '<tr><td colspan="7" class="adm-table-empty">No upcoming paid bookings found.</td></tr>';
+        rows.forEach((b) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td class="adm-fw-600">${esc(b.bookingNumber)}<div class="small text-muted">${b.category === 'private' ? 'Private room' : 'Shared area'}</div></td>
+            <td class="adm-nowrap">${esc(fmtDate(b.partyDate))}<div class="small text-muted">${esc(fmtTime(b.startTime))} · ${esc(b.roomName)}</div></td>
+            <td>${esc(b.firmName)}</td>
+            <td>${esc(b.parentName)}<div class="small text-muted">${esc(b.birthdayChild ? 'For ' + b.birthdayChild : '')}</div></td>
+            <td>${esc(b.packageName)}<div class="small text-muted">${esc(b.kidsCount)} children</div></td>
+            <td class="adm-nowrap">${rupees(b.amountPaid)}<div class="small text-muted">of ${rupees(b.total)}</div></td>
+            <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm">Move</button></td>`;
+          tr.querySelector('button').addEventListener('click', () => openMovePanel(b, tr));
+          $('pbBody').appendChild(tr);
+        });
+      } catch (e) {
+        $('pbBody').innerHTML = `<tr><td colspan="7" class="adm-table-empty">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    function openMovePanel(b, tr) {
+      document.querySelectorAll('.ab-move-row').forEach((r) => r.remove());
+      const row = document.createElement('tr');
+      row.className = 'ab-move-row';
+      row.innerHTML = `<td colspan="7"><div class="ab-move-panel">
+        <div class="adm-fw-600 mb-2">Move ${esc(b.bookingNumber)} from ${esc(b.firmName)}</div>
+        <div class="ab-row">
+          <div><label class="adm-form-label">To branch</label><select class="adm-form-select" data-to></select></div>
+          <div><label class="adm-form-label">Date</label><input type="date" class="adm-form-control" data-date value="${esc(b.partyDate)}"></div>
+          <div style="min-width:0"><button type="button" class="adm-btn adm-btn-secondary" data-find><i class="bi bi-search"></i> Show free times</button></div>
+          <div style="min-width:0"><button type="button" class="adm-btn adm-btn-link" data-cancel>Cancel</button></div>
+        </div>
+        <div class="ab-slots" data-slots></div>
+        <div class="mt-2"><button type="button" class="adm-btn adm-btn-primary" data-confirm disabled><i class="bi bi-arrow-left-right"></i> Move booking</button></div>
+        <div class="ab-msg" data-msg role="status"></div>
+      </div></td>`;
+      tr.after(row);
+      const q = (sel) => row.querySelector(sel);
+      fillBranchSelect(q('[data-to]'), { exclude: b.firmId });
+      let chosen = null;
+      const msg = (text, ok) => { q('[data-msg]').textContent = text; q('[data-msg]').className = 'ab-msg ' + (ok ? 'ok' : 'err'); };
+      if (!q('[data-to]').options.length) { msg('There is no other open branch to move this booking to.'); q('[data-find]').disabled = true; }
+
+      async function find() {
+        chosen = null; q('[data-confirm]').disabled = true; msg('');
+        q('[data-slots]').innerHTML = '<span class="small text-muted">Checking…</span>';
+        const params = new URLSearchParams({ firmId: q('[data-to]').value, date: q('[data-date]').value });
+        try {
+          const data = await api(`/api/branches/party-bookings/${b.id}/options?` + params);
+          const free = data.options.filter((o) => o.free);
+          q('[data-slots]').innerHTML = data.options.length ? '' : '<span class="small text-muted">No party times on this day at that branch.</span>';
+          data.options.forEach((o) => {
+            const btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'ab-slot'; btn.disabled = !o.free;
+            const why = { booked: 'booked', held: 'held', blackout: 'closed', past: 'past', full: 'full', too_small: 'too small', closed: 'closed' }[o.status] || o.status;
+            btn.innerHTML = `<div class="adm-fw-600">${esc(o.display)}</div><div class="small">${esc(o.roomName)}${o.free ? '' : ' · ' + esc(why)}</div>`;
+            btn.addEventListener('click', () => {
+              row.querySelectorAll('.ab-slot').forEach((x) => x.classList.remove('chosen'));
+              btn.classList.add('chosen'); chosen = o; q('[data-confirm]').disabled = false;
+            });
+            q('[data-slots]').appendChild(btn);
+          });
+          if (data.options.length && !free.length) msg('Nothing is free on this day at that branch. Please try another date.');
+        } catch (e) { q('[data-slots]').innerHTML = ''; msg(e.message); }
+      }
+
+      q('[data-find]').addEventListener('click', find);
+      q('[data-to]').addEventListener('change', () => { q('[data-slots]').innerHTML = ''; chosen = null; q('[data-confirm]').disabled = true; });
+      q('[data-date]').addEventListener('change', () => { q('[data-slots]').innerHTML = ''; chosen = null; q('[data-confirm]').disabled = true; });
+      q('[data-cancel]').addEventListener('click', () => row.remove());
+      q('[data-confirm]').addEventListener('click', async () => {
+        if (!chosen) return;
+        const to = openBranches().find((x) => String(x.id) === q('[data-to]').value);
+        if (!window.confirm(`Move ${b.bookingNumber} to ${to ? to.name : 'the other branch'}, ${fmtDate(q('[data-date]').value)} at ${chosen.display} (${chosen.roomName})?`)) return;
+        q('[data-confirm]').disabled = true;
+        try {
+          const moved = await api(`/api/branches/party-bookings/${b.id}/move`, { method: 'POST', body: JSON.stringify({
+            firmId: Number(q('[data-to]').value), date: q('[data-date]').value, slotId: chosen.slotId, roomId: chosen.roomId }) });
+          msg(`Moved. ${moved.bookingNumber} is now at ${moved.firmName}, ${fmtDate(moved.partyDate)} at ${fmtTime(moved.startTime)} in the ${moved.roomName}.`, true);
+          setTimeout(() => { loadBookings(); loadSummary(); }, 1800);
+        } catch (e) { msg(e.message); q('[data-confirm]').disabled = false; }
       });
     }
 
-    fetch('/api/firms', { headers: adminAuthHeaders() })
-      .then((res) => {
-        if (res.status === 401 || res.status === 403) {
-          window.location.href = '/login';
-          return null;
-        }
-        if (!res.ok) throw new Error('status ' + res.status);
-        return res.json();
-      })
-      .then((firms) => {
-        if (!firms) return;
-        // A closed zone still owns its permanent records so the API keeps
-        // returning it, but it can't be worked in — so it isn't offered.
-        const open = firms.filter((f) => f.active);
-        if (!open.length) {
-          showFirmError('No branches are available right now.');
-          return;
-        }
-        // Funkey Monkey runs a single branch: nothing to choose, go straight in.
-        if (open.length === 1) {
-          chooseFirm(open[0]);
-          return;
-        }
-        renderFirms(open);
-      })
-      .catch(() => showFirmError('Could not load the branches. Please try again.'));
+    // ── Stock ──────────────────────────────────────────────────────────
+    function syncStockTo() {
+      fillBranchSelect($('stTo'), { exclude: Number($('stFrom').value) });
+    }
+    async function loadStockProducts() {
+      $('stProduct').innerHTML = '<option value="">Loading…</option>';
+      if (!$('stFrom').value) { $('stProduct').innerHTML = ''; return; }
+      try {
+        const rows = await api(`/api/branches/${$('stFrom').value}/stock`);
+        $('stProduct').innerHTML = rows.length
+          ? '<option value="">Choose a product</option>' + rows.map((p) => `<option value="${p.id}" ${p.stock > 0 ? '' : 'disabled'}>${esc(p.name)}${p.sku ? ' (' + esc(p.sku) + ')' : ''} · ${p.stock} in stock${p.active ? '' : ' · inactive'}</option>`).join('')
+          : '<option value="">No stock-tracked products at this branch</option>';
+      } catch (e) { $('stProduct').innerHTML = `<option value="">${esc(e.message)}</option>`; }
+    }
+    function stockMsg(text, ok) { $('stMsg').textContent = text; $('stMsg').className = 'ab-msg ' + (ok ? 'ok' : 'err'); }
+    $('stFrom').addEventListener('change', () => { syncStockTo(); loadStockProducts(); stockMsg(''); });
+    $('stSend').addEventListener('click', async () => {
+      stockMsg('');
+      if (!$('stProduct').value) return stockMsg('Please choose the product to send.');
+      if (!$('stTo').value) return stockMsg('Please choose the branch to send it to.');
+      $('stSend').disabled = true;
+      try {
+        const r = await api('/api/branches/stock-transfer', { method: 'POST', body: JSON.stringify({
+          productId: Number($('stProduct').value), toFirmId: Number($('stTo').value), quantity: $('stQty').value.trim(), note: $('stNote').value }) });
+        stockMsg(`Sent ${r.quantity} × ${r.productName} from ${r.from.firmName} (now ${r.from.stock} left) to ${r.to.firmName} (now ${r.to.stock}).`
+          + (r.created ? ` ${r.to.firmName} did not sell it yet, so it was added there with the same price.` : ''), true);
+        $('stQty').value = ''; $('stNote').value = '';
+        loadStockProducts();
+      } catch (e) { stockMsg(e.message); }
+      $('stSend').disabled = false;
+    });
+
+    // ── Staff ──────────────────────────────────────────────────────────
+    function staffMsg(text, ok) { $('sfMsg').textContent = text; $('sfMsg').className = 'ab-msg ' + (ok ? 'ok' : 'err'); }
+    async function loadStaff() {
+      try {
+        const users = (await api('/api/auth/users')).filter((u) => u.role !== 'super_admin');
+        $('sfBody').innerHTML = users.length ? '' : '<tr><td colspan="6" class="adm-table-empty">No staff accounts yet.</td></tr>';
+        users.forEach((u) => {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td class="adm-fw-600">${esc(u.name)}${u.active ? '' : ' <span class="small text-muted">(disabled)</span>'}</td>
+            <td>${esc(u.email)}</td><td>${esc(ROLE_NAMES[u.role] || u.role)}</td><td>${esc(u.firmName || '—')}</td>
+            <td><select class="adm-form-select adm-form-select-sm" data-to></select></td>
+            <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-move>Move</button></td>`;
+          const select = tr.querySelector('[data-to]');
+          fillBranchSelect(select, { exclude: u.firmId });
+          const button = tr.querySelector('[data-move]');
+          if (!select.options.length) { select.disabled = true; button.disabled = true; }
+          button.addEventListener('click', async () => {
+            const to = openBranches().find((x) => String(x.id) === select.value);
+            if (!to || !window.confirm(`Move ${u.name} to ${to.name}? They will be signed out, and from their next login they will see only ${to.name}.`)) return;
+            button.disabled = true;
+            try {
+              await api(`/api/auth/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ firmId: to.id }) });
+              staffMsg(`${u.name} now works at ${to.name}.`, true);
+              loadStaff(); loadSummary();
+            } catch (e) { staffMsg(e.message); button.disabled = false; }
+          });
+          $('sfBody').appendChild(tr);
+        });
+      } catch (e) {
+        $('sfBody').innerHTML = `<tr><td colspan="6" class="adm-table-empty">${esc(e.message)}</td></tr>`;
+      }
+    }
+
+    // ── Tabs, buttons, start ───────────────────────────────────────────
+    const loaders = { parties: loadBookings, stock: loadStockProducts, staff: loadStaff, enquiries: () => {} };
+    $('abTabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tab]'); if (!b) return;
+      document.querySelectorAll('#abTabs button').forEach((x) => x.classList.toggle('active', x === b));
+      document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
+      loaders[b.dataset.tab]();
+    });
+    document.querySelectorAll('[data-open-path]').forEach((btn) => btn.addEventListener('click', () => {
+      // Those pages show every branch to the Super Admin; they only need one open to sit in.
+      const first = openBranches()[0];
+      if (first) openBranch(first, btn.dataset.openPath);
+    }));
+    $('pbFirm').addEventListener('change', loadBookings);
+    $('pbQ').addEventListener('input', () => { clearTimeout(pbTimer); pbTimer = setTimeout(loadBookings, 300); });
+    $('abRefresh').addEventListener('click', () => {
+      loadSummary().then(() => loaders[document.querySelector('#abTabs button.active').dataset.tab]());
+    });
+
+    // This page is outside any one branch: leave whichever was open, on the
+    // server and in this browser, before loading anything.
+    fetch('/api/auth/active-firm', {
+      method: 'POST',
+      headers: adminAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ firmId: null }),
+    }).catch(() => {}).finally(() => {
+      clearActiveFirm();
+      resetFirmRedirects();
+      loadSummary().then((ok) => { if (ok) loadBookings(); });
+    });
   </script>
 </body>
 </html>

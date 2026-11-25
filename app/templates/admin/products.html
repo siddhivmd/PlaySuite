@@ -43,7 +43,7 @@
         <select class="adm-form-select" id="movProduct"><option value="">All products</option></select>
         <select class="adm-form-select" id="movReason">
           <option value="">All reasons</option><option value="sale">Sale</option><option value="purchase">Purchase</option>
-          <option value="adjustment">Adjustment</option><option value="refund">Refund</option><option value="void">Void</option>
+          <option value="adjustment">Adjustment</option><option value="refund">Refund</option><option value="void">Void</option><option value="transfer">Branch transfer</option>
         </select>
       </div>
       <div class="adm-table-wrap">
@@ -259,7 +259,7 @@
     if (pid) params.set('productId', pid);
     if (reason) params.set('reason', reason);
     const rows = await apiGet('/api/pos/stock/movements?' + params) || [];
-    const label = { sale: ['Sale', 'fm-tag-blue'], purchase: ['Purchase', 'fm-tag-green'], adjustment: ['Adjustment', 'fm-tag-yellow'], refund: ['Refund', 'fm-tag-violet'], void: ['Void', 'fm-tag-muted'] };
+    const label = { sale: ['Sale', 'fm-tag-blue'], purchase: ['Purchase', 'fm-tag-green'], adjustment: ['Adjustment', 'fm-tag-yellow'], refund: ['Refund', 'fm-tag-violet'], void: ['Void', 'fm-tag-muted'], transfer: ['Branch transfer', 'fm-tag-blue'] };
     $('movBody').innerHTML = rows.length ? rows.map((r) => {
       const [l, c] = label[r.reason] || [r.reason, 'fm-tag-muted'];
       return `<tr><td class="adm-nowrap">${fmDateTime(r.createdAt)}</td><td>${escapeHtml(r.productName)}</td><td><span class="fm-tag ${c}">${l}</span></td>
