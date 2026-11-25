@@ -30,7 +30,7 @@ def run_once():
     """One round of every job. Returns {job: result} for the CLI to print."""
     from ..blueprints.held_entries import purge_expired
     from . import auto_checkout, birthdays, checkin_requests, gate
-    from . import memberships, party_booking
+    from . import invitations, memberships, party_booking
     from .leads.service import run_scheduled as leads_safety_check
 
     results = {}
@@ -47,6 +47,8 @@ def run_once():
         ("membership reminders", memberships.run_reminders),
         # Meta lead-form leads the webhook may have missed (every few minutes).
         ("meta leads", leads_safety_check),
+        # Birthday invitation cards waiting to go on WhatsApp (live only).
+        ("party invitations", invitations.send_queued),
     ):
         try:
             result = job()

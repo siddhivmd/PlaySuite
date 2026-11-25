@@ -247,6 +247,16 @@ def _ensure_schema(app):
         ("events", "receipt_whatsapp_message_id", "VARCHAR(64) NULL"),
         ("events", "receipt_sent", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("events", "receipt_sent_at", "DATETIME NULL"),
+        # Birthday invitation cards (services.invitations).
+        ("events", "child_name", "VARCHAR(120) NULL"),
+        ("events", "child_age", "INT NULL"),
+        ("events", "start_time", "VARCHAR(5) NULL"),
+        ("events", "invite_token", "VARCHAR(40) NULL"),
+        ("events", "invite_sent_at", "DATETIME NULL"),
+        ("party_bookings", "invite_token", "VARCHAR(40) NULL"),
+        ("party_bookings", "invite_sent_at", "DATETIME NULL"),
+        ("party_bookings", "invite_design", "VARCHAR(12) NULL"),
+        ("events", "invite_design", "VARCHAR(12) NULL"),
         # Party bookings: the priced lines as booked (GST rows) and where an
         # online hold came from (hold limits). NULL is the truth for every
         # booking on record: the lines were not kept and the address unknown.
@@ -316,6 +326,9 @@ def _ensure_schema(app):
         ("wa_contacts", "ux_wa_contacts_external_id", ("external_id",), True),
         # Meta AI Ads: the source filter.
         ("leads", "ix_leads_source", ("source",), False),
+        # Birthday invitation cards are looked up by their link's token.
+        ("party_bookings", "ix_party_bookings_invite_token", ("invite_token",), False),
+        ("events", "ix_events_invite_token", ("invite_token",), False),
     ]
     # Run once, only by the startup that actually adds the column -- never
     # again afterwards, so switching a zone off (or on) later is not undone by
@@ -546,6 +559,8 @@ def _register_blueprints(app):
     from .blueprints.memberships import memberships_bp
     from .blueprints.leads import leads_bp
     from .blueprints.branch_moves import branch_moves_bp
+    from .blueprints.invitations import invitations_bp
+    from .blueprints.play_reports import play_reports_bp
 
     for blueprint in (
         pages_bp,
@@ -574,6 +589,8 @@ def _register_blueprints(app):
         memberships_bp,
         leads_bp,
         branch_moves_bp,
+        invitations_bp,
+        play_reports_bp,
     ):
         app.register_blueprint(blueprint)
 

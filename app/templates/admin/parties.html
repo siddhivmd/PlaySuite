@@ -100,6 +100,13 @@
 {% endblock %}
 
 {% block scripts_extra %}
+<style>
+  .pa-designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pa-design { border: 2px solid var(--adm-border); border-radius: 10px; background: #fff; padding: 4px; text-align: center;
+               font-size: .8rem; font-weight: 600; cursor: pointer; }
+  .pa-design img { width: 100%; height: auto; border-radius: 6px; display: block; margin-bottom: 4px; }
+  .pa-design.is-on { border-color: var(--adm-accent); box-shadow: 0 0 0 2px var(--adm-accent-soft); }
+</style>
 <script>
 const PARTY_ADMIN = ['super_admin', 'manager', 'party_manager'];
 const PARTY_DESK = ['super_admin', 'manager', 'staff', 'party_manager'];
@@ -315,6 +322,7 @@ function renderDrawer() {
     ${b.cafeTab && b.cafeTab.count ? `<div class="pa-section"><h4>Café tab (unpaid)</h4>
       <div class="fm-page-sub">${b.cafeTab.orders.map((o) => `${escapeHtml(o.orderNumber)} · ${escapeHtml(o.items)} · ${fmMoney(o.total)}`).join('<br>')}</div>
       <div style="margin-top:4px"><strong>${fmMoney(b.cafeTab.total)}</strong> <span class="fm-page-sub">· to be collected when the party is marked as completed</span></div></div>` : ''}
+    ${paInvitation(b)}
     ${['partially_paid', 'confirmed', 'pending'].includes(b.status) ? `<div class="pa-section"><h4>Cancellation policy</h4><div class="fm-page-sub">${paDays(pol.daysUntil)} until the party · ${pol.freeCancel ? 'inside the free-cancellation window' : 'past the free-cancellation window'} · suggested refund ${fmMoney(pol.suggestedRefund)}</div></div>` : ''}
     ${b.cancelReason ? `<div class="pa-section"><h4>Cancelled</h4><div>${escapeHtml(b.cancelReason)} <span class="fm-page-sub">${fmDateTime(b.cancelledAt)}</span></div></div>` : ''}`;
   const live = ['pending', 'partially_paid', 'confirmed'].includes(b.status);
@@ -325,11 +333,48 @@ function renderDrawer() {
   // Only on or after the party's day (the server refuses earlier).
   if (can(PARTY_ADMIN) && ['partially_paid', 'confirmed'].includes(b.status) && b.partyDate <= fmTodayIso()) actions.push(['complete', 'adm-btn-secondary', 'bi-check2-circle', 'Mark completed']);
   if (can(PARTY_DESK) && ['partially_paid', 'confirmed', 'completed'].includes(b.status)) actions.push(['resend', 'adm-btn-secondary', 'bi-send', 'Resend confirmation']);
+  if (can(PARTY_DESK) && live && b.birthdayChild) actions.push(['invite', 'adm-btn-secondary', 'bi-whatsapp', b.invitation && b.invitation.last ? 'Send invitation (chosen design)' : 'Send invitation card']);
   if (live || b.status === 'expired') actions.push(['link', 'adm-btn-secondary', 'bi-link-45deg', 'Customer page']);
   if (can(PARTY_ADMIN) && (live || b.status === 'completed')) actions.push(['cancel', 'adm-btn-danger', 'bi-x-circle', 'Cancel / refund']);
   $('dFoot').innerHTML = actions.map(([act, cls, icon, label]) => `<button class="adm-btn ${cls} adm-btn-sm" data-act="${act}"><i class="bi ${icon}"></i> ${label}</button>`).join('') || '<span class="fm-page-sub">No actions available.</span>';
   document.querySelectorAll('#drawer [data-act]').forEach((btn) => btn.addEventListener('click', () => drawerAction(btn.dataset.act)));
 }
+
+// The birthday invitation card the family forwards to their guests, in one
+// of three designs chosen here.
+const INVITE_DESIGNS = [['balloons', 'Balloon Party'], ['jungle', 'Jungle Safari'], ['space', 'Starry Night']];
+let inviteDesign = 'balloons';
+
+function paInvitation(b) {
+  const inv = b.invitation || {};
+  if (!['partially_paid', 'confirmed', 'pending'].includes(b.status) && !inv.available) return '';
+  inviteDesign = inv.design || 'balloons';
+  const last = inv.last;
+  const state = !last ? '<span class="fm-page-sub">Not sent yet. It is sent automatically once the deposit is paid.</span>'
+    : last.status === 'failed'
+      ? `<span class="fm-tag fm-tag-red">Not sent</span> <span class="fm-page-sub">${escapeHtml(last.error || '')}</span>`
+      : `<span class="fm-tag fm-tag-green">${last.status === 'simulated' ? 'Sent (demo)' : last.status === 'sent' ? 'Sent' : 'Sending'}</span> <span class="fm-page-sub">to ${escapeHtml(last.recipient)} · ${fmDateTime(last.at)}</span>`;
+  const choices = INVITE_DESIGNS.map(([key, label]) => `
+    <button type="button" class="pa-design${key === inviteDesign ? ' is-on' : ''}" data-design="${key}" aria-pressed="${key === inviteDesign}" title="${label}">
+      <img src="${inv.available ? `${escapeHtml(inv.imageUrl.split('?')[0])}?design=${key}` : `/invite/designs/${key}.png`}" alt="${label} design" loading="lazy">
+      <span>${label}</span>
+    </button>`).join('');
+  return `<div class="pa-section"><h4>Invitation card</h4>
+    <div style="margin-bottom:8px">${state}${inv.available ? ` · <a href="${escapeHtml(inv.pageUrl)}" target="_blank" rel="noopener">Open the card</a>` : ''}</div>
+    <div class="fm-page-sub" style="margin-bottom:6px">Choose a design, then send it with the button below. The family forwards the card to their guests.</div>
+    <div class="pa-designs" id="paDesigns">${choices}</div></div>`;
+}
+
+document.addEventListener('click', (e) => {
+  const pick = e.target.closest('#paDesigns [data-design]');
+  if (!pick) return;
+  inviteDesign = pick.dataset.design;
+  document.querySelectorAll('#paDesigns [data-design]').forEach((x) => {
+    const on = x === pick;
+    x.classList.toggle('is-on', on);
+    x.setAttribute('aria-pressed', String(on));
+  });
+});
 
 async function afterChange(updated, msg) {
   current = updated; renderDrawer(); if (msg) showToast(msg);
@@ -351,6 +396,11 @@ async function drawerAction(act) {
     return;
   }
   if (act === 'resolve') { try { afterChange(await fmSend(`/api/party/bookings/${b.id}/resolve`, 'POST'), 'The issue has been marked as resolved.'); } catch (e) { showToast(e.message); } return; }
+  if (act === 'invite') {
+    try { afterChange(await fmSend(`/api/party/bookings/${b.id}/send-invitation`, 'POST', { design: inviteDesign }), `${b.birthdayChild}'s invitation card has been sent to ${b.phone} on WhatsApp.`); }
+    catch (e) { showToast(e.message); }
+    return;
+  }
   if (act === 'resend') { try { await fmSend(`/api/party/bookings/${b.id}/resend`, 'POST'); showToast('The confirmation has been sent.'); } catch (e) { showToast(e.message); } return; }
   if (act === 'pay') return paymentModal(b);
   if (act === 'cancel') return cancelModal(b);

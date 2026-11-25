@@ -121,7 +121,54 @@
     <!-- Hidden when the zone sends receipts automatically (it has already gone)
          or when there is no number on file. Set up in showCheckoutDone. -->
     <button class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCheckoutDoneWhatsApp" style="width:100%;display:none;"><i class="bi bi-whatsapp"></i> Send on WhatsApp</button>
+    <!-- Optional: the kid's play & nutrition report, sent to the parent on WhatsApp. -->
+    <button class="adm-btn adm-btn-secondary adm-btn-lg adm-mt" id="btnCheckoutDoneHealth" style="width:100%;"><i class="bi bi-heart-pulse"></i> Play &amp; Nutrition Report</button>
     <button class="adm-btn adm-btn-primary adm-btn-lg adm-mt" id="btnCheckoutDoneClose" style="width:100%;">Done</button>
+  </div>
+</div>
+
+<!-- The kid's play & nutrition report (optional, after check-out). -->
+<div class="adm-overlay-modal" id="healthOverlay" style="display:none;">
+  <div class="adm-confirm-card adm-sheet" style="max-width:620px">
+    <div class="adm-confirm-title"><i class="bi bi-heart-pulse"></i> Play &amp; Nutrition Report · <span id="hrKid"></span></div>
+    <div class="adm-sheet-body">
+      <div id="hrForm" class="adm-form-stack">
+        <div class="adm-text-secondary" id="hrIntro" style="font-size:.9rem"></div>
+        <div><label class="adm-form-label">Boy or girl</label>
+          <div class="adm-choice-group" id="hrSex">
+            <button type="button" class="adm-choice-btn" data-value="boy">Boy</button>
+            <button type="button" class="adm-choice-btn" data-value="girl">Girl</button>
+          </div></div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="hrAgeYears">Age (years)</label><input class="adm-form-control" id="hrAgeYears" type="number" min="1" max="18" step="1" inputmode="numeric"></div>
+          <div><label class="adm-form-label" for="hrAgeMonths">and months</label><input class="adm-form-control" id="hrAgeMonths" type="number" min="0" max="11" step="1" inputmode="numeric" value="0"></div>
+        </div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="hrHeight">Height (cm)</label><input class="adm-form-control" id="hrHeight" type="number" min="50" max="200" step="0.1" inputmode="decimal"></div>
+          <div><label class="adm-form-label" for="hrWeight">Weight (kg)</label><input class="adm-form-control" id="hrWeight" type="number" min="5" max="150" step="0.1" inputmode="decimal"></div>
+        </div>
+        <div class="adm-text-secondary" id="hrLast" style="font-size:.85rem" hidden></div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="hrExercise">Active play a day (min)</label><input class="adm-form-control" id="hrExercise" type="number" min="0" max="720" step="5" inputmode="numeric"></div>
+          <div><label class="adm-form-label" for="hrScreen">Screen time a day (min)</label><input class="adm-form-control" id="hrScreen" type="number" min="0" max="960" step="5" inputmode="numeric"></div>
+        </div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="hrSleep">Sleep a night (hours)</label><input class="adm-form-control" id="hrSleep" type="number" min="4" max="16" step="0.5" inputmode="decimal"></div>
+          <div><label class="adm-form-label" for="hrFruitVeg">Fruit &amp; veg servings a day</label><input class="adm-form-control" id="hrFruitVeg" type="number" min="0" max="20" step="1" inputmode="numeric"></div>
+        </div>
+        <div class="adm-form-pair">
+          <div><label class="adm-form-label" for="hrWater">Glasses of water a day</label><input class="adm-form-control" id="hrWater" type="number" min="0" max="30" step="1" inputmode="numeric"></div>
+          <div><label class="adm-form-label" for="hrMilk">Cups of milk / curd a day</label><input class="adm-form-control" id="hrMilk" type="number" min="0" max="10" step="1" inputmode="numeric"></div>
+        </div>
+        <div><label class="adm-form-label" for="hrJunk">Sugary drinks / junk food (times a week)</label><input class="adm-form-control" id="hrJunk" type="number" min="0" max="50" step="1" inputmode="numeric"></div>
+      </div>
+      <div id="hrResult" hidden></div>
+      <div class="adm-field-error" id="hrError" role="alert"></div>
+    </div>
+    <div class="adm-confirm-actions" id="hrActions">
+      <button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnHealthSkip">Skip</button>
+      <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnHealthSave"><i class="bi bi-whatsapp"></i> Create &amp; send to parent</button>
+    </div>
   </div>
 </div>
 
@@ -659,9 +706,127 @@ function showCheckoutDone(s) {
       waBtn.innerHTML = '<i class="bi bi-check-circle"></i> Sent ✓';
     };
   }
+  document.getElementById('btnCheckoutDoneHealth').onclick = () => openHealthReport(s);
   pendingCheckout = null;
   document.getElementById('checkoutDoneOverlay').style.display = 'flex';
 }
+
+// ── Kid's play & nutrition report (optional; services.play_reports) ──────
+let healthVisit = null;
+let healthSex = null;
+const HR_FIELDS = { hrHeight: 'heightCm', hrWeight: 'weightKg', hrExercise: 'exerciseMinutes', hrScreen: 'screenMinutes',
+  hrSleep: 'sleepHours', hrFruitVeg: 'fruitVegServings', hrWater: 'waterGlasses', hrMilk: 'milkCups', hrJunk: 'junkPerWeek',
+  hrAgeYears: 'ageYears', hrAgeMonths: 'ageMonths' };
+
+function setHealthSex(value) {
+  healthSex = value;
+  document.querySelectorAll('#hrSex [data-value]').forEach((b) => b.classList.toggle('active', b.dataset.value === value));
+}
+document.getElementById('hrSex').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-value]');
+  if (b) setHealthSex(b.dataset.value);
+});
+
+async function openHealthReport(visit) {
+  healthVisit = visit;
+  document.getElementById('checkoutDoneOverlay').style.display = 'none';
+  document.getElementById('hrKid').textContent = visit.childName;
+  document.getElementById('hrError').textContent = '';
+  document.getElementById('hrForm').hidden = false;
+  document.getElementById('hrResult').hidden = true;
+  document.getElementById('hrActions').hidden = false;
+  Object.keys(HR_FIELDS).forEach((id) => { document.getElementById(id).value = id === 'hrAgeMonths' ? '0' : ''; });
+  setHealthSex(null);
+  document.getElementById('hrLast').hidden = true;
+  document.getElementById('hrIntro').textContent = 'Optional. Ask the parent a few quick questions; the report with tips is sent to their WhatsApp.';
+  document.getElementById('healthOverlay').style.display = 'flex';
+  const form = await apiGet(`/api/play-reports/form?checkinId=${visit.id}`);
+  if (!form || healthVisit !== visit) return;
+  Object.entries(HR_FIELDS).forEach(([id, key]) => { if (form[key] != null) document.getElementById(id).value = form[key]; });
+  if (form.sex) setHealthSex(form.sex);
+  if (form.last) {
+    const last = document.getElementById('hrLast');
+    last.textContent = `Last report (${new Date(form.last.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}): ${form.last.heightCm} cm, ${form.last.weightKg} kg. The habits below are from then; please check them with the parent.`;
+    last.hidden = false;
+  }
+  if (form.playMinutes) document.getElementById('hrIntro').textContent += ` Today's play time (${formatDuration(form.playMinutes)}) is added automatically.`;
+  document.getElementById('hrHeight').focus();
+}
+
+function closeHealthReport() {
+  document.getElementById('healthOverlay').style.display = 'none';
+  healthVisit = null;
+}
+document.getElementById('btnHealthSkip').addEventListener('click', closeHealthReport);
+
+const HR_VERDICT = { good: ['On track', 'fm-tag-green'], watch: ['Could improve', 'fm-tag-yellow'], act: ['Needs attention', 'fm-tag-red'] };
+
+function showHealthResult(r) {
+  document.getElementById('hrForm').hidden = true;
+  const sent = { simulated: 'Sent to the parent on WhatsApp (demo).', queued: 'Sending to the parent on WhatsApp…', sent: 'Sent to the parent on WhatsApp.' }[r.sentStatus] || 'Saved.';
+  const box = document.getElementById('hrResult');
+  box.innerHTML = `
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px">
+      <div style="font-size:2rem;font-weight:800;color:var(--adm-accent)">${r.score.good}/${r.score.total}</div>
+      <div><div class="adm-fw-600">Healthy habits on track</div><div class="adm-text-secondary">${escapeHtml(sent)}</div></div>
+    </div>
+    <div class="adm-form-stack">${r.findings.map((f) => {
+      const [label, cls] = HR_VERDICT[f.verdict] || ['', ''];
+      return `<div style="border:1px solid var(--adm-border);border-radius:10px;padding:8px 10px">
+        <div style="display:flex;justify-content:space-between;gap:8px"><strong>${escapeHtml(f.title)}</strong><span class="fm-tag ${cls}">${label}</span></div>
+        <div class="adm-text-secondary" style="font-size:.85rem">${escapeHtml(f.value)} · ${escapeHtml(f.target)}</div>
+        <div style="font-size:.9rem">${escapeHtml(f.advice)}</div></div>`;
+    }).join('')}</div>
+    <div class="adm-text-secondary" style="font-size:.8rem;margin-top:8px">General guidance from WHO and Indian (IAP, ICMR-NIN) recommendations, not a medical assessment.</div>`;
+  box.hidden = false;
+  const actions = document.getElementById('hrActions');
+  actions.innerHTML = `<button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnHealthPdf"><i class="bi bi-file-earmark-pdf"></i> View / print PDF</button>
+    <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnHealthDone">Done</button>`;
+  document.getElementById('btnHealthPdf').onclick = () => {
+    const w = window.open('', '_blank');
+    if (!w) { showToast('Please allow popups on this site to view the report.'); return; }
+    fetchAndOpenReceipt(r.pdfUrl, w);
+  };
+  document.getElementById('btnHealthDone').onclick = () => { restoreHealthActions(); closeHealthReport(); };
+}
+
+function restoreHealthActions() {
+  document.getElementById('hrActions').innerHTML = `<button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnHealthSkip">Skip</button>
+    <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnHealthSave"><i class="bi bi-whatsapp"></i> Create &amp; send to parent</button>`;
+  document.getElementById('btnHealthSkip').addEventListener('click', closeHealthReport);
+  document.getElementById('btnHealthSave').addEventListener('click', saveHealthReport);
+}
+
+async function saveHealthReport() {
+  const errorEl = document.getElementById('hrError');
+  const error = (m) => { errorEl.textContent = m; errorEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); showToast(m); };
+  if (!healthVisit) return;
+  if (!healthSex) return error('Please choose boy or girl: the healthy ranges differ.');
+  const body = { checkinId: healthVisit.id, sex: healthSex };
+  for (const [id, key] of Object.entries(HR_FIELDS)) {
+    const v = document.getElementById(id).value.trim();
+    if (v === '' && id !== 'hrAgeMonths') {
+      const label = document.querySelector(`label[for="${id}"]`);
+      document.getElementById(id).focus();
+      return error(`Please fill in "${label ? label.textContent : key}".`);
+    }
+    body[key] = v === '' ? 0 : Number(v);
+  }
+  const btn = document.getElementById('btnHealthSave');
+  btn.disabled = true;
+  const { ok, data } = await apiSend('/api/play-reports', 'POST', body);
+  btn.disabled = false;
+  if (!ok) {
+    if (data && data.field) {
+      const id = Object.keys(HR_FIELDS).find((k) => HR_FIELDS[k] === data.field);
+      if (id) document.getElementById(id).focus();
+    }
+    return error((data && data.error) || 'The report could not be created. Please try again.');
+  }
+  errorEl.textContent = '';
+  showHealthResult(data);
+}
+document.getElementById('btnHealthSave').addEventListener('click', saveHealthReport);
 
 document.getElementById('btnCheckoutDoneClose').addEventListener('click', () => {
   document.getElementById('checkoutDoneOverlay').style.display = 'none';

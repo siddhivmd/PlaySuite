@@ -109,6 +109,17 @@ class BaseConfig:
     WHATSAPP_RECEIPT_TEMPLATE = os.environ.get("WHATSAPP_RECEIPT_TEMPLATE", "visit_receipt")
     WHATSAPP_PACKAGE_RECEIPT_TEMPLATE = os.environ.get("WHATSAPP_PACKAGE_RECEIPT_TEMPLATE", "package_receipt")
     WHATSAPP_EVENT_RECEIPT_TEMPLATE = os.environ.get("WHATSAPP_EVENT_RECEIPT_TEMPLATE", "event_receipt")
+    # Birthday invitation cards (services.invitations): an approved utility
+    # template with an IMAGE header and two body parameters, {{1}} the parent's
+    # name and {{2}} the birthday child's name.
+    WHATSAPP_INVITATION_TEMPLATE = os.environ.get("WHATSAPP_INVITATION_TEMPLATE", "party_invitation")
+    # The kid's play & nutrition report (services.play_reports): an approved
+    # utility template with a DOCUMENT header and one body parameter, {{1}}
+    # the child's name.
+    WHATSAPP_PLAY_REPORT_TEMPLATE = os.environ.get("WHATSAPP_PLAY_REPORT_TEMPLATE", "play_report")
+    # The site's public address (https://…), for links in messages sent from a
+    # background job. Blank: taken from the request when there is one.
+    PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "")
     # Spending cap (services.whatsapp_budget): what Meta charges per utility
     # message in India, and the monthly limit until an Admin sets one in
     # Settings. Check the current rate in WhatsApp Manager; this is an estimate.

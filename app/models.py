@@ -1059,6 +1059,15 @@ class Event(db.Model):
     receipt_sent = db.Column(db.Boolean, nullable=False, default=False)
     receipt_sent_at = db.Column(db.DateTime, nullable=True)
     notes = db.Column(db.String(1000), nullable=False, default="")
+    # A Birthday Party booking's birthday child and start time, for the
+    # invitation card sent to the contact number (services.invitations).
+    child_name = db.Column(db.String(120), nullable=True)
+    child_age = db.Column(db.Integer, nullable=True)
+    start_time = db.Column(db.String(5), nullable=True)  # "HH:MM"
+    invite_token = db.Column(db.String(40), nullable=True, index=True)
+    invite_sent_at = db.Column(db.DateTime, nullable=True)
+    # Which of the invitation designs (services.invitations.DESIGNS).
+    invite_design = db.Column(db.String(12), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -1092,6 +1101,11 @@ class Event(db.Model):
             "contactPhone": self.contact_phone,
             "amount": float(self.amount or 0),
             "notes": self.notes,
+            "childName": self.child_name or "",
+            "childAge": self.child_age,
+            "startTime": self.start_time or "",
+            "inviteSentAt": to_iso_utc(self.invite_sent_at),
+            "inviteDesign": self.invite_design or "balloons",
             "createdByName": self.created_by_name,
             "createdAt": to_iso_utc(self.created_at),
         }

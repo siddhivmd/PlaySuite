@@ -130,6 +130,12 @@ def upload_whatsapp_document(pdf_bytes, filename):
     keeps an uploaded file for 30 days, which is far longer than the seconds
     between this and the send that follows it.
     """
+    return upload_whatsapp_media(pdf_bytes, filename, "application/pdf")
+
+
+def upload_whatsapp_media(data, filename, mime_type):
+    """Uploads a file (a PDF receipt, a PNG invitation card) to the WhatsApp
+    account's media store. Returns the media id, or None."""
     token = current_app.config.get("WHATSAPP_TOKEN")
     phone_number_id = current_app.config.get("WHATSAPP_PHONE_NUMBER_ID")
     if not token or not phone_number_id:
@@ -144,9 +150,9 @@ def upload_whatsapp_document(pdf_bytes, filename):
         response = requests.post(
             f"https://graph.facebook.com/{api_version}/{phone_number_id}/media",
             headers={"Authorization": f"Bearer {token}"},
-            data={"messaging_product": "whatsapp", "type": "application/pdf"},
-            files={"file": (filename, pdf_bytes, "application/pdf")},
-            timeout=30,  # a PDF upload, not a JSON post — 10s is not enough
+            data={"messaging_product": "whatsapp", "type": mime_type},
+            files={"file": (filename, data, mime_type)},
+            timeout=30,  # a file upload, not a JSON post — 10s is not enough
         )
         response.raise_for_status()
         return response.json().get("id")

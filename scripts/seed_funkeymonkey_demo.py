@@ -515,6 +515,79 @@ class Demo:
             made += 1
         print(f"  {made} party bookings")
 
+    def play_reports(self):
+        """Play & nutrition reports filled in at check-out for a few kids, one
+        of them twice (a month apart) so the growth comparison shows."""
+        from app.fm_models import PlayReport
+        from app.models import CheckinSession
+
+        visits = (CheckinSession.query.filter_by(firm_id=self.firm.id, status="checked_out")
+                  .order_by(CheckinSession.check_out_time.desc()).all())
+        seen, picked = set(), []
+        for v in visits:
+            if v.child_id not in seen:
+                seen.add(v.child_id)
+                picked.append(v)
+            if len(picked) == 5:
+                break
+        answers = [
+            # sex, age y, cm, kg, active, screen, fruit&veg, water, milk, junk, sleep
+            ("boy", 7, 122, 23, 70, 90, 5, 7, 2, 1, 10),
+            ("girl", 5, 108, 17.5, 150, 45, 3, 5, 2, 3, 11),
+            ("boy", 9, 133, 36, 30, 200, 2, 4, 1, 6, 8),
+            ("girl", 6, 115, 19, 60, 120, 4, 6, 3, 2, 9.5),
+            ("boy", 4, 102, 16, 190, 30, 5, 5, 2, 1, 11),
+        ]
+        made = 0
+        for visit, (sex, age, cm, kg, active, screen, fv, water, milk, junk, sleep) in zip(picked, answers):
+            body = {"checkinId": visit.id, "sex": sex, "ageYears": age, "ageMonths": 0, "heightCm": cm,
+                    "weightKg": kg, "exerciseMinutes": active, "screenMinutes": screen, "fruitVegServings": fv,
+                    "waterGlasses": water, "milkCups": milk, "junkPerWeek": junk, "sleepHours": sleep}
+            report = self.call("POST", "/api/play-reports", "staff", body)
+            made += 1
+            if made == 1:
+                # The same child a month earlier: 1.5 cm shorter, 0.6 kg lighter.
+                earlier = self.call("POST", "/api/play-reports", "staff",
+                                    dict(body, heightCm=cm - 1.5, weightKg=kg - 0.6, exerciseMinutes=45))
+                row = db.session.get(PlayReport, earlier["id"])
+                row.created_at = db.session.get(PlayReport, report["id"]).created_at - timedelta(days=31)
+                db.session.commit()
+                made += 1
+        print(f"  {made} play & nutrition reports (sent on WhatsApp, simulated)")
+
+    def birthday_events(self):
+        """Birthday Party bookings on Events & Birthdays, each sending its
+        invitation card with the child's name to the contact's WhatsApp
+        (simulated in the demo: see the card from the booking's "Card")."""
+        plan = [
+            # child, age, days ahead, start, family idx, amount, method, card design
+            ("Riya", 5, 3, "16:00", 4, 12000, "upi", "balloons"),
+            ("Arjun", 8, 7, "11:30", 6, 15000, "cash", "jungle"),
+            ("Zara", 3, 10, "17:00", 8, 9500, "upi", "space"),
+            ("Dhruv", 10, 14, "15:00", 11, 18000, "cash", "jungle"),
+        ]
+        made = 0
+        for child, age, ahead, start, idx, amount, method, design in plan:
+            fam = FAMILIES[idx]
+            self.call("POST", "/api/events", "manager", {
+                "category": "birthday_party", "title": child, "childAge": age, "startTime": start,
+                "date": (self.today + timedelta(days=ahead)).isoformat(), "contactName": fam[0],
+                "contactPhone": fam[1], "amount": amount, "paymentMethod": method,
+                "notes": "Cake from home; balloon arch at the entrance", "inviteDesign": design,
+            })
+            made += 1
+        # The party bookings' cards in all three designs, chosen by theme.
+        from app.fm_models import PartyBooking
+
+        by_theme = {"Jungle Safari": "jungle", "Space Explorer": "space", "Superhero": "space"}
+        for booking in PartyBooking.query.filter(PartyBooking.invite_token.isnot(None)).all():
+            booking.invite_design = by_theme.get(booking.theme_name, "balloons")
+        db.session.commit()
+        from app.fm_models import NotificationLog
+
+        cards = NotificationLog.query.filter_by(event="party_invitation").count()
+        print(f"  {made} Events & Birthdays birthday bookings · {cards} invitation cards sent (simulated)")
+
     def hour_packages(self):
         """Hour-package plans for the Hour Packages screen (test plan RG-05),
         made through the API like everything else."""
@@ -585,6 +658,8 @@ def main():
     demo.history()
     demo.today_floor()
     demo.parties()
+    demo.birthday_events()
+    demo.play_reports()
     demo.hour_packages()
     demo.redate_numbers()
     demo.enquiries()

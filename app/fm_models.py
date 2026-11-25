@@ -659,6 +659,11 @@ class PartyBooking(db.Model):
     # Something staff must act on, e.g. money received for a slot that was
     # lost meanwhile (a refund is owed). Shown prominently in the admin.
     attention = db.Column(db.String(300), nullable=True)
+    # The invitation card's own public link (services.invitations) -- never
+    # public_token, which opens the family's booking and payment page.
+    invite_token = db.Column(db.String(40), nullable=True, index=True)
+    invite_sent_at = db.Column(db.DateTime, nullable=True)
+    invite_design = db.Column(db.String(12), nullable=True)  # invitations.DESIGNS
     created_by_name = db.Column(db.String(120), nullable=True)
     # Where an online hold came from, so one connection can't hold every slot
     # (party_booking.hold_limit_problem). NULL for counter bookings.
@@ -1167,3 +1172,43 @@ class PartyRequest(db.Model):
                          "notes": self.notes, "bookingId": self.booking_id, "handledByName": self.handled_by_name,
                          "handledAt": to_iso_utc(self.handled_at)})
         return data
+
+
+class PlayReport(db.Model):
+    """A kid's play & nutrition report, filled in (optionally) at check-out
+    and sent to the parent's WhatsApp as a PDF (services.play_reports).
+
+    The answers are kept as given, with the BMI and its WHO z-score worked out
+    at the time, so a later visit's report can show how the child has grown."""
+    __tablename__ = "play_reports"
+    __table_args__ = (db.Index("ix_play_reports_child", "child_id", "created_at"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    report_number = db.Column(db.String(40), nullable=False, unique=True)
+    checkin_id = db.Column(db.Integer, db.ForeignKey("checkin_sessions.id"), nullable=True, index=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("children.id"), nullable=True)
+    child_name = db.Column(db.String(200), nullable=False)
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    phone = db.Column(db.String(30), nullable=False, default="")
+    sex = db.Column(db.String(6), nullable=False)               # boy | girl
+    age_months = db.Column(db.Integer, nullable=False)
+    height_cm = db.Column(db.Numeric(5, 1), nullable=False)
+    weight_kg = db.Column(db.Numeric(5, 1), nullable=False)
+    play_minutes = db.Column(db.Integer, nullable=True)         # today's visit
+    exercise_minutes = db.Column(db.Integer, nullable=False)    # active play a day
+    screen_minutes = db.Column(db.Integer, nullable=False)      # screen time a day
+    fruit_veg_servings = db.Column(db.Integer, nullable=False)  # a day
+    water_glasses = db.Column(db.Integer, nullable=False)       # a day
+    milk_cups = db.Column(db.Integer, nullable=False)           # a day
+    junk_per_week = db.Column(db.Integer, nullable=False)       # sugary drinks / junk food, times a week
+    sleep_hours = db.Column(db.Numeric(3, 1), nullable=False)   # a night
+    bmi = db.Column(db.Numeric(5, 2), nullable=False)
+    bmi_z = db.Column(db.Numeric(5, 2), nullable=True)
+    bmi_status = db.Column(db.String(30), nullable=False)
+    sent_status = db.Column(db.String(12), nullable=True)       # simulated | queued | sent | failed
+    sent_at = db.Column(db.DateTime, nullable=True)
+    whatsapp_message_id = db.Column(db.String(64), nullable=True)
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)

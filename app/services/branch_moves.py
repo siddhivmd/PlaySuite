@@ -245,6 +245,10 @@ def move_booking(booking_id, data):
     fm.audit("party.move_branch", "party_booking", booking.id, firm_id=source.id if source else None,
              before=before, after=after)
     fm.audit("party.move_branch", "party_booking", booking.id, firm_id=target.id, before=before, after=after)
+    if booking.invite_sent_at is not None:
+        # A new card: the one already forwarded names the old branch.
+        from . import invitations
+        invitations.queue_for_party(booking, "moved branch")
     try:
         db.session.commit()
     except IntegrityError:
