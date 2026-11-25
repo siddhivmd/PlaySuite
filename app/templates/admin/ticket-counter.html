@@ -8,6 +8,7 @@
   <header class="adm-topbar">
     <div class="adm-topbar-title">Ticket Counter <div class="fm-page-sub">Walk-in play passes · entry by mobile number</div></div>
     <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-secondary" id="btnUseNetwork" title="Let a child in on a network pass bought at any Funkey Monkey centre"><i class="bi bi-globe2"></i> Network pass check-in</button>
       <a href="/admin/playing" class="adm-btn adm-btn-secondary"><i class="bi bi-controller"></i> Live Floor</a>
       <button type="button" class="adm-btn adm-btn-secondary" id="btnNewSale"><i class="bi bi-arrow-counterclockwise"></i> New sale</button>
     </div>
@@ -72,6 +73,11 @@
         <!-- 3. Payment -->
         <div class="fm-panel">
           <div class="tc-step"><span class="tc-step-num">3</span><span class="tc-step-title">Discount &amp; payment</span></div>
+          <label class="tc-network" id="networkBox" style="display:flex;gap:10px;align-items:flex-start;border:1px dashed var(--adm-border);border-radius:10px;padding:10px 12px;margin-bottom:12px;cursor:pointer">
+            <input type="checkbox" id="networkPass" style="margin-top:4px">
+            <span><span class="adm-fw-600"><i class="bi bi-globe2"></i> Sell as a network pass <span id="networkFeeLabel"></span></span>
+              <span class="adm-text-secondary" style="display:block;font-size:.85rem">Usable at any Funkey Monkey centre for 30 days. Play starts where the child checks in.</span></span>
+          </label>
           <div class="adm-form-pair">
             <div>
               <div class="adm-form-label">Discount <span class="adm-text-secondary" id="discountLimitNote"></span></div>
@@ -161,6 +167,21 @@
 </main>
 {% endblock %}
 {% block adm_after %}
+<div class="adm-overlay-modal" id="networkModal" style="display:none;">
+  <div class="fm-modal" style="max-width:640px">
+    <div class="fm-modal-head"><span><i class="bi bi-globe2"></i> Network pass check-in</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('networkModal')" aria-label="Close">×</button></div>
+    <div class="fm-modal-body">
+      <p class="adm-text-secondary" style="margin-top:0">A network pass bought at any Funkey Monkey centre can be used here. Find the family, then check the child in: play starts now, at this centre.</p>
+      <form id="npForm" style="display:flex;gap:8px">
+        <label class="adm-visually-hidden" for="npQuery">Mobile or ticket number</label>
+        <input class="adm-form-control" id="npQuery" placeholder="Parent's mobile or ticket number (TKT-…)" maxlength="40" autocomplete="off">
+        <button class="adm-btn adm-btn-primary" type="submit"><i class="bi bi-search"></i> Find</button>
+      </form>
+      <div class="fm-error" id="npError" role="alert"></div>
+      <div id="npList" style="margin-top:12px;display:grid;gap:8px"></div>
+    </div>
+  </div>
+</div>
 <div class="adm-overlay-modal" id="passEditModal" style="display:none;">
   <div class="fm-modal">
     <div class="fm-modal-head"><span id="peTitle">Edit pass</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('passEditModal')" aria-label="Close">×</button></div>
@@ -233,6 +254,7 @@ async function init() {
   passes = types || [];
   settings = cfg || {};
   $('discountLimitNote').textContent = isManager() ? '' : `(up to ${settings.staffDiscountLimitPercent ?? 10}% at reception)`;
+  $('networkFeeLabel').textContent = `(+${fmMoney(settings.networkPassFee ?? 100)} per child)`;
   renderPasses();
   loadSales();
   $('tcPhone').focus();
@@ -528,10 +550,13 @@ function pricing() {
   const value = Number($('discountValue').value || 0);
   let discount = discountType === 'percent' ? Math.round(subtotal * Math.min(value, 100)) / 100 : Math.min(value, subtotal);
   discount = Math.max(0, Math.round(discount * 100) / 100);
-  const total = Math.round((subtotal - discount) * 100) / 100;
+  const network = $('networkPass').checked;
+  const networkFee = network ? Number(settings.networkPassFee ?? 100) : 0;
+  const networkAmount = Math.round(networkFee * (n - freeKids.length) * 100) / 100;
+  const total = Math.round((subtotal - discount + networkAmount) * 100) / 100;
   const tax = gstOf(total, p.gstRate);
   const overLimit = !isManager() && subtotal > 0 && discount / subtotal * 100 > (settings.staffDiscountLimitPercent ?? 10) + 1e-9;
-  return { p, n, subtotal, discount, total, tax, unit, label: today.label, overridden: ovPrice != null, needsApproval: !isManager() && (overLimit || ovPrice != null), freeKids };
+  return { p, n, subtotal, discount, total, tax, unit, network, networkFee, networkAmount, label: today.label, overridden: ovPrice != null, needsApproval: !isManager() && (overLimit || ovPrice != null), freeKids };
 }
 function renderSummary() {
   const q = pricing();
@@ -549,6 +574,7 @@ function renderSummary() {
     ${q.freeKids.length ? `<li class="tc-sub"><span>Members free: ${q.freeKids.map((k) => `${escapeHtml(k.name)} (${escapeHtml(memberOf(k).planName)})`).join(', ')}</span><span class="fm-num">${fmMoney(0)}</span></li>` : ''}
     ${q.label || q.overridden ? `<li class="tc-sub"><span>${escapeHtml(q.overridden ? `New price (was ${fmMoney((q.p.today || {}).unitPrice)}): ${$('ovReason').value.trim() || 'reason needed'}` : q.label)}</span><span></span></li>` : ''}
     ${q.discount ? `<li><span>Discount</span><span class="fm-num fm-neg">− ${fmMoney(q.discount, { decimals: 2 })}</span></li>` : ''}
+    ${q.network ? `<li><span><i class="bi bi-globe2"></i> Network pass × ${q.n - q.freeKids.length} @ ${fmMoney(q.networkFee)}</span><span class="fm-num">${fmMoney(q.networkAmount)}</span></li>` : ''}
     <li class="tc-sub"><span>Taxable value</span><span class="fm-num">${fmMoney(q.total - cgst * 2, { decimals: 2 })}</span></li>
     <li class="tc-sub"><span>CGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
     <li class="tc-sub"><span>SGST ${q.p.gstRate / 2}%</span><span class="fm-num">${fmMoney(cgst, { decimals: 2 })}</span></li>
@@ -562,6 +588,7 @@ function renderSummary() {
   $('sellLabel').textContent = `Take ${fmMoney(q.total)} by ${payMethod === 'split' ? 'split payment' : fmMethod(payMethod)} & issue ${q.n} ticket${q.n > 1 ? 's' : ''}`;
 }
 ['discountValue', 'discountReason', 'ovPrice', 'ovReason'].forEach((id) => $(id).addEventListener('input', renderSummary));
+$('networkPass').addEventListener('change', renderSummary);
 
 // ── Payment extras ──────────────────────────────────────────────────────
 let lastUpiAmount = null;
@@ -606,6 +633,7 @@ $('btnSell').addEventListener('click', async () => {
     kids: selectedKids().map((k) => (k.childId ? { childId: k.childId } : { name: k.name })),
     ...payBody(q.total),
   };
+  if (q.network) body.network = true;
   if (q.discount) body.discount = { type: discountType, value: Number($('discountValue').value), reason: $('discountReason').value.trim() };
   if (q.overridden) body.priceOverride = { unitPrice: q.unit, reason: $('ovReason').value.trim() };
   if (q.needsApproval) body.approval = { email: $('apEmail').value.trim(), password: $('apPassword').value };
@@ -620,6 +648,65 @@ $('btnSell').addEventListener('click', async () => {
   }
 });
 
+// ── Network pass check-in: a pass bought at any centre, used here ─────
+const NP_STATE = { used_here: 'Already checked in here', used_elsewhere: 'Already used at', expired: 'Expired', void: 'Cancelled' };
+
+function openNetworkCheckin(prefill) {
+  $('npError').textContent = '';
+  $('npList').innerHTML = '';
+  $('npQuery').value = prefill || '';
+  fmOpenModal('networkModal');
+  if (prefill) findNetworkPasses(); else $('npQuery').focus();
+}
+$('btnUseNetwork').addEventListener('click', () => openNetworkCheckin(''));
+$('npForm').addEventListener('submit', (e) => { e.preventDefault(); findNetworkPasses(); });
+
+async function findNetworkPasses() {
+  $('npError').textContent = '';
+  const q = $('npQuery').value.trim();
+  if (!q) { $('npError').textContent = "Please enter the parent's mobile number or the ticket number."; return; }
+  $('npList').innerHTML = '<div class="fm-empty">Searching…</div>';
+  const { ok, data } = await apiSend(`/api/network-passes?q=${encodeURIComponent(q)}`, 'GET');
+  if (!ok) { $('npList').innerHTML = ''; $('npError').textContent = (data && data.error) || 'Could not search. Please try again.'; return; }
+  if (!data.length) { $('npList').innerHTML = '<div class="fm-empty">No network passes were found for this number.</div>'; return; }
+  $('npList').innerHTML = data.map((t) => {
+    const status = t.usable ? `<span class="fm-tag fm-tag-green">Ready to use</span>`
+      : `<span class="fm-tag fm-tag-muted">${escapeHtml(NP_STATE[t.state] || t.state)}${t.state === 'used_elsewhere' ? ' ' + escapeHtml(t.usedAt) : ''}</span>`;
+    return `<div style="border:1px solid var(--adm-border);border-radius:10px;padding:10px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px">
+        <div class="adm-fw-600">${escapeHtml(t.childName)} ${status}</div>
+        <div class="adm-text-secondary" style="font-size:.85rem">${escapeHtml(t.passName)} · ${escapeHtml(fmMinutes(t.minutes))} · ${escapeHtml(t.ticketNumber)}</div>
+        <div class="adm-text-secondary" style="font-size:.85rem">Bought at ${escapeHtml(t.soldAt)} · valid till ${fmTimeDay(t.validUntil)}</div>
+        <div class="np-msg" data-msg="${escapeHtml(t.ticketNumber)}" style="font-size:.9rem;margin-top:4px"></div>
+      </div>
+      ${t.usable ? `<button type="button" class="adm-btn adm-btn-primary" data-np-checkin="${escapeHtml(t.ticketNumber)}"><i class="bi bi-box-arrow-in-right"></i> Check in here</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function networkCheckin(ticketNumber, button) {
+  const msg = document.querySelector(`[data-msg="${CSS.escape(ticketNumber)}"]`);
+  if (button) button.disabled = true;
+  const { ok, data } = await apiSend('/api/gate/scan', 'POST', { code: ticketNumber, direction: 'in' });
+  if (button) button.disabled = false;
+  const text = (data && (data.message || data.error)) || 'The pass could not be checked in. Please try again.';
+  if (msg) {
+    msg.style.color = ok && data.accepted ? 'var(--adm-success, #15803d)' : '#b91c1c';
+    msg.innerHTML = escapeHtml(text) + (data && data.waiverUrl
+      ? ` <a href="${escapeHtml(data.waiverUrl)}" target="_blank" rel="noopener">Open the waiver for the parent</a>, then press Check in again.` : '');
+  }
+  showToast(text);
+  if (ok && data.accepted && button) {
+    button.outerHTML = '<span class="fm-tag fm-tag-green"><i class="bi bi-check2"></i> Checked in · playing now</span>';
+  }
+  return ok && data.accepted;
+}
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-np-checkin]');
+  if (b) networkCheckin(b.dataset.npCheckin, b);
+});
+
 function showIssued(order) {
   $('saleView').hidden = true;
   $('issuedView').hidden = false;
@@ -632,8 +719,12 @@ function showIssued(order) {
       <div class="tc-ticket-body">
         <div class="tc-ticket-name">${escapeHtml(t.childName)}</div>
         <div class="tc-ticket-name" style="font-size:1.4rem;letter-spacing:.04em">${escapeHtml(t.ticketNumber)}</div>
-        <div class="tc-ticket-no">${t.playEndsAt ? `Play time started · ends ${fmTimeDay(t.playEndsAt)}` : `Valid till ${fmTimeDay(t.validUntil)}`}</div>
+        <div class="tc-ticket-no">${t.network ? `<i class="bi bi-globe2"></i> Network pass · use at any Funkey Monkey centre till ${fmTimeDay(t.validUntil)}`
+          : t.playEndsAt ? `Play time started · ends ${fmTimeDay(t.playEndsAt)}` : `Valid till ${fmTimeDay(t.validUntil)}`}</div>
       </div>
+      ${t.network && !t.redeemedAt ? `<div style="padding:0 12px 12px">
+        <div class="np-msg" data-msg="${escapeHtml(t.ticketNumber)}" style="font-size:.85rem;margin-bottom:6px">Playing today? Check in here. Otherwise the family keeps it for any centre.</div>
+        <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-np-checkin="${escapeHtml(t.ticketNumber)}"><i class="bi bi-box-arrow-in-right"></i> Check in here now</button></div>` : ''}
     </div>`).join('');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -647,6 +738,7 @@ function resetSale() {
   $('tcPhone').value = ''; $('tcParent').value = ''; $('tcEmail').value = '';
   $('tcEName').value = ''; $('tcEPhone').value = '';
   $('discountValue').value = ''; $('discountReason').value = '';
+  $('networkPass').checked = false;
   $('ovPrice').value = ''; $('ovReason').value = ''; $('overrideBox').open = false;
   $('apEmail').value = ''; $('apPassword').value = ''; $('approvalBox').hidden = true;
   refreshPasses();

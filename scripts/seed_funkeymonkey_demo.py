@@ -515,6 +515,22 @@ class Demo:
             made += 1
         print(f"  {made} party bookings")
 
+    def network_passes(self):
+        """Passes sold as network passes (the network fee on top): usable at
+        any centre for 30 days, not used yet. Let a child in with "Network
+        pass check-in" on the Ticket Counter, or the parent's mobile at the
+        gate."""
+        pass_name = next(iter(self.passes))
+        sold = 0
+        for idx, kids in ((5, [("Ira", 6)]), (13, [("Reyansh", 8), ("Kiara", 5)])):
+            parent, phone, email, _ = FAMILIES[idx]
+            self.call("POST", "/api/tickets/orders", "staff", {
+                "phone": phone, "parentName": parent, "email": email, "network": True,
+                "ticketTypeId": self.passes[pass_name]["id"], "paymentMethod": "upi",
+                "kids": [{"name": n, "age": a} for n, a in kids]})
+            sold += len(kids)
+        print(f"  {sold} network passes sold ({pass_name} + network fee), ready to use at any centre")
+
     def play_reports(self):
         """Play & nutrition reports filled in at check-out for a few kids, one
         of them twice (a month apart) so the growth comparison shows."""
@@ -660,6 +676,7 @@ def main():
     demo.parties()
     demo.birthday_events()
     demo.play_reports()
+    demo.network_passes()
     demo.hour_packages()
     demo.redate_numbers()
     demo.enquiries()

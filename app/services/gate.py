@@ -67,6 +67,59 @@ def _lookup(firm_id, code):
     return None, None
 
 
+def _lookup_network(code):
+    """A network pass (sold at any centre) for a scanned/typed code, as
+    _lookup. (None, None) when the code is not one."""
+    code = (code or "").strip()
+    if not code or len(code) > 120:
+        return None, None
+    if code.upper().startswith(QR_PREFIX):
+        code = code[len(QR_PREFIX):].strip()
+    ticket = (GateTicket.query.filter_by(network=True, token=code.lower()).first()
+              or GateTicket.query.filter_by(network=True, ticket_number=code.upper()).first())
+    if ticket:
+        return ticket, None
+    band = Wristband.query.filter_by(band_code=code.upper()).first()
+    if band:
+        ticket = db.session.get(GateTicket, band.ticket_id)
+        if ticket is not None and ticket.network:
+            return ticket, band
+    return None, None
+
+
+def redeem_network(ticket, firm_id, now):
+    """First use of a network pass: it moves to this centre, where its play
+    session opens (Live Floor, exits, re-entry and the day close all work as
+    for any ticket here). The money stays with the centre that sold it: the
+    session here is at ₹0, so this centre's takings only count what it sells
+    on top (an extension, socks). Does not commit."""
+    from ..services.visits import next_bill_number
+
+    firm = db.session.get(Firm, firm_id)
+    ticket.firm_id = firm_id
+    ticket.redeemed_at = now
+    for band in Wristband.query.filter_by(ticket_id=ticket.id).all():
+        band.firm_id = firm_id
+    sold = db.session.get(Firm, ticket.sold_firm_id) if ticket.sold_firm_id else None
+    checkin = CheckinSession(
+        firm_id=firm_id, customer_id=ticket.customer_id, child_id=ticket.child_id, child_name=ticket.child_name,
+        parent_name=ticket.parent_name or "", phone=ticket.phone, bill_number=next_bill_number(now, firm),
+        created_by_name=fm.actor_name(), check_in_time=now, planned_duration=ticket.minutes, base_amount=0,
+        paid_amount=0, payment_method="cash", status="checked_in",
+        notes=(f"{ticket.ticket_type_name} · network pass {ticket.ticket_number}"
+               + (f" sold at {sold.name}" if sold else ""))[:500],
+    )
+    db.session.add(checkin)
+    db.session.flush()
+    ticket.checkin_id = checkin.id
+    fm.audit("ticket.network_redeem", "gate_ticket", ticket.id, firm_id=firm_id,
+             ticketNumber=ticket.ticket_number, soldAt=sold.name if sold else None)
+    if sold is not None and sold.id != firm_id:
+        fm.audit("ticket.network_redeem", "gate_ticket", ticket.id, firm_id=sold.id,
+                 ticketNumber=ticket.ticket_number, usedAt=firm.name if firm else None)
+    return checkin
+
+
 def resolve(firm_id, code):
     """The ticket a scanned/typed code refers to, or None. Accepts the QR
     payload (FMK1:<token>), a bare token, a ticket number or a band code."""
@@ -331,9 +384,13 @@ def other_open_visit(ticket):
     reception, say), or None: the kid is already inside on that one."""
     if not ticket.child_id:
         return None
-    return CheckinSession.query.filter(CheckinSession.child_id == ticket.child_id,
-                                       CheckinSession.status == "checked_in",
-                                       CheckinSession.id != ticket.checkin_id).first()
+    query = CheckinSession.query.filter(CheckinSession.child_id == ticket.child_id,
+                                        CheckinSession.status == "checked_in")
+    # An unused network pass has no visit of its own yet ("id != NULL" would
+    # match nothing at all).
+    if ticket.checkin_id is not None:
+        query = query.filter(CheckinSession.id != ticket.checkin_id)
+    return query.first()
 
 
 def _reopen_unentered_session(ticket, now):
@@ -397,9 +454,12 @@ def close_for_reception_checkin(ticket, by_name=None):
              source="reception check-in")
 
 
-def _result(ticket, result, message, direction, operator, raw, manual=False, now=None, extra=None):
+def _result(ticket, result, message, direction, operator, raw, manual=False, now=None, extra=None,
+            firm_id=None):
     now = now or datetime.utcnow()
-    firm_id = ticket.firm_id if ticket else fm.current_firm().id
+    # The centre where the scan happened: for a network pass not yet used,
+    # not the centre that sold it.
+    firm_id = firm_id or (ticket.firm_id if ticket else fm.current_firm().id)
     db.session.add(GateScan(
         firm_id=firm_id, ticket_id=ticket.id if ticket else None,
         raw_code=(raw or "")[:120], direction=direction, result=result, message=message[:200],
@@ -424,8 +484,11 @@ def tickets_for_phone(firm_id, phone, direction="auto", now=None):
     for "auto", both."""
     now = now or datetime.utcnow()
     since = now - timedelta(days=1)
-    rows = (GateTicket.query.filter(GateTicket.firm_id == firm_id, GateTicket.phone == phone,
-                                    GateTicket.created_at >= since,
+    here = (GateTicket.firm_id == firm_id) & (GateTicket.created_at >= since)
+    # A network pass bought at any centre and not used yet.
+    unused_network = (GateTicket.network.is_(True)) & (GateTicket.redeemed_at.is_(None)) \
+        & (GateTicket.valid_until >= now)
+    rows = (GateTicket.query.filter(GateTicket.phone == phone, here | unused_network,
                                     GateTicket.status.notin_(("void", "closed")))
             .order_by(GateTicket.created_at.desc(), GateTicket.id.desc()).all())
     out = []
@@ -450,6 +513,8 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
     direction = direction if direction in ("auto", "in", "out") else "auto"
     operator = operator or fm.actor_name()
     ticket, band = _lookup(firm_id, code)
+    if ticket is None:
+        ticket, band = _lookup_network(code)
     phone = _phone_from(code) if ticket is None else None
     if phone:
         # The parent's mobile instead of a ticket: one child's ticket is used
@@ -484,6 +549,14 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         # and whoever finds the old one must not get in with it.
         return _result(ticket, "void", REPLACED_BAND_MESSAGE,
                        "in" if direction == "auto" else direction, operator, code, manual, now)
+
+    if ticket.network and ticket.firm_id != firm_id and ticket.redeemed_at is not None:
+        # Already used at another centre: it stays there.
+        used = db.session.get(Firm, ticket.firm_id)
+        return _result(ticket, "already_used",
+                       f"This network pass was already used at {used.name if used else 'another centre'}, so it "
+                       "cannot be used here. " + NEW_TICKET, "in" if direction == "auto" else direction,
+                       operator, code, manual, now, firm_id=firm_id)
 
     if direction == "auto":
         # Inside → this is the way out — unless they *just* came in, in which
@@ -558,6 +631,8 @@ def scan(firm_id, code, direction="auto", operator=None, manual=False, reason=No
         ticket.waiver_signature_id = signature.id
 
     if ticket.entered_at is None:
+        if ticket.network and ticket.redeemed_at is None:
+            redeem_network(ticket, firm_id, now)
         ticket.entered_at = now
         ticket.last_entered_at = now
         ticket.play_ends_at = now + timedelta(minutes=ticket.minutes)
@@ -665,7 +740,8 @@ def void_ticket(ticket, reason, refund_amount=0.0, refund_method="cash"):
             checkin.total_amount = checkin.base_amount
             checkin.notes = ((checkin.notes or "") + f" · VOID: {reason}")[:500]
     if refund_amount > 0 and ticket.order_id:
-        firm = db.session.get(Firm, ticket.firm_id)
+        # A network pass is refunded by the centre that sold it (its order).
+        firm = db.session.get(Firm, ticket.sold_firm_id or ticket.firm_id)
         fm.record_payment(firm, source_type="ticket_order", source_id=ticket.order_id,
                           customer_id=ticket.customer_id, method=refund_method, amount=refund_amount,
                           kind="refund", reference=ticket.ticket_number, note=reason)

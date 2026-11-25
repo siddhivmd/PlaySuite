@@ -354,9 +354,10 @@ def update_ticket_type(type_id):
     row = TicketType.query.filter_by(id=type_id, firm_id=g.firm_id).first()
     if row is None:
         return jsonify({"error": "This pass could not be found. Please refresh the page and try again."}), 404
+    data = request.get_json(silent=True) or {}
     before = row.to_dict()
     try:
-        ticketing.apply_ticket_type(row, request.get_json(silent=True) or {}, creating=False)
+        ticketing.apply_ticket_type(row, data, creating=False)
         after = row.to_dict()
         changes = {k: {"from": before[k], "to": after[k]} for k in after if before.get(k) != after[k]}
         if changes:
@@ -531,6 +532,50 @@ def get_ticket(ticket_id):
 
 
 # ── Gate ─────────────────────────────────────────────────────────────────
+
+@gate_bp.route("/api/network-passes", methods=["GET"])
+@role_required(*fm.GATE)
+@firm_required
+def network_passes():
+    """A family's network passes not used yet, bought at any centre, by the
+    parent's mobile or a ticket number (``?q=``): what the counter's Network
+    Pass Check-in shows, each with "Check in here" (POST /api/gate/scan)."""
+    from datetime import datetime
+
+    q = (request.args.get("q") or "").strip()
+    if len(q) < 4 or len(q) > 40:
+        return jsonify({"error": "Please enter the parent's mobile number or the ticket number."}), 400
+    digits = "".join(ch for ch in q if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    query = GateTicket.query.filter(GateTicket.network.is_(True))
+    if q.upper().startswith("TKT"):
+        query = query.filter(GateTicket.ticket_number == q.upper())
+    elif len(digits) == 10:
+        query = query.filter(GateTicket.phone == digits)
+    else:
+        return jsonify({"error": "Please enter a 10-digit mobile number or a ticket number such as TKT-…"}), 400
+    now = datetime.utcnow()
+    rows = query.order_by(GateTicket.valid_until.desc()).limit(30).all()
+    firms = {f.id: f.name for f in Firm.query.all()}
+    out = []
+    for t in rows:
+        gate.refresh(t, now)
+        if t.redeemed_at is not None:
+            where, usable = firms.get(t.firm_id, ""), False
+            state = "used_here" if t.firm_id == g.firm_id else "used_elsewhere"
+        elif t.status == "not_entered":
+            where, usable, state = None, True, "unused"
+        else:
+            where, usable, state = None, False, t.status
+        out.append({"ticketNumber": t.ticket_number, "childName": t.child_name, "parentName": t.parent_name,
+                    "phone": t.phone, "passName": t.ticket_type_name, "minutes": t.minutes,
+                    "soldAt": firms.get(t.sold_firm_id or t.firm_id, ""), "validUntil": t.valid_until.isoformat() + "Z",
+                    "state": state, "usedAt": where, "usable": usable, "inside": bool(t.inside)})
+    db.session.commit()
+    out.sort(key=lambda r: (not r["usable"], r["childName"]))
+    return jsonify(out)
+
 
 @gate_bp.route("/api/gate/scan", methods=["POST"])
 @role_required(*fm.GATE)

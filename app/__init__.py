@@ -256,6 +256,11 @@ def _ensure_schema(app):
         ("party_bookings", "invite_token", "VARCHAR(40) NULL"),
         ("party_bookings", "invite_sent_at", "DATETIME NULL"),
         ("party_bookings", "invite_design", "VARCHAR(12) NULL"),
+        # Network passes: sold at one centre, used at any (services.gate).
+        ("fm_settings", "network_pass_fee", "INT NOT NULL DEFAULT 100"),
+        ("gate_tickets", "network", "TINYINT(1) NOT NULL DEFAULT 0"),
+        ("gate_tickets", "sold_firm_id", "INT NULL"),
+        ("gate_tickets", "redeemed_at", "DATETIME NULL"),
         ("events", "invite_design", "VARCHAR(12) NULL"),
         # Party bookings: the priced lines as booked (GST rows) and where an
         # online hold came from (hold limits). NULL is the truth for every

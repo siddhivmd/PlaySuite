@@ -56,6 +56,12 @@ TEMPLATES = {
         "Hello {name}, thank you for signing the Funkey Monkey safety waiver (version {version}) "
         "for {children}. It is valid until {expires}.",
     ),
+    "network_pass_confirmation": (
+        "Your Funkey Monkey network pass",
+        "Hello {name}, your {pass_name} is ready: {tickets}. It can be used at any Funkey Monkey centre until "
+        "{until}. Show the ticket or give your mobile number at the entrance. We have received your payment of "
+        "{amount}.",
+    ),
     "party_confirmed": (
         "Your Funkey Monkey party booking is confirmed",
         # {balance_line}: "Paid …, balance … payable at the venue." or, once

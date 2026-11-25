@@ -51,6 +51,9 @@ class FmSettings(db.Model):
     waiver_before_sale = db.Column(db.Boolean, nullable=False, default=False)
     # A ticket not used by then can no longer enter (same-day validity).
     ticket_validity_hours = db.Column(db.Integer, nullable=False, default=12)
+    # What a pass costs extra, per child, to be sold as a network pass: usable
+    # at any Funkey Monkey centre for 30 days (ticketing.quote, gate).
+    network_pass_fee = db.Column(db.Integer, nullable=False, default=100)
     # Re-entry: out and back in, while play time is left, at most this often.
     reentry_allowed = db.Column(db.Boolean, nullable=False, default=True)
     max_reentries = db.Column(db.Integer, nullable=False, default=2)
@@ -107,6 +110,7 @@ class FmSettings(db.Model):
             "waiverValidityDays": self.waiver_validity_days,
             "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
+            "networkPassFee": self.network_pass_fee if self.network_pass_fee is not None else 100,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
             "playCapacity": self.play_capacity,
@@ -289,6 +293,12 @@ class GateTicket(db.Model):
     inside = db.Column(db.Boolean, nullable=False, default=False)
     last_entered_at = db.Column(db.DateTime, nullable=True)
     void_reason = db.Column(db.String(200), nullable=True)
+    # A network pass: usable at any centre. firm_id is the centre it is used
+    # at (moved there on first use); sold_firm_id the one that sold it and
+    # keeps the money; redeemed_at when it was first used.
+    network = db.Column(db.Boolean, nullable=False, default=False)
+    sold_firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=True)
+    redeemed_at = db.Column(db.DateTime, nullable=True)
     waiver_signature_id = db.Column(db.Integer, db.ForeignKey("waiver_signatures.id"), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
@@ -306,6 +316,8 @@ class GateTicket(db.Model):
             "reentryCount": self.reentry_count, "inside": self.inside,
             "lastEnteredAt": to_iso_utc(self.last_entered_at), "voidReason": self.void_reason,
             "waiverSignatureId": self.waiver_signature_id,
+            "network": bool(self.network), "soldFirmId": self.sold_firm_id,
+            "redeemedAt": to_iso_utc(self.redeemed_at),
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),
         }
 

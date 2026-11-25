@@ -61,6 +61,7 @@
           <div class="adm-form-pair">
             <div><label class="adm-form-label" for="rWaiverDays">Waiver valid for (days)</label><input type="number" class="adm-form-control" id="rWaiverDays" min="1" max="3650"></div>
             <div><label class="adm-form-label" for="rValidity">Unused ticket valid for (hours)</label><input type="number" class="adm-form-control" id="rValidity" min="1" max="72"></div>
+            <div><label class="adm-form-label" for="rNetworkFee">Network pass fee (₹ per child) <span class="adm-text-secondary">extra to use a pass at any centre for 30 days</span></label><input type="number" class="adm-form-control" id="rNetworkFee" min="0" max="100000" step="1"></div>
           </div>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rReentry" style="width:20px;height:20px"> Allow re-entry while play time is left</label>
           <div class="adm-form-pair">
@@ -278,7 +279,7 @@ async function loadRules() {
   if (!s) return;
   $('rWaiverRequired').checked = s.waiverRequired; $('rWaiverDays').value = s.waiverValidityDays;
   $('rWaiverBeforeSale').checked = !!s.waiverBeforeSale;
-  $('rValidity').value = s.ticketValidityHours; $('rReentry').checked = s.reentryAllowed;
+  $('rValidity').value = s.ticketValidityHours; $('rNetworkFee').value = s.networkPassFee ?? 100; $('rReentry').checked = s.reentryAllowed;
   $('rMaxReentries').value = s.maxReentries; $('rCapacity').value = s.playCapacity; $('rDiscount').value = s.staffDiscountLimitPercent;
   $('rAllowTab').checked = s.posAllowTab; $('rTabLimit').value = s.posTabLimit || 0;
   $('rTabBlockOld').checked = !!s.posTabBlockOld; $('rHoldUnpaidTab').checked = !!s.gateHoldUnpaidTab;
@@ -290,7 +291,7 @@ $('rulesForm').addEventListener('submit', async (e) => {
     await fmSend('/api/fm/settings', 'PATCH', {
       waiverRequired: $('rWaiverRequired').checked, waiverValidityDays: Number($('rWaiverDays').value),
       waiverBeforeSale: $('rWaiverBeforeSale').checked,
-      ticketValidityHours: Number($('rValidity').value), reentryAllowed: $('rReentry').checked,
+      ticketValidityHours: Number($('rValidity').value), networkPassFee: Number($('rNetworkFee').value || 0), reentryAllowed: $('rReentry').checked,
       maxReentries: Number($('rMaxReentries').value), playCapacity: Number($('rCapacity').value),
       staffDiscountLimitPercent: Number($('rDiscount').value),
       posAllowTab: $('rAllowTab').checked, posTabLimit: Number($('rTabLimit').value || 0),
