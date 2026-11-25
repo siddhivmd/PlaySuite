@@ -132,118 +132,138 @@ def _water_target(years):
 
 
 def assess(r):
-    """Every finding for a report (a PlayReport or the same fields as a dict
-    via attribute access), each {key, title, value, target, verdict, advice}.
-    verdict: good | watch | act."""
-    years = r.age_months / 12
+    """A finding for each thing the parent could answer (a PlayReport or the
+    same fields): {key, title, value, target, verdict, advice}. verdict:
+    good | watch | act, or info when it is recorded but cannot be judged
+    (BMI without the age or boy/girl). Anything left blank is skipped."""
+    years = r.age_months / 12 if r.age_months is not None else None
     out = []
-    z = float(r.bmi_z) if r.bmi_z is not None else None
-    key, label, verdict = weight_status(z, r.age_months)
-    if r.age_months >= 24:
-        low, high = _healthy_bmi_range(r.sex, r.age_months)
-        target = f"Healthy BMI for this age: about {low:.1f} – {high:.1f}"
-    else:
-        target = "BMI-for-age is assessed from 2 years"
-    advice = {
-        "healthy": "Growing well for height and age. Keep up the active play and balanced meals.",
-        "risk_overweight": "A little above the healthy range. More active play and fewer sugary snacks usually help.",
-        "overweight": "Above the healthy range. Daily active play, home-cooked meals and fewer sugary drinks and "
-                      "fried snacks help. Please check with your paediatrician.",
-        "obese": "Well above the healthy range. Please speak to your paediatrician about a plan for healthy eating "
-                 "and activity.",
-        "thin": "Below the healthy range. Regular meals with protein (dal, eggs, paneer, milk) and healthy snacks "
-                "help. Please check with your paediatrician.",
-        "severely_thin": "Well below the healthy range. Please see your paediatrician soon.",
-        "unknown": "Height and weight are recorded; the BMI-for-age check applies from 2 years of age.",
-    }[key]
-    out.append({"key": "weight", "title": "Weight for height (BMI)", "value": f"BMI {float(r.bmi):.1f} · {label}",
-                "target": target, "verdict": verdict, "advice": advice})
+    if r.bmi is not None:
+        z = float(r.bmi_z) if r.bmi_z is not None else None
+        if z is None or r.age_months is None or r.age_months < 24:
+            why = ("BMI-for-age is checked from 2 years of age." if r.age_months is not None and r.age_months < 24
+                   else "Add the age and boy or girl to compare with the healthy range for the age.")
+            out.append({"key": "weight", "title": "Weight for height (BMI)", "value": f"BMI {float(r.bmi):.1f}",
+                        "target": "Healthy range depends on age and boy or girl", "verdict": "info", "advice": why})
+        else:
+            key, label, verdict = weight_status(z, r.age_months)
+            low, high = _healthy_bmi_range(r.sex, r.age_months)
+            advice = {
+                "healthy": "Growing well for height and age. Keep up the active play and balanced meals.",
+                "risk_overweight": "A little above the healthy range. More active play and fewer sugary snacks "
+                                   "usually help.",
+                "overweight": "Above the healthy range. Daily active play, home-cooked meals and fewer sugary drinks "
+                              "and fried snacks help. Please check with your paediatrician.",
+                "obese": "Well above the healthy range. Please speak to your paediatrician about a plan for healthy "
+                         "eating and activity.",
+                "thin": "Below the healthy range. Regular meals with protein (dal, eggs, paneer, milk) and healthy "
+                        "snacks help. Please check with your paediatrician.",
+                "severely_thin": "Well below the healthy range. Please see your paediatrician soon.",
+            }[key]
+            out.append({"key": "weight", "title": "Weight for height (BMI)", "value": f"BMI {float(r.bmi):.1f} · {label}",
+                        "target": f"Healthy BMI for this age: about {low:.1f} – {high:.1f}", "verdict": verdict,
+                        "advice": advice})
 
-    need = _activity_target(years)
-    active = r.exercise_minutes
-    out.append({
-        "key": "activity", "title": "Active play every day", "value": f"{active} min a day",
-        "target": f"WHO: {need} min a day" + (" of any active play" if need == 180 else " of moderate-to-vigorous play"),
-        "verdict": "good" if active >= need else "watch" if active >= need * 0.5 else "act",
-        "advice": ("Great, plenty of active play." if active >= need else
-                   f"Try to add {need - active} more minutes of running, jumping, cycling or climbing a day."),
-    })
+    if r.exercise_minutes is not None:
+        need = _activity_target(years) if years is not None else 60
+        active = r.exercise_minutes
+        out.append({
+            "key": "activity", "title": "Active play every day", "value": f"{active} min a day",
+            "target": f"WHO: {need} min a day" + (" of any active play" if need == 180 else " of moderate-to-vigorous play"),
+            "verdict": "good" if active >= need else "watch" if active >= need * 0.5 else "act",
+            "advice": ("Great, plenty of active play." if active >= need else
+                       f"Try to add {need - active} more minutes of running, jumping, cycling or climbing a day."),
+        })
 
-    limit = _screen_limit(years)
-    screen = r.screen_minutes
-    if limit == 0:
-        verdict, advice = ("good", "No screen time, as recommended under 2 years.") if screen == 0 else (
-            "act", "Screens are not recommended under 2 years. Swap them for reading, songs and play together.")
-        target = "WHO: no screen time under 2 years"
-    else:
-        verdict = "good" if screen <= limit else "watch" if screen <= limit * 1.5 else "act"
-        advice = ("Screen time is within the limit." if screen <= limit else
-                  f"About {screen - limit} minutes over. Screen-free meals and an hour without screens before bed help.")
-        target = (f"WHO: at most {limit} min a day" if years < 5 else
-                  f"IAP: under {limit // 60} hours of recreational screen time a day")
-    out.append({"key": "screen", "title": "Screen time", "value": f"{screen} min a day", "target": target,
-                "verdict": verdict, "advice": advice})
+    if r.screen_minutes is not None:
+        limit = _screen_limit(years) if years is not None else 120
+        screen = r.screen_minutes
+        if limit == 0:
+            verdict, advice = ("good", "No screen time, as recommended under 2 years.") if screen == 0 else (
+                "act", "Screens are not recommended under 2 years. Swap them for reading, songs and play together.")
+            target = "WHO: no screen time under 2 years"
+        else:
+            verdict = "good" if screen <= limit else "watch" if screen <= limit * 1.5 else "act"
+            advice = ("Screen time is within the limit." if screen <= limit else
+                      f"About {screen - limit} minutes over. Screen-free meals and an hour without screens before "
+                      "bed help.")
+            target = (f"WHO: at most {limit} min a day" if years is not None and years < 5 else
+                      f"IAP: under {limit // 60} hours of recreational screen time a day")
+        out.append({"key": "screen", "title": "Screen time", "value": f"{screen} min a day", "target": target,
+                    "verdict": verdict, "advice": advice})
 
-    lo, hi = _sleep_range(years)
-    sleep = float(r.sleep_hours)
-    out.append({
-        "key": "sleep", "title": "Sleep", "value": f"{sleep:g} hours a night", "target": f"{lo}–{hi} hours for this age",
-        "verdict": "good" if lo <= sleep <= hi else "watch" if lo - 1 <= sleep <= hi + 1 else "act",
-        "advice": ("Sleeping well." if lo <= sleep <= hi else
-                   "A little short of the recommended sleep. A regular bedtime and no screens before bed help."
-                   if sleep < lo else "More sleep than usual for this age; mention it to your paediatrician if the "
-                                      "child seems tired during the day."),
-    })
+    if r.sleep_hours is not None:
+        lo, hi = _sleep_range(years) if years is not None else (9, 12)
+        sleep = float(r.sleep_hours)
+        out.append({
+            "key": "sleep", "title": "Sleep", "value": f"{sleep:g} hours a night",
+            "target": f"{lo}–{hi} hours" + (" for this age" if years is not None else " (ages 6–12)"),
+            "verdict": "good" if lo <= sleep <= hi else "watch" if lo - 1 <= sleep <= hi + 1 else "act",
+            "advice": ("Sleeping well." if lo <= sleep <= hi else
+                       "A little short of the recommended sleep. A regular bedtime and no screens before bed help."
+                       if sleep < lo else "More sleep than usual for this age; mention it to your paediatrician if "
+                                          "the child seems tired during the day."),
+        })
 
-    fv = r.fruit_veg_servings
-    out.append({
-        "key": "fruit_veg", "title": "Fruit and vegetables", "value": f"{fv} servings a day", "target": "5 a day",
-        "verdict": "good" if fv >= 5 else "watch" if fv >= 3 else "act",
-        "advice": ("Excellent, a colourful plate every day." if fv >= 5 else
-                   "Add a fruit at breakfast and a vegetable at every meal; cut fruit makes an easy snack."),
-    })
+    if r.fruit_veg_servings is not None:
+        fv = r.fruit_veg_servings
+        out.append({
+            "key": "fruit_veg", "title": "Fruit and vegetables", "value": f"{fv} servings a day", "target": "5 a day",
+            "verdict": "good" if fv >= 5 else "watch" if fv >= 3 else "act",
+            "advice": ("Excellent, a colourful plate every day." if fv >= 5 else
+                       "Add a fruit at breakfast and a vegetable at every meal; cut fruit makes an easy snack."),
+        })
 
-    milk = r.milk_cups
-    out.append({
-        "key": "milk", "title": "Milk and dairy", "value": f"{milk} cup{'s' if milk != 1 else ''} a day",
-        "target": "ICMR-NIN: about 2 cups (500 ml) a day",
-        "verdict": "good" if 2 <= milk <= 4 else "watch",
-        "advice": ("Good for strong bones and teeth." if 2 <= milk <= 4 else
-                   "Curd, paneer and buttermilk count too." if milk < 2 else
-                   "Plenty of milk: make sure it does not replace meals."),
-    })
+    if r.milk_cups is not None:
+        milk = r.milk_cups
+        out.append({
+            "key": "milk", "title": "Milk and dairy", "value": f"{milk} cup{'s' if milk != 1 else ''} a day",
+            "target": "ICMR-NIN: about 2 cups (500 ml) a day",
+            "verdict": "good" if 2 <= milk <= 4 else "watch",
+            "advice": ("Good for strong bones and teeth." if 2 <= milk <= 4 else
+                       "Curd, paneer and buttermilk count too." if milk < 2 else
+                       "Plenty of milk: make sure it does not replace meals."),
+        })
 
-    water = r.water_glasses
-    wt = _water_target(years)
-    out.append({
-        "key": "water", "title": "Water", "value": f"{water} glasses a day", "target": f"about {wt} glasses a day",
-        "verdict": "good" if water >= wt else "watch" if water >= wt - 2 else "act",
-        "advice": "Well hydrated." if water >= wt else "Keep a water bottle handy, especially after active play.",
-    })
+    if r.water_glasses is not None:
+        water = r.water_glasses
+        wt = _water_target(years) if years is not None else 7
+        out.append({
+            "key": "water", "title": "Water", "value": f"{water} glasses a day", "target": f"about {wt} glasses a day",
+            "verdict": "good" if water >= wt else "watch" if water >= wt - 2 else "act",
+            "advice": "Well hydrated." if water >= wt else "Keep a water bottle handy, especially after active play.",
+        })
 
-    junk = r.junk_per_week
-    out.append({
-        "key": "junk", "title": "Sugary drinks and junk food",
-        "value": f"{junk} time{'s' if junk != 1 else ''} a week",
-        "target": "WHO: limit sugar; keep to a treat once or twice a week",
-        "verdict": "good" if junk <= 2 else "watch" if junk <= 4 else "act",
-        "advice": ("Treats kept occasional: well done." if junk <= 2 else
-                   "Swap colas and packaged snacks for fruit, nuts, makhana or homemade snacks."),
-    })
+    if r.junk_per_week is not None:
+        junk = r.junk_per_week
+        out.append({
+            "key": "junk", "title": "Sugary drinks and junk food",
+            "value": f"{junk} time{'s' if junk != 1 else ''} a week",
+            "target": "WHO: limit sugar; keep to a treat once or twice a week",
+            "verdict": "good" if junk <= 2 else "watch" if junk <= 4 else "act",
+            "advice": ("Treats kept occasional: well done." if junk <= 2 else
+                       "Swap colas and packaged snacks for fruit, nuts, makhana or homemade snacks."),
+        })
     return out
 
 
 def score(findings):
-    """Healthy habits: how many findings are 'good', out of all."""
-    return sum(1 for f in findings if f["verdict"] == "good"), len(findings)
+    """Healthy habits: how many judged findings are 'good', out of those
+    judged (an "info" finding is recorded, not judged)."""
+    judged = [f for f in findings if f["verdict"] != "info"]
+    return sum(1 for f in judged if f["verdict"] == "good"), len(judged)
 
 
 # ── Reading the form ──────────────────────────────────────────────────────
 
 def _number(data, key, label, lo, hi, integer=True):
+    """An optional number from the form: None when left blank (the parent
+    did not know), else checked."""
     raw = data.get(key)
-    if raw is None or isinstance(raw, bool) or (isinstance(raw, str) and not raw.strip()):
-        raise FmError(f"Please enter {label}.", 400, key)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return None
+    if isinstance(raw, bool):
+        raise FmError(f"Please enter {label} as a number.", 400, key)
     try:
         value = float(str(raw).strip())
     except ValueError:
@@ -251,7 +271,7 @@ def _number(data, key, label, lo, hi, integer=True):
     if not math.isfinite(value) or (integer and value != int(value)):
         raise FmError(f"Please enter {label} as a whole number.", 400, key)
     if not lo <= value <= hi:
-        raise FmError(f"Please enter {label} between {lo:g} and {hi:g}.", 400, key)
+        raise FmError(f"Please enter {label} between {lo:g} and {hi:g}, or leave it blank.", 400, key)
     return int(value) if integer else round(value, 1)
 
 
@@ -271,28 +291,32 @@ def _sex_from(child):
 
 def defaults(checkin):
     """What the form starts with for this visit's child: name, age, boy or
-    girl from the family record, today's play time, and the last report's
-    answers (so a returning child's habits needn't be typed again)."""
-    from .fm_common import ist_today
+    girl from the family record, today's play time, the last report's answers
+    (so a returning child's habits needn't be typed again) and the fee."""
+    from .fm_common import get_settings, ist_today
 
     child = db.session.get(Child, checkin.child_id)
     months = _age_months_from(child, ist_today())
     last = (PlayReport.query.filter_by(child_id=checkin.child_id).order_by(PlayReport.created_at.desc()).first()
             if checkin.child_id else None)
+    if months is None and last is not None and last.age_months is not None:
+        months = last.age_months
     out = {
         "checkinId": checkin.id, "childName": checkin.child_name, "parentName": checkin.parent_name,
         "phone": checkin.phone, "sex": _sex_from(child) or (last.sex if last else None),
-        "ageYears": months // 12 if months is not None else (last.age_months // 12 if last else None),
-        "ageMonths": months % 12 if months is not None else (last.age_months % 12 if last else 0),
+        "ageYears": months // 12 if months is not None else None,
+        "ageMonths": months % 12 if months is not None else None,
         "playMinutes": checkin.actual_duration,
+        "fee": int(get_settings(checkin.firm_id).play_report_fee or 0),
     }
     if last:
-        out["last"] = {"date": last.created_at.date().isoformat(), "heightCm": float(last.height_cm),
-                       "weightKg": float(last.weight_kg)}
+        out["last"] = {"date": last.created_at.date().isoformat(),
+                       "heightCm": float(last.height_cm) if last.height_cm is not None else None,
+                       "weightKg": float(last.weight_kg) if last.weight_kg is not None else None}
         out.update({"exerciseMinutes": last.exercise_minutes, "screenMinutes": last.screen_minutes,
                     "fruitVegServings": last.fruit_veg_servings, "waterGlasses": last.water_glasses,
                     "milkCups": last.milk_cups, "junkPerWeek": last.junk_per_week,
-                    "sleepHours": float(last.sleep_hours)})
+                    "sleepHours": float(last.sleep_hours) if last.sleep_hours is not None else None})
     return out
 
 
@@ -305,17 +329,22 @@ def _report_number(firm):
 
 
 def create(checkin, data, created_by_name=None):
-    """Saves a report for ``checkin`` from the form. Not committed."""
+    """Saves a report for ``checkin`` from the form, and takes the branch's
+    report fee (``paymentMethod``) when there is one. Every answer is
+    optional; at least one is needed. Not committed."""
+    from .fm_common import get_settings, record_payment
+
     data = data if isinstance(data, dict) else {}
     if checkin.status != "checked_out":
         raise FmError("The play report is filled in at check-out. Please check the child out first.", 409)
     sex = data.get("sex")
-    if sex not in ("boy", "girl"):
-        raise FmError("Please choose boy or girl: the healthy ranges differ.", 400, "sex")
+    if sex in (None, ""):
+        sex = None
+    elif sex not in ("boy", "girl"):
+        raise FmError("Please choose boy or girl, or leave it blank.", 400, "sex")
     years = _number(data, "ageYears", "the child's age in years", 1, 18)
-    months = _number(data, "ageMonths", "the extra months of age", 0, 11) if data.get("ageMonths") not in (None, "") \
-        else 0
-    age_months = min(years * 12 + months, 228)
+    months = _number(data, "ageMonths", "the extra months of age", 0, 11) if years is not None else None
+    age_months = min(years * 12 + (months or 0), 228) if years is not None else None
     height = _number(data, "heightCm", "the height in cm", 50, 200, integer=False)
     weight = _number(data, "weightKg", "the weight in kg", 5, 150, integer=False)
     fields = {
@@ -327,22 +356,44 @@ def create(checkin, data, created_by_name=None):
         "junk_per_week": _number(data, "junkPerWeek", "times a week of sugary drinks or junk food", 0, 50),
         "sleep_hours": _number(data, "sleepHours", "hours of sleep a night", 4, 16, integer=False),
     }
-    bmi = weight / (height / 100) ** 2
-    if not 8 <= bmi <= 45:
-        raise FmError("The height and weight do not look right together. Please check both.", 400, "weightKg")
-    z = bmi_z(bmi, sex, age_months)
+    if height is None and weight is None and all(v is None for v in fields.values()):
+        raise FmError("Please fill in at least one detail (for example height and weight, or daily active play) "
+                      "so the report has something to say.", 400, "heightCm")
+    bmi = z = None
+    if height is not None and weight is not None:
+        bmi = weight / (height / 100) ** 2
+        if not 8 <= bmi <= 45:
+            raise FmError("The height and weight do not look right together. Please check both.", 400, "weightKg")
+        if sex and age_months is not None:
+            z = bmi_z(bmi, sex, age_months)
     firm = db.session.get(Firm, checkin.firm_id)
+    fee = int(get_settings(checkin.firm_id).play_report_fee or 0)
+    method = (data.get("paymentMethod") or "").strip().lower() if isinstance(data.get("paymentMethod"), str) else ""
+    if fee > 0 and method not in ("cash", "upi", "card"):
+        raise FmError(f"The report costs {fm_rupees(fee)}. Please choose how the parent paid: cash, UPI or card.",
+                      400, "paymentMethod")
     report = PlayReport(
         firm_id=checkin.firm_id, report_number=_report_number(firm), checkin_id=checkin.id,
         customer_id=checkin.customer_id, child_id=checkin.child_id, child_name=checkin.child_name,
         parent_name=checkin.parent_name or "", phone=checkin.phone or "", sex=sex, age_months=age_months,
-        height_cm=height, weight_kg=weight, play_minutes=checkin.actual_duration, bmi=round(bmi, 2),
-        bmi_z=round(z, 2) if z is not None else None, bmi_status=weight_status(z, age_months)[0],
+        height_cm=height, weight_kg=weight, play_minutes=checkin.actual_duration,
+        bmi=round(bmi, 2) if bmi is not None else None, bmi_z=round(z, 2) if z is not None else None,
+        bmi_status=weight_status(z, age_months)[0] if z is not None else None,
+        fee_amount=fee if fee > 0 else None, fee_method=method if fee > 0 else None,
         created_by_name=created_by_name, **fields,
     )
     db.session.add(report)
     db.session.flush()
+    if fee > 0:
+        record_payment(firm, source_type="play_report", source_id=report.id, customer_id=checkin.customer_id,
+                       method=method, amount=fee, reference=report.report_number,
+                       note=f"Play & nutrition report · {checkin.child_name}")
     return report
+
+
+def fm_rupees(amount):
+    from .fm_common import rupees
+    return rupees(amount)
 
 
 def previous(report):
@@ -357,14 +408,16 @@ def to_dict(report):
     findings = assess(report)
     good, total = score(findings)
     prev = previous(report)
+    num = lambda v: float(v) if v is not None else None  # noqa: E731
     return {
         "id": report.id, "reportNumber": report.report_number, "checkinId": report.checkin_id,
         "childName": report.child_name, "sex": report.sex, "ageMonths": report.age_months,
-        "heightCm": float(report.height_cm), "weightKg": float(report.weight_kg), "bmi": float(report.bmi),
-        "bmiZ": float(report.bmi_z) if report.bmi_z is not None else None, "bmiStatus": report.bmi_status,
+        "heightCm": num(report.height_cm), "weightKg": num(report.weight_kg), "bmi": num(report.bmi),
+        "bmiZ": num(report.bmi_z), "bmiStatus": report.bmi_status,
         "playMinutes": report.play_minutes, "findings": findings, "score": {"good": good, "total": total},
-        "previous": {"date": prev.created_at.date().isoformat(), "heightCm": float(prev.height_cm),
-                     "weightKg": float(prev.weight_kg)} if prev else None,
+        "previous": {"date": prev.created_at.date().isoformat(), "heightCm": num(prev.height_cm),
+                     "weightKg": num(prev.weight_kg)} if prev else None,
+        "fee": num(report.fee_amount), "feeMethod": report.fee_method,
         "sentStatus": report.sent_status, "sentAt": report.sent_at.isoformat() + "Z" if report.sent_at else None,
         "phone": report.phone, "pdfUrl": f"/api/play-reports/{report.id}/report.pdf",
         "createdAt": report.created_at.isoformat() + "Z" if report.created_at else None,
@@ -374,7 +427,7 @@ def to_dict(report):
 # ── The PDF ───────────────────────────────────────────────────────────────
 
 _VERDICT = {"good": ("#15803d", "#dcfce7", "On track"), "watch": ("#b45309", "#fef3c7", "Could improve"),
-            "act": ("#b91c1c", "#fee2e2", "Needs attention")}
+            "act": ("#b91c1c", "#fee2e2", "Needs attention"), "info": ("#475569", "#f1f5f9", "Recorded")}
 
 
 def _age_text(months):
@@ -409,15 +462,18 @@ def build_pdf(report):
     y -= 18
     c.setFillColor(colors.HexColor("#374151"))
     c.setFont("Helvetica", 10.5)
-    facts = [f"{'Boy' if report.sex == 'boy' else 'Girl'}, {_age_text(report.age_months)}",
-             f"Height {float(report.height_cm):g} cm", f"Weight {float(report.weight_kg):g} kg",
-             f"BMI {float(report.bmi):.1f}"]
+    who = ", ".join(x for x in (("Boy" if report.sex == "boy" else "Girl") if report.sex else "",
+                                    _age_text(report.age_months) if report.age_months is not None else "") if x)
+    facts = [x for x in (who,
+                         f"Height {float(report.height_cm):g} cm" if report.height_cm is not None else "",
+                         f"Weight {float(report.weight_kg):g} kg" if report.weight_kg is not None else "",
+                         f"BMI {float(report.bmi):.1f}" if report.bmi is not None else "") if x]
     if report.play_minutes:
         facts.append(f"Played today: {report.play_minutes} min")
     c.drawString(margin, y, "   ·   ".join(facts))
     y -= 14
     prev = previous(report)
-    if prev:
+    if prev and None not in (report.height_cm, prev.height_cm, report.weight_kg, prev.weight_kg):
         dh = float(report.height_cm) - float(prev.height_cm)
         dw = float(report.weight_kg) - float(prev.weight_kg)
         c.setFillColor(colors.HexColor("#6b7280"))
@@ -431,20 +487,21 @@ def build_pdf(report):
     c.roundRect(margin, y - 46, inner, 46, 8, fill=1, stroke=0)
     c.setFillColor(colors.HexColor("#5b2bd6"))
     c.setFont("Helvetica-Bold", 22)
-    c.drawString(margin + 14, y - 31, f"{good}/{total}")
+    c.drawString(margin + 14, y - 31, f"{good}/{total}" if total else "—")
     c.setFont("Helvetica-Bold", 11)
     c.setFillColor(colors.HexColor("#1f2937"))
     c.drawString(margin + 74, y - 20, "Healthy habits on track")
     c.setFont("Helvetica", 9.5)
     c.setFillColor(colors.HexColor("#4b5563"))
-    summary = ("Wonderful! Keep it up." if good == total else
+    summary = ("The details recorded today are below." if not total else
+               "Wonderful! Keep it up." if good == total else
                "A great start. The tips below show the easiest next steps." if good >= total - 3 else
                "Small daily changes add up. Start with one or two tips below.")
     c.drawString(margin + 74, y - 35, summary)
     y -= 62
 
     # Weight band: where the BMI sits against the WHO healthy range.
-    if report.bmi_z is not None:
+    if report.bmi_z is not None and report.sex:
         z = max(-3.5, min(3.5, float(report.bmi_z)))
         bar_y, bar_h = y - 18, 12
         bands = [(-3.5, -2, "#fecaca"), (-2, 1, "#bbf7d0"), (1, 2, "#fde68a"), (2, 3.5, "#fecaca")]
@@ -543,7 +600,8 @@ def queue_send(report):
         firm_id=report.firm_id, channel="whatsapp", provider="whatsapp" if live else "mock", event=EVENT,
         recipient=report.phone, subject=f"{report.child_name}'s play & nutrition report",
         body=(f"Hello {report.parent_name or 'there'}, here is {report.child_name}'s play & nutrition report from "
-              f"today's visit ({good}/{total} healthy habits on track). The PDF has the details and tips."),
+              f"today's visit{f' ({good}/{total} healthy habits on track)' if total else ''}. "
+              "The PDF has the details and tips."),
         status="queued" if live else "simulated", related_type="play_report", related_id=report.id,
     ))
     report.sent_status = "queued" if live else "simulated"

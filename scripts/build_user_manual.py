@@ -44,7 +44,7 @@ OUT_FILE = OUT_DIR / "funkey-monkey-user-manual.pdf"
 
 SITE = "https://funkeymonkey.idyllictechnology.com"
 HOST = SITE.replace("https://", "")
-MANUAL_VERSION = "2.0"
+MANUAL_VERSION = "2.1"
 
 # Print-friendly versions of the brand colours in static/css/style.css.
 PURPLE = colors.HexColor("#5B21B6")
@@ -246,7 +246,7 @@ def flow_strip(labels):
     cells, widths = [], []
     for i, label in enumerate(labels):
         if i:
-            cells.append(Paragraph("→", S_ARROW))
+            cells.append(Paragraph("›", S_ARROW))
             widths.append(0.34)
         cells.append(Paragraph(label, S_BOX))
         widths.append(1.6)
@@ -465,10 +465,10 @@ def section_1():
                 "talk to the same system, so anything one person does appears for "
                 "everyone else within a few seconds."),
 
-        h2("One branch: Funkey Monkey (FKM)"),
-        p("The business runs one branch, <b>Funkey Monkey</b>, with the branch code "
-          "<b>FKM</b>. The code is part of every document number, so a ticket or receipt "
-          "always says where it came from:"),
+        h2("Branches and their codes"),
+        p("Every branch (centre) has a short code, for example <b>FKM</b> for Funkey Monkey. "
+          "The code is part of every document number, so a ticket or receipt always says "
+          "where it came from:"),
         *table(
             ["Number starts", "Document", "Where you see it"],
             [["TKT-FKM-…", "Play ticket — one per kid", "Ticket Counter, Gate Scanner, Play Sessions"],
@@ -481,12 +481,10 @@ def section_1():
             [1.2, 2.3, 2.9],
         ),
         callout("note",
-                "The system can hold more than one branch. If your business has more than "
-                "one, each branch keeps its own prices, bills and reports, every account "
-                "works in its own branch, and the Super Admin picks the branch on a branch "
-                "picker straight after signing in. With one branch there is nothing to "
-                "pick — everyone goes straight in. The branch name is shown under the logo "
-                "at the top of the menu."),
+                "Each branch keeps its own prices, bills and reports. Every account works in "
+                "its own branch only, and sees nothing of the others. The Super Admin lands on "
+                "<b>All Branches</b> after signing in (section 23) and opens a branch from "
+                "there. The branch name is shown under the logo at the top of the menu."),
 
         h2("The words used in this manual"),
         *table(
@@ -785,7 +783,7 @@ def section_6():
         ]),
 
         h2("Passes &amp; Waivers — Branch Manager and Super Admin"),
-        p("<b>Administration → Passes &amp; Waivers</b> decides what the counter sells and "
+        p("<b>Administration › Passes &amp; Waivers</b> decides what the counter sells and "
           "what the gate checks. It has four tabs:"),
         *table(
             ["Tab", "What you do there"],
@@ -1130,8 +1128,11 @@ def section_10():
 
         h2("Find a family"),
         p("Search by name, mobile number, a kid’s name, a ticket number, a wristband band "
-          "code or a booking number. The list shows the parent, mobile, kids, how much they "
-          "have spent here and any open tab."),
+          "code or a booking number. Each family is a card: the parent and mobile, the "
+          "children with their ages, how much they have spent here and any open café tab. "
+          "The counts at the top show how many families and children are listed, and how "
+          "many have an open tab; <b>Open café tab</b> shows only those. Click a card to "
+          "open the family."),
 
         h2("A family’s profile"),
         *bullets([
@@ -1398,7 +1399,7 @@ def section_13():
               "screen shows <b>Sent</b> or <b>Failed</b> — if it says Failed, tell the "
               "parent yourself."],
              ["A refund slip is created",
-              "Open it from <b>Cancelled Bills</b> → <b>Refund Slip</b>. This is the "
+              "Open it from <b>Cancelled Bills</b> › <b>Refund Slip</b>. This is the "
               "parent’s proof, and it is what the day’s books are checked against."],
              ["The money is taken off the day’s revenue",
               "Only the refunded part. A partial refund leaves the rest counted as income."]],
@@ -1423,11 +1424,11 @@ def section_14():
               "The Checkout Complete card, <b>Checked Out Today</b>, <b>Visit History</b> "
               "or <b>My Bills</b>"],
              ["A play-zone visit, cancelled", "<b>Refund slip</b> — number starts <b>RFND-</b>",
-              "<b>Cancelled Bills</b> → the <b>Refund Slip</b> button on that row"],
+              "<b>Cancelled Bills</b> › the <b>Refund Slip</b> button on that row"],
              ["Play passes from the Ticket Counter",
               "<b>Tickets</b> and <b>wristbands</b> — numbers start <b>TKT-</b>",
               "<b>Print tickets</b> / <b>Print wristbands</b> after the sale, or "
-              "<b>Play Sessions</b> → <b>Manage</b>"],
+              "<b>Play Sessions</b> › <b>Manage</b>"],
              ["Café or shop items", "<b>Receipt</b> (80 mm) — number starts <b>INV-</b>",
               "<b>Receipt</b> after paying, or <b>Today’s sales</b> on the Point of Sale"]],
             [1.7, 1.9, 2.4],
@@ -1556,9 +1557,25 @@ def section_16():
 
         h2("Events &amp; Birthdays — Reception, Manager, Super Admin"),
         p("Event bookings taken at the counter, outside the online party system, each with "
-          "a receipt; and today’s and this month’s birthdays, with the birthday wishes sent "
-          "on WhatsApp. For parties with rooms and time slots booked online, use Party "
-          "Bookings (section 8)."),
+          "a receipt. For parties with rooms and time slots booked online, use Party "
+          "Bookings (section 8). The <b>Birthday Party</b> tab has three views:"),
+        *bullets([
+            "<b>Party bookings</b>: one card per booking with the date, the child and the age "
+            "they are turning, the start time, the contact, the amount and how it was paid, "
+            "the receipt and whether the invitation card was sent. <b>Upcoming</b>, <b>Past</b> "
+            "or <b>All</b>, and a search. The buttons on each card: Receipt, Send receipt, "
+            "Card (the invitation), Send / Resend card, Edit and Delete.",
+            "<b>Children’s birthdays</b>: birthdays today, in the next 15 days and this month, "
+            "by month, with a CSV download.",
+            "<b>Wishes sent</b> (Manager, Super Admin): the birthday wishes sent on WhatsApp.",
+        ]),
+        h3("Booking a birthday party"),
+        p("<b>Book Birthday Party</b> asks for the child’s name (Party for), the date, the "
+          "amount, the child’s new age, the start time, the contact name and number, how it "
+          "was paid and the invitation card design. If anything needed is missing, the form "
+          "names every missing field at once and outlines it in red. Without a contact "
+          "number the booking can still be saved, but no invitation card can be sent; the "
+          "form asks first."),
 
         h2("Gifts &amp; Socks — Manager and Super Admin"),
         p("The stock of return gifts and socks used at check-in and check-out: what is in "
@@ -1614,10 +1631,18 @@ def section_17():
           "settings have been entered."),
 
         h2("Audit Log"),
-        p("Who did what, and when: discounts, manual gate check-ins and check-outs, "
-          "wristband reprints, refunds and voids, price and settings changes, cash counts, "
-          "and managers viewing waiver medical details. Filter it to find one kind of "
-          "action. Nothing in the Audit Log can be edited."),
+        p("Who did what, and when: sales and payments, discounts, manual gate check-ins and "
+          "check-outs, wristband reprints, refunds and voids, price and settings changes, cash "
+          "counts, moves between branches, and managers viewing waiver medical details."),
+        *bullets([
+            "Entries are grouped by day (Today, Yesterday, then the date), newest first, each "
+            "written as a sentence: who, what, and the details as small labels (amounts in Rs., "
+            "before › after for changes).",
+            "Filter by area — <b>Tickets &amp; gate</b>, <b>Parties</b>, <b>Café &amp; stock</b>, "
+            "<b>Money</b>, <b>Team &amp; settings</b> — by person, or search any word.",
+            "100 entries show at a time; <b>Show more</b> loads the next.",
+        ]),
+        p("Nothing in the Audit Log can be edited."),
     ]
 
 
@@ -1696,8 +1721,8 @@ def section_19():
           "anyone else, and it does not change what is printed on receipts."),
 
         h2("Checking a kid in on the app"),
-        p("The same steps as Quick Check-in on the web, one per screen: <b>Find Parent</b> → "
-          "<b>Play Time</b> → <b>Payment</b>. Use the back arrow to go back a step; what you "
+        p("The same steps as Quick Check-in on the web, one per screen: <b>Find Parent</b> › "
+          "<b>Play Time</b> › <b>Payment</b>. Use the back arrow to go back a step; what you "
           "have already typed is kept."),
 
         h2("Receipts on the app"),
@@ -1879,8 +1904,8 @@ def section_22():
         *bullets([
             "<b>Play Sessions</b> (Inside now) and the <b>Live Floor</b> must be empty. Scan "
             "out or check out anyone left.",
-            "Point of Sale → <b>Open tabs</b>: settle or follow up every open tab.",
-            "Count the drawer in <b>Transactions → Daily cash reconciliation</b> and press "
+            "Point of Sale › <b>Open tabs</b>: settle or follow up every open tab.",
+            "Count the drawer in <b>Transactions › Daily cash reconciliation</b> and press "
             "<b>Save count</b>.",
             "Play-zone counter: open <b>Daily Play Summary</b> and compare <b>Cash "
             "Collection</b> and <b>UPI Collection</b>.",
@@ -1890,11 +1915,11 @@ def section_22():
 
         h2("Every month — Manager and Super Admin"),
         *bullets([
-            "<b>Reports</b> → This month (or last month’s dates): download the CSVs the "
+            "<b>Reports</b> › This month (or last month’s dates): download the CSVs the "
             "accountant needs.",
             "<b>Monthly Play Report</b> for the closed month (Super Admin): check "
             "<b>Cancellations &amp; Refunds</b> and the <b>By Manager</b> breakdown.",
-            "<b>Products &amp; Stock</b> → Inventory report. Review <b>Team &amp; Roles</b> "
+            "<b>Products &amp; Stock</b> › Inventory report. Review <b>Team &amp; Roles</b> "
             "and disable anyone who has left.",
         ]),
 
@@ -1909,11 +1934,190 @@ def section_22():
     ]
 
 
+def section_23():
+    return [
+        h1("23.  All Branches — the Super Admin's home"),
+        *rule(),
+        p("With more than one centre, the Super Admin sees every branch at a glance, opens "
+          "any of them with full access, and moves work between them. Everyone else works "
+          "in their own branch only.", S_LEAD),
+
+        h2("Every branch at a glance"),
+        p("After signing in, the Super Admin lands on <b>All Branches</b>. Each branch is a "
+          "card with today’s takings, this month’s, who is inside now, parties today and "
+          "coming up, the team, open enquiries, leads not yet replied to and alerts. "
+          "<b>Open branch</b> goes into that branch with full access. <b>All Branches</b>, at "
+          "the top of the menu, comes back here."),
+
+        h2("Moving work to another branch"),
+        *bullets([
+            "<b>Party bookings</b>: an upcoming booking with a deposit or full payment can move "
+            "to a free room and time at another branch. Pick the booking, the branch and the "
+            "date, press <b>Show free times</b>, choose one and press <b>Move booking</b>. The "
+            "family keeps the price they agreed, and money already paid stays in the books of "
+            "the branch that took it. The package, theme and extras must exist at the new "
+            "branch under the same names; if one does not, the screen says which to add in "
+            "Party Setup there. A new invitation card is sent.",
+            "<b>Products &amp; stock</b>: send a quantity of a product from one branch to "
+            "another. It arrives as the same product (matched by SKU, barcode or name); if the "
+            "other branch does not sell it yet, it is added there at the same price. Both "
+            "branches’ stock history show a <b>Branch transfer</b>.",
+            "<b>Staff accounts</b>: move a login to another branch. The person is signed out, "
+            "and from their next sign-in sees only the new branch.",
+            "<b>Enquiries &amp; leads</b>: sent to a branch from Birthday Enquiries and Meta AI "
+            "Ads, which show the Super Admin every branch.",
+        ]),
+        callout("note",
+                "Families are not moved: one family record is shared by every branch, and can "
+                "be found at any of them. Every move is written to both branches’ Audit Logs."),
+    ]
+
+
+def section_24():
+    return [
+        h1("24.  Network passes — buy at one centre, play at any"),
+        *rule(),
+        p("Any pass can be sold as a <b>network pass</b>: for a small extra fee it can be used "
+          "at any Funkey Monkey centre within 30 days, instead of only here, today.", S_LEAD),
+
+        h2("Selling a network pass"),
+        *steps([
+            "On the Ticket Counter, find the family and choose the pass as usual.",
+            "Tick <b>Sell as a network pass</b>. The network fee (per child) is added to the "
+            "bill as its own line.",
+            "Take the payment and issue the tickets. Each says <b>Network pass · use at any "
+            "Funkey Monkey centre</b> with the last date. The parent gets the same on WhatsApp.",
+        ]),
+        p("Play does <b>not</b> start at the sale. If the child plays here today, press "
+          "<b>Check in here now</b> on the ticket."),
+
+        h2("Checking a child in on a network pass"),
+        *steps([
+            "On the Ticket Counter press <b>Network pass check-in</b>.",
+            "Enter the parent’s mobile or the ticket number (TKT-…) and press <b>Find</b>. "
+            "Every network pass of that family appears, whichever branch sold it, with where "
+            "it was bought and how long it is valid.",
+            "Press <b>Check in here</b>. Play starts now, at this branch. If this branch needs "
+            "its own waiver signed first, the link to it appears there; once signed, press "
+            "Check in again.",
+        ]),
+        p("At the gate, scanning the ticket or giving the parent’s mobile works the same way. "
+          "If the number belongs to an ordinary ticket, or to a family with no network pass, "
+          "the screen says so."),
+
+        h2("Rules"),
+        *bullets([
+            "Valid for 30 days from the sale, at every centre.",
+            "Once used at a branch, it can only be used there (exits and re-entries as for any "
+            "ticket); never again at another branch, nor back where it was sold.",
+            "The branch that sold it keeps the money, network fee included. The branch where it "
+            "is used records Rs. 0 for it, and counts anything it sells on top (an extension, "
+            "socks).",
+            "A refund is made against the original sale, in the selling branch’s books.",
+            "Children on a membership play free at their own branch, so they are not sold a "
+            "network pass.",
+        ]),
+        callout("note",
+                "The network fee is set per branch in <b>Waivers &amp; Rules › Network pass fee "
+                "(Rs. per child)</b>, by a manager. The default is Rs. 100."),
+    ]
+
+
+def section_25():
+    return [
+        h1("25.  Birthday invitation cards"),
+        *rule(),
+        p("Every birthday booking gets a ready-made invitation card with the child’s name, "
+          "sent to the family’s WhatsApp for them to forward to their guests.", S_LEAD),
+
+        h2("When a card is sent"),
+        *bullets([
+            "<b>Party Bookings</b>: automatically when the deposit (or full payment) comes in. A "
+            "new card is sent when the party is rescheduled, moved to another branch, or the "
+            "child’s name changes.",
+            "<b>Events &amp; Birthdays › Birthday Party</b>: when the booking is saved with a "
+            "contact number, and again when the date, time, child or design changes.",
+            "Staff can send it again at any time: <b>Send invitation</b> in the booking’s detail "
+            "(Party Bookings), or <b>Send card</b> / <b>Resend card</b> on the booking card "
+            "(Events).",
+        ]),
+
+        h2("What the card shows"),
+        p("“You’re invited!”, the child’s name in large letters, the age they are turning, the "
+          "date, the start and end time, the branch and room, the address, a cake with a "
+          "candle for each year, and RSVP with the parent’s name and number."),
+
+        h2("Three designs"),
+        p("<b>Balloon Party</b>, <b>Jungle Safari</b> and <b>Starry Night</b>. Choose one in the "
+          "booking’s detail (Party Bookings) or in the booking form (Events); small previews "
+          "show each. The design chosen is kept with the booking."),
+
+        h2("The card's link"),
+        p("Each card has its own web page, which the family and their guests can open to see, "
+          "save or share the card. It never leads to the family’s booking or payment page. If "
+          "the party is cancelled, the page says so."),
+        callout("important",
+                "Cards reach WhatsApp only once an approved WhatsApp template named "
+                "<b>party_invitation</b> (an image header, and two text fields: the parent’s name "
+                "and the child’s name) is set up. Until then each card is recorded as sent "
+                "(demo) and can be opened from the booking."),
+    ]
+
+
+def section_26():
+    return [
+        h1("26.  Play & nutrition report at check-out"),
+        *rule(),
+        p("An optional report for the parent at check-out: how the child is growing and how "
+          "their daily habits compare with published guidance, with simple tips, sent to the "
+          "parent’s WhatsApp as a one-page PDF.", S_LEAD),
+
+        h2("Making a report"),
+        *steps([
+            "Check the child out on the Live Floor as usual.",
+            "On <b>Checkout Complete</b> press <b>Play &amp; Nutrition Report</b> (or press "
+            "<b>Done</b> to skip it).",
+            "Ask the parent the questions they can answer. <b>Every question is optional</b>: "
+            "boy or girl, age, height, weight, daily active play, screen time, sleep, fruit and "
+            "vegetables, water, milk, and sugary drinks or junk food. What is on file (name, "
+            "age, boy or girl, today’s play time, and a returning child’s last answers) is "
+            "already filled in. At least one answer is needed.",
+            "Collect the report fee and choose how it was paid (cash, UPI or card).",
+            "Press <b>Collect &amp; send to parent</b>. The result shows how many habits are on "
+            "track, each with a tip. <b>View / print PDF</b> opens the report at the counter.",
+        ]),
+
+        h2("What is checked, and against what"),
+        *table(
+            ["Answer", "Compared with"],
+            [["Height, weight, age, boy or girl", "WHO growth standards (BMI-for-age, from 2 years)"],
+             ["Daily active play", "WHO: 180 min (ages 1–4), 60 min (5–17)"],
+             ["Screen time", "WHO (under 5) and the Indian Academy of Pediatrics (older)"],
+             ["Sleep", "WHO (ages 1–4) and the recommended range for older children"],
+             ["Milk", "ICMR-NIN: about 2 cups (500 ml) a day"],
+             ["Fruit &amp; vegetables, water, junk food", "Widely given guidance (5 a day, plenty of water, treats occasional)"]],
+            [2.4, 4.0],
+        ),
+        p("Only what was answered is checked. Height and weight without the age or boy/girl "
+          "show the BMI as <b>Recorded</b>, without the healthy-range check. A second report "
+          "for the same child shows how much they have grown since the last."),
+        callout("important",
+                "The report is general guidance for a healthy, active child, not a medical "
+                "assessment, and says so on every page. For any concern about growth, weight or "
+                "diet, the parent is advised to see their paediatrician."),
+        callout("note",
+                "The fee is set per branch in <b>Waivers &amp; Rules › Play &amp; nutrition report "
+                "fee</b> (default Rs. 99; 0 makes it free). It is counted in the branch’s play "
+                "takings. Reports reach WhatsApp once an approved template named "
+                "<b>play_report</b> (a document header and the child’s name) is set up."),
+    ]
+
+
 def quick_card():
     """Deliberately sized to one printed page -- it is meant to be pinned up at
     the counter, so nothing here may spill onto a second sheet."""
     return [
-        h1("23.  Quick reference — print this page"),
+        h1("27.  Quick reference — print this page"),
         *rule(space_after=6),
 
         h2("The loops"),
@@ -1946,7 +2150,7 @@ def quick_card():
              ["Café or shop sale, tabs", "Point of Sale"],
              ["Stock in, low stock", "Products &amp; Stock"],
              ["Find a family and everything they bought", "Families"],
-             ["Count the cash drawer", "Transactions → Daily cash reconciliation"],
+             ["Count the cash drawer", "Transactions › Daily cash reconciliation"],
              ["Change my password", "Key icon at the bottom of the menu"]],
             [2.6, 3.4],
         ),
@@ -1961,7 +2165,8 @@ SECTIONS = (
     section_1, section_2, section_3, section_4, section_5, section_6,
     section_7, section_8, section_9, section_10, section_11, section_12,
     section_13, section_14, section_15, section_16, section_17, section_18,
-    section_19, section_20, section_21, section_22, quick_card,
+    section_19, section_20, section_21, section_22, section_23, section_24,
+    section_25, section_26, quick_card,
 )
 
 

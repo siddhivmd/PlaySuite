@@ -101,6 +101,7 @@
 
 {% block scripts_extra %}
 <style>
+  #mBody .is-missing { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .15) !important; border-radius: 8px; }
   .pa-designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .pa-design { border: 2px solid var(--adm-border); border-radius: 10px; background: #fff; padding: 4px; text-align: center;
                font-size: .8rem; font-weight: 600; cursor: pointer; }
@@ -420,7 +421,7 @@ document.querySelectorAll('#actionModal [data-close]').forEach((b) => b.addEvent
 $('mSave').addEventListener('click', async () => {
   if (!modalSave) return;
   $('mSave').disabled = true; $('mError').textContent = '';
-  try { await modalSave(); } catch (e) { $('mError').textContent = e.message; } finally { $('mSave').disabled = false; }
+  try { await modalSave(); } catch (e) { $('mError').textContent = e.message; if (!/^Please fill in/.test(e.message)) showToast(e.message); } finally { $('mSave').disabled = false; }
 });
 const methodPicker = (name, methods, selected) => `<div class="adm-choice-group">${methods.map((m) => `<label class="adm-choice-btn ${m === selected ? 'active' : ''}" style="cursor:pointer"><input type="radio" name="${name}" value="${m}" ${m === selected ? 'checked' : ''} hidden>${fmMethod(m)}</label>`).join('')}</div>`;
 function bindMethodPicker(name) {
@@ -651,7 +652,25 @@ async function newBookingModal(pre) {
     <label class="adm-form-label" for="nPay">Payment now (₹) <span class="fm-page-sub">— enter 0 to reserve the slot for 24 hours without payment</span></label>
     <input type="number" class="adm-form-control" id="nPay" min="0" step="1" value="0">
     <div style="margin-top:8px">${methodPicker('nm', ['cash', 'upi', 'card'], 'cash')}</div></div>`, req ? 'Confirm & send deposit link' : 'Create booking', async () => {
-    if (!pick) throw new Error(isShared(pkgKind(Number($('nbPkg').value))) ? 'Please choose a time in the shared play area.' : 'Please choose a free room and time.');
+    // Everything missing, named at once and outlined, so the button never
+    // looks dead.
+    document.querySelectorAll('#mBody .is-missing').forEach((el) => el.classList.remove('is-missing'));
+    const missing = [];
+    if (!$('nDate').value) missing.push(['nDate', 'Date']);
+    if (!pick) missing.push(['nSlots', isShared(pkgKind(Number($('nbPkg').value))) ? 'Time in the shared play area' : 'Room and time']);
+    if (!req) {
+      if (!$('nParent').value.trim()) missing.push(['nParent', "Parent's name"]);
+      if (!$('nPhone').value.trim()) missing.push(['nPhone', 'Mobile']);
+      if (!$('nChild').value.trim()) missing.push(['nChild', 'Birthday child (for the invitation card)']);
+    }
+    if (missing.length) {
+      missing.forEach(([id]) => { const el = $(id); if (el) el.classList.add('is-missing'); });
+      const first = $(missing[0][0]);
+      if (first) { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (first.focus) first.focus({ preventScroll: true }); }
+      const message = `Please fill in: ${missing.map(([, label]) => label).join(', ')}.`;
+      showToast(message);
+      throw new Error(message);
+    }
     if (req) {
       const booked = await fmSend(`/api/party/requests/${req.id}/confirm`, 'POST', Object.assign(readParty('nb'), {
         date: $('nDate').value, roomId: pick.roomId, slotId: pick.slotId, notes: $('nNotes').value.trim() }));

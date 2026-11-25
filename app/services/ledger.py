@@ -182,6 +182,10 @@ def entries(firm_id, start=None, end=None, customer_id=None):
                 from ..fm_models import Membership
                 m = db.session.get(Membership, p.source_id)
                 ref = (m.membership_number, f"Membership · {m.plan_name} · {m.child_name}") if m else ("", "Membership")
+            elif p.source_type == "play_report":
+                from ..fm_models import PlayReport
+                r = db.session.get(PlayReport, p.source_id)
+                ref = (r.report_number, f"Play & nutrition report · {r.child_name}") if r else ("", "Play report")
             elif p.source_type == "pos_order":
                 o = db.session.get(PosOrder, p.source_id)
                 ref = (o.order_number, "Café & retail" if o and o.channel == "mixed" else
@@ -205,7 +209,7 @@ def entries(firm_id, start=None, end=None, customer_id=None):
                     round(amount - cafe_amt, 2), source=source)
             continue
         # Memberships are play-time revenue (the proposal's "Play time" bill).
-        module = "play" if p.source_type in ("ticket_order", "membership") else "party"
+        module = "play" if p.source_type in ("ticket_order", "membership", "play_report") else "party"
         add(p.created_at, p.kind, module, number, desc, p.customer_id, p.method, p.amount, source=source)
 
     # 2. Play visits from the original check-in screens (not ticket-created)

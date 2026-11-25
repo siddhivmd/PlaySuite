@@ -574,7 +574,25 @@ def network_passes():
                     "state": state, "usedAt": where, "usable": usable, "inside": bool(t.inside)})
     db.session.commit()
     out.sort(key=lambda r: (not r["usable"], r["childName"]))
-    return jsonify(out)
+    return jsonify({"passes": out, "message": _no_network_message(q, digits, firms) if not out else None})
+
+
+def _no_network_message(q, digits, firms):
+    """Why nothing was found: an ordinary ticket, a family with no network
+    pass, or nothing at all -- so the counter can say which."""
+    if q.upper().startswith("TKT"):
+        ticket = GateTicket.query.filter_by(ticket_number=q.upper()).first()
+        if ticket is None:
+            return "No ticket was found with this number. Please check the ticket number."
+        where = firms.get(ticket.firm_id, "the centre that sold it")
+        return (f"{ticket.ticket_number} is a normal {ticket.ticket_type_name} ticket for {ticket.child_name}, "
+                f"bought at {where}. This customer did not buy a network pass, so it can only be used at {where}.")
+    customer = Customer.query.filter_by(phone=digits).first()
+    if customer is None and not GateTicket.query.filter_by(phone=digits).first():
+        return "No customer was found with this mobile number. Please check the number."
+    name = (customer.name if customer and customer.name else "This customer")
+    return (f"{name} ({digits}) did not buy a network pass. A network pass can be sold at the counter: choose a "
+            "pass and tick \"Sell as a network pass\".")
 
 
 @gate_bp.route("/api/gate/scan", methods=["POST"])

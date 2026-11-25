@@ -3,36 +3,197 @@
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
-  <header class="adm-topbar"><div class="adm-topbar-title">Audit log <span class="fm-page-sub">· overrides, reprints, refunds, discounts, price and settings changes</span></div></header>
+  <header class="adm-topbar"><div class="adm-topbar-title">Audit log <span class="fm-page-sub">· who did what, and when: sales, payments, refunds, discounts, price and settings changes</span></div></header>
   <div class="adm-content">
-    <div class="fm-toolbar">
-      <div class="fm-grow"><label class="adm-form-label" for="auQ">Filter</label><input class="adm-form-control" id="auQ" type="search" placeholder="Action, person or detail"></div>
+    <div class="au-toolbar">
+      <div class="au-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <label class="adm-visually-hidden" for="auQ">Search the audit log</label>
+        <input class="adm-form-control" id="auQ" type="search" placeholder="Search actions, people or details">
+      </div>
+      <label class="adm-visually-hidden" for="auWho">Person</label>
+      <select class="adm-form-select au-who" id="auWho"><option value="">Everyone</option></select>
     </div>
-    <div class="adm-table-wrap">
-      <table class="adm-table adm-table-simple">
-        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead>
-        <tbody id="auBody"><tr><td colspan="4" class="adm-table-empty">Loading…</td></tr></tbody>
-      </table>
-    </div>
+    <div class="au-areas" id="auAreas" role="tablist" aria-label="Area"></div>
+    <div id="auBody"><div class="au-empty">Loading…</div></div>
   </div>
 </main>
 {% endblock %}
 {% block scripts_extra %}
+<style>
+  .au-toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .au-search { position: relative; flex: 1 1 320px; max-width: 560px; }
+  .au-search i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--adm-text-secondary, #94a3b8); }
+  .au-search input { padding-left: 40px; height: 44px; border-radius: 12px; }
+  .au-who { max-width: 240px; height: 44px; border-radius: 12px; }
+  .au-areas { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+  .au-area { border: 1px solid var(--adm-border); background: #fff; border-radius: 999px; padding: 6px 14px; font-weight: 600;
+             font-size: .88rem; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .au-area.is-on { background: var(--adm-accent); border-color: var(--adm-accent); color: #fff; }
+  .au-area small { opacity: .75; font-weight: 500; }
+  .au-day { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--adm-text-secondary, #64748b);
+            margin: 18px 0 8px; display: flex; gap: 10px; align-items: center; }
+  .au-day::after { content: ""; flex: 1; border-top: 1px solid var(--adm-border); }
+  .au-list { background: #fff; border: 1px solid var(--adm-border); border-radius: 14px; overflow: hidden; }
+  .au-row { display: grid; grid-template-columns: 72px 40px 1fr; gap: 12px; padding: 12px 16px; align-items: start; }
+  .au-row + .au-row { border-top: 1px solid var(--adm-border); }
+  .au-time { font-size: .85rem; color: var(--adm-text-secondary, #64748b); padding-top: 9px; white-space: nowrap; }
+  .au-icon { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.05rem; }
+  .au-what { min-width: 0; }
+  .au-line { font-size: .95rem; }
+  .au-line strong { font-weight: 700; }
+  .au-ref { font-size: .8rem; color: var(--adm-text-secondary, #64748b); margin-left: 6px; }
+  .au-details { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .au-detail { font-size: .78rem; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px; padding: 2px 8px; max-width: 100%;
+               overflow-wrap: anywhere; }
+  .au-detail b { font-weight: 600; color: var(--adm-text-secondary, #64748b); margin-right: 3px; }
+  .au-empty { text-align: center; padding: 48px 16px; color: var(--adm-text-secondary, #64748b); border: 1px dashed var(--adm-border);
+              border-radius: 14px; background: #fff; }
+  .au-more { display: block; margin: 14px auto 0; }
+  @media (max-width: 640px) { .au-row { grid-template-columns: 36px 1fr; } .au-time { grid-column: 2; padding-top: 0; order: 3; } }
+</style>
 <script>
+// Areas: the first part of an action ("party.payment" -> party), each with a
+// colour and icon, so the log reads at a glance.
+const AREAS = {
+  tickets: { label: 'Tickets & gate', icon: 'bi-ticket-perforated', color: '#2563EB', match: ['ticket', 'ticket_type', 'gate', 'waiver', 'membership', 'package'] },
+  parties: { label: 'Parties', icon: 'bi-balloon-heart', color: '#DB2777', match: ['party', 'enquiry', 'lead', 'event'] },
+  cafe: { label: 'Café & stock', icon: 'bi-cup-hot', color: '#D97706', match: ['pos', 'product', 'stock', 'category'] },
+  money: { label: 'Money', icon: 'bi-cash-coin', color: '#0E7C66', match: ['cash', 'payment', 'refund', 'invoice', 'checkin', 'visit', 'cancellation'] },
+  admin: { label: 'Team & settings', icon: 'bi-gear', color: '#7C3AED', match: ['settings', 'user', 'branch', 'firm', 'holiday', 'happy_hour', 'config'] },
+};
+function areaOf(action) {
+  const head = (action || '').split('.')[0];
+  for (const [key, a] of Object.entries(AREAS)) if (a.match.includes(head)) return key;
+  return 'admin';
+}
+
+// "party.move_branch" -> "Party · move branch"; known ones read as sentences.
+const ACTIONS = {
+  'ticket.discount': 'gave a discount on a ticket sale', 'ticket.void': 'cancelled a ticket',
+  'ticket.network_redeem': 'checked in a network pass', 'ticket_type.create': 'added a pass',
+  'ticket_type.update': 'changed a pass', 'ticket_type.remove': 'took a pass off sale',
+  'party.create': 'booked a party', 'party.payment': 'recorded a party payment', 'party.cancel': 'cancelled a party',
+  'party.reschedule': 'rescheduled a party', 'party.modify': 'changed a party', 'party.complete': 'marked a party completed',
+  'party.reserved_unpaid': 'reserved a party slot without payment', 'party.move_branch': 'moved a party to another branch',
+  'pos.tab_open': 'opened a café tab', 'pos.sale': 'made a café sale', 'pos.refund': 'refunded a café sale',
+  'stock.purchase': 'added stock', 'stock.adjustment': 'adjusted stock', 'stock.transfer_out': 'sent stock to another branch',
+  'stock.transfer_in': 'received stock from another branch', 'product.create': 'added a product',
+  'product.update': 'changed a product', 'product.price_change': 'changed a product price',
+  'cash.reconcile': 'counted the cash drawer', 'branch.create': 'opened a new branch', 'settings.update': 'changed the settings',
+};
+function actionText(action) {
+  if (ACTIONS[action]) return ACTIONS[action];
+  return (action || '').replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const LABELS = { soldAt: 'sold at', usedAt: 'used at', ticketNumber: 'ticket', fromBranch: 'from', toBranch: 'to',
+  stockAfter: 'stock now', orderNumber: 'order', customerId: 'family', number: 'booking', subtotal: 'subtotal' };
+const MONEY = /amount|total|refund|price|subtotal|variance|paid|cost/i;
+function label(key) {
+  return LABELS[key] || key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
+}
+function valueText(key, v) {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'number' && MONEY.test(key)) return fmMoney(v);
+  if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? valueText('', x) : String(x))).join(', ');
+  if (typeof v === 'object') {
+    // A before/after change reads "from → to".
+    if ('from' in v && 'to' in v) return `${valueText(key, v.from)} → ${valueText(key, v.to)}`;
+    return Object.entries(v).map(([k, x]) => `${label(k)} ${valueText(k, x)}`).join(', ');
+  }
+  return String(v);
+}
+function detailsHtml(d) {
+  const entries = Object.entries(d || {});
+  if (!entries.length) return '';
+  return `<div class="au-details">${entries.map(([k, v]) =>
+    `<span class="au-detail"><b>${escapeHtml(label(k))}</b>${escapeHtml(valueText(k, v))}</span>`).join('')}</div>`;
+}
+
+function dayLabel(d) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return day.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
 let all = [];
-function detailText(d) {
-  return Object.entries(d || {}).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ');
-}
-function render() {
+let area = 'all';
+let shown = 100;
+
+function filtered() {
   const q = document.getElementById('auQ').value.trim().toLowerCase();
-  const rows = all.filter((r) => !q || (r.action + r.actorName + detailText(r.details)).toLowerCase().includes(q));
-  document.getElementById('auBody').innerHTML = rows.length ? rows.map((r) => `<tr>
-    <td class="adm-nowrap">${fmDateTime(r.createdAt)}</td><td>${escapeHtml(r.actorName)}</td>
-    <td><span class="fm-tag fm-tag-blue">${escapeHtml(r.action)}</span>${r.entityType ? `<div class="fm-page-sub">${escapeHtml(r.entityType)}${r.entityId ? ' #' + r.entityId : ''}</div>` : ''}</td>
-    <td class="fm-page-sub" style="max-width:520px">${escapeHtml(detailText(r.details))}</td></tr>`).join('')
-    : '<tr><td colspan="4" class="adm-table-empty">Nothing has been recorded yet.</td></tr>';
+  const who = document.getElementById('auWho').value;
+  return all.filter((r) => (area === 'all' || areaOf(r.action) === area)
+    && (!who || r.actorName === who)
+    && (!q || `${r.action} ${actionText(r.action)} ${r.actorName} ${JSON.stringify(r.details || {})}`.toLowerCase().includes(q)));
 }
-document.getElementById('auQ').addEventListener('input', render);
-document.addEventListener('admin-session-ready', async () => { try { all = await fmGet('/api/fm/audit'); render(); } catch (e) { showToast(e.message); } });
+
+function renderAreas() {
+  const counts = {};
+  all.forEach((r) => { const a = areaOf(r.action); counts[a] = (counts[a] || 0) + 1; });
+  const chip = (key, text, icon) => `<button type="button" class="au-area${area === key ? ' is-on' : ''}" data-area="${key}" role="tab" aria-selected="${area === key}">
+    ${icon ? `<i class="bi ${icon}"></i>` : ''}${text} <small>${key === 'all' ? all.length : counts[key] || 0}</small></button>`;
+  document.getElementById('auAreas').innerHTML = chip('all', 'Everything', 'bi-list-ul')
+    + Object.entries(AREAS).map(([key, a]) => chip(key, a.label, a.icon)).join('');
+}
+
+function render() {
+  const rows = filtered();
+  if (!rows.length) {
+    document.getElementById('auBody').innerHTML = `<div class="au-empty"><i class="bi bi-shield-check" style="font-size:2rem;display:block;margin-bottom:6px"></i>${
+      all.length ? 'Nothing matches these filters.' : 'Nothing has been recorded yet.'}</div>`;
+    return;
+  }
+  let html = '';
+  let currentDay = null;
+  rows.slice(0, shown).forEach((r) => {
+    const at = parseUTCDate(r.createdAt);
+    const day = dayLabel(at);
+    if (day !== currentDay) {
+      if (currentDay !== null) html += '</div>';
+      html += `<div class="au-day">${escapeHtml(day)}</div><div class="au-list">`;
+      currentDay = day;
+    }
+    const a = AREAS[areaOf(r.action)];
+    html += `<div class="au-row">
+      <div class="au-time">${at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</div>
+      <div class="au-icon" style="background:${a.color}1a;color:${a.color}"><i class="bi ${a.icon}"></i></div>
+      <div class="au-what">
+        <div class="au-line"><strong>${escapeHtml(r.actorName || 'System')}</strong> ${escapeHtml(actionText(r.action))}
+          ${r.entityType ? `<span class="au-ref">${escapeHtml(r.entityType.replace(/_/g, ' '))}${r.entityId ? ' #' + escapeHtml(r.entityId) : ''}</span>` : ''}</div>
+        ${detailsHtml(r.details)}
+      </div>
+    </div>`;
+  });
+  html += '</div>';
+  if (rows.length > shown) {
+    html += `<button type="button" class="adm-btn adm-btn-secondary au-more" id="auMore">Show ${Math.min(100, rows.length - shown)} more of ${rows.length - shown}</button>`;
+  }
+  document.getElementById('auBody').innerHTML = html;
+  const more = document.getElementById('auMore');
+  if (more) more.addEventListener('click', () => { shown += 100; render(); });
+}
+
+document.getElementById('auQ').addEventListener('input', () => { shown = 100; render(); });
+document.getElementById('auWho').addEventListener('change', () => { shown = 100; render(); });
+document.getElementById('auAreas').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-area]');
+  if (!b) return;
+  area = b.dataset.area; shown = 100;
+  renderAreas(); render();
+});
+document.addEventListener('admin-session-ready', async () => {
+  try {
+    all = await fmGet('/api/fm/audit');
+    const people = [...new Set(all.map((r) => r.actorName).filter(Boolean))].sort();
+    document.getElementById('auWho').innerHTML = '<option value="">Everyone</option>'
+      + people.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    renderAreas(); render();
+  } catch (e) { showToast(e.message); }
+});
 </script>
 {% endblock %}

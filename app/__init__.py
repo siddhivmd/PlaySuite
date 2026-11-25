@@ -258,6 +258,7 @@ def _ensure_schema(app):
         ("party_bookings", "invite_design", "VARCHAR(12) NULL"),
         # Network passes: sold at one centre, used at any (services.gate).
         ("fm_settings", "network_pass_fee", "INT NOT NULL DEFAULT 100"),
+        ("fm_settings", "play_report_fee", "INT NOT NULL DEFAULT 99"),
         ("gate_tickets", "network", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("gate_tickets", "sold_firm_id", "INT NULL"),
         ("gate_tickets", "redeemed_at", "DATETIME NULL"),

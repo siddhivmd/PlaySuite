@@ -161,6 +161,14 @@
           <div><label class="adm-form-label" for="hrMilk">Cups of milk / curd a day</label><input class="adm-form-control" id="hrMilk" type="number" min="0" max="10" step="1" inputmode="numeric"></div>
         </div>
         <div><label class="adm-form-label" for="hrJunk">Sugary drinks / junk food (times a week)</label><input class="adm-form-control" id="hrJunk" type="number" min="0" max="50" step="1" inputmode="numeric"></div>
+        <div id="hrFeeBox" hidden style="border:1px dashed var(--adm-border);border-radius:10px;padding:10px 12px">
+          <div class="adm-fw-600" style="margin-bottom:6px"><i class="bi bi-cash-coin"></i> Report fee <span id="hrFee"></span> · paid by</div>
+          <div class="adm-choice-group" id="hrPay">
+            <button type="button" class="adm-choice-btn" data-value="cash">Cash</button>
+            <button type="button" class="adm-choice-btn" data-value="upi">UPI</button>
+            <button type="button" class="adm-choice-btn" data-value="card">Card</button>
+          </div>
+        </div>
       </div>
       <div id="hrResult" hidden></div>
       <div class="adm-field-error" id="hrError" role="alert"></div>
@@ -724,8 +732,21 @@ function setHealthSex(value) {
 }
 document.getElementById('hrSex').addEventListener('click', (e) => {
   const b = e.target.closest('[data-value]');
-  if (b) setHealthSex(b.dataset.value);
+  if (b) setHealthSex(healthSex === b.dataset.value ? null : b.dataset.value);  // tap again: not known
 });
+let healthFee = 0;
+let healthPay = null;
+function setHealthPay(value) {
+  healthPay = value;
+  document.querySelectorAll('#hrPay [data-value]').forEach((b) => b.classList.toggle('active', b.dataset.value === value));
+}
+document.getElementById('hrPay').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-value]');
+  if (b) setHealthPay(b.dataset.value);
+});
+function saveLabel() {
+  return healthFee > 0 ? `<i class="bi bi-whatsapp"></i> Collect ₹${healthFee} & send to parent` : '<i class="bi bi-whatsapp"></i> Create &amp; send to parent';
+}
 
 async function openHealthReport(visit) {
   healthVisit = visit;
@@ -738,15 +759,26 @@ async function openHealthReport(visit) {
   Object.keys(HR_FIELDS).forEach((id) => { document.getElementById(id).value = id === 'hrAgeMonths' ? '0' : ''; });
   setHealthSex(null);
   document.getElementById('hrLast').hidden = true;
-  document.getElementById('hrIntro').textContent = 'Optional. Ask the parent a few quick questions; the report with tips is sent to their WhatsApp.';
+  document.getElementById('hrIntro').textContent = 'Optional. Every question can be left blank if the parent does not know; the report covers what is filled in, with tips, and is sent to their WhatsApp.';
+  healthFee = 0;
+  setHealthPay(null);
+  document.getElementById('hrFeeBox').hidden = true;
+  restoreHealthActions();
   document.getElementById('healthOverlay').style.display = 'flex';
   const form = await apiGet(`/api/play-reports/form?checkinId=${visit.id}`);
   if (!form || healthVisit !== visit) return;
   Object.entries(HR_FIELDS).forEach(([id, key]) => { if (form[key] != null) document.getElementById(id).value = form[key]; });
   if (form.sex) setHealthSex(form.sex);
+  healthFee = Number(form.fee || 0);
+  if (healthFee > 0) {
+    document.getElementById('hrFee').textContent = `₹${healthFee}`;
+    document.getElementById('hrFeeBox').hidden = false;
+  }
+  document.getElementById('btnHealthSave').innerHTML = saveLabel();
   if (form.last) {
     const last = document.getElementById('hrLast');
-    last.textContent = `Last report (${new Date(form.last.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}): ${form.last.heightCm} cm, ${form.last.weightKg} kg. The habits below are from then; please check them with the parent.`;
+    const lastFacts = [form.last.heightCm != null ? `${form.last.heightCm} cm` : '', form.last.weightKg != null ? `${form.last.weightKg} kg` : ''].filter(Boolean).join(', ');
+    last.textContent = `Last report (${new Date(form.last.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })})${lastFacts ? ': ' + lastFacts : ''}. The habits below are from then; please check them with the parent.`;
     last.hidden = false;
   }
   if (form.playMinutes) document.getElementById('hrIntro').textContent += ` Today's play time (${formatDuration(form.playMinutes)}) is added automatically.`;
@@ -759,7 +791,7 @@ function closeHealthReport() {
 }
 document.getElementById('btnHealthSkip').addEventListener('click', closeHealthReport);
 
-const HR_VERDICT = { good: ['On track', 'fm-tag-green'], watch: ['Could improve', 'fm-tag-yellow'], act: ['Needs attention', 'fm-tag-red'] };
+const HR_VERDICT = { good: ['On track', 'fm-tag-green'], watch: ['Could improve', 'fm-tag-yellow'], act: ['Needs attention', 'fm-tag-red'], info: ['Recorded', 'fm-tag-muted'] };
 
 function showHealthResult(r) {
   document.getElementById('hrForm').hidden = true;
@@ -767,8 +799,8 @@ function showHealthResult(r) {
   const box = document.getElementById('hrResult');
   box.innerHTML = `
     <div style="display:flex;align-items:center;gap:14px;margin-bottom:10px">
-      <div style="font-size:2rem;font-weight:800;color:var(--adm-accent)">${r.score.good}/${r.score.total}</div>
-      <div><div class="adm-fw-600">Healthy habits on track</div><div class="adm-text-secondary">${escapeHtml(sent)}</div></div>
+      <div style="font-size:2rem;font-weight:800;color:var(--adm-accent)">${r.score.total ? `${r.score.good}/${r.score.total}` : '—'}</div>
+      <div><div class="adm-fw-600">${r.score.total ? 'Healthy habits on track' : 'Report created'}</div><div class="adm-text-secondary">${escapeHtml(sent)}${r.fee ? ` · ₹${r.fee} received by ${escapeHtml((r.feeMethod || '').toUpperCase())}` : ''}</div></div>
     </div>
     <div class="adm-form-stack">${r.findings.map((f) => {
       const [label, cls] = HR_VERDICT[f.verdict] || ['', ''];
@@ -792,25 +824,32 @@ function showHealthResult(r) {
 
 function restoreHealthActions() {
   document.getElementById('hrActions').innerHTML = `<button class="adm-btn adm-btn-secondary adm-btn-lg" id="btnHealthSkip">Skip</button>
-    <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnHealthSave"><i class="bi bi-whatsapp"></i> Create &amp; send to parent</button>`;
+    <button class="adm-btn adm-btn-primary adm-btn-lg" id="btnHealthSave">${saveLabel()}</button>`;
   document.getElementById('btnHealthSkip').addEventListener('click', closeHealthReport);
   document.getElementById('btnHealthSave').addEventListener('click', saveHealthReport);
 }
 
 async function saveHealthReport() {
   const errorEl = document.getElementById('hrError');
-  const error = (m) => { errorEl.textContent = m; errorEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); showToast(m); };
+  const error = (m, id) => {
+    errorEl.textContent = m; showToast(m);
+    const el = id ? document.getElementById(id) : errorEl;
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (el.focus) el.focus({ preventScroll: true }); }
+  };
   if (!healthVisit) return;
-  if (!healthSex) return error('Please choose boy or girl: the healthy ranges differ.');
-  const body = { checkinId: healthVisit.id, sex: healthSex };
+  const body = { checkinId: healthVisit.id };
+  if (healthSex) body.sex = healthSex;
+  let answered = 0;
   for (const [id, key] of Object.entries(HR_FIELDS)) {
     const v = document.getElementById(id).value.trim();
-    if (v === '' && id !== 'hrAgeMonths') {
-      const label = document.querySelector(`label[for="${id}"]`);
-      document.getElementById(id).focus();
-      return error(`Please fill in "${label ? label.textContent : key}".`);
-    }
-    body[key] = v === '' ? 0 : Number(v);
+    if (v === '') continue;  // not known: left out of the report
+    body[key] = Number(v);
+    if (id !== 'hrAgeYears' && id !== 'hrAgeMonths') answered += 1;
+  }
+  if (!answered) return error('Please fill in at least one detail (for example height and weight, or daily active play) so the report has something to say.', 'hrHeight');
+  if (healthFee > 0) {
+    if (!healthPay) return error(`Please collect the report fee of ₹${healthFee} and choose how it was paid.`, 'hrFeeBox');
+    body.paymentMethod = healthPay;
   }
   const btn = document.getElementById('btnHealthSave');
   btn.disabled = true;

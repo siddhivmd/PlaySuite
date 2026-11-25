@@ -15,7 +15,7 @@ from tests.conftest import headers, login, make_user
 
 GOOD = {"sex": "boy", "ageYears": 6, "ageMonths": 0, "heightCm": 116, "weightKg": 21, "exerciseMinutes": 75,
         "screenMinutes": 60, "fruitVegServings": 5, "waterGlasses": 7, "milkCups": 2, "junkPerWeek": 1,
-        "sleepHours": 10}
+        "sleepHours": 10, "paymentMethod": "cash"}
 
 
 def _visit(firm, status="checked_out", dob=None, gender=""):
@@ -93,8 +93,9 @@ def test_habits_off_track_get_advice(client, firms, desk):
 
 def test_the_form_is_checked_and_only_after_checkout(client, firms, desk):
     visit = _visit(firms[0])
-    for bad in ({"sex": "x"}, {"ageYears": 0}, {"ageYears": "six"}, {"heightCm": 20}, {"weightKg": ""},
-                {"sleepHours": 30}, {"exerciseMinutes": 1.5}, {"heightCm": 100, "weightKg": 90}):
+    for bad in ({"sex": "x"}, {"ageYears": 0}, {"ageYears": "six"}, {"heightCm": 20}, {"weightKg": "heavy"},
+                {"sleepHours": 30}, {"exerciseMinutes": 1.5}, {"heightCm": 100, "weightKg": 90},
+                {"paymentMethod": ""}, {"paymentMethod": "gold"}):
         r = client.post("/api/play-reports", json={"checkinId": visit.id, **GOOD, **bad}, headers=desk)
         assert r.status_code == 400, bad
     playing = _visit(firms[0], status="checked_in")
@@ -137,3 +138,54 @@ def test_with_whatsapp_set_up_the_pdf_is_sent_as_a_document(client, app, firms, 
     args, kwargs = send.call_args
     assert args[1] == "play_report" and kwargs["params"] == ["Aarav"] and kwargs["header"]["type"] == "document"
     assert db.session.get(PlayReport, data["id"]).sent_status == "sent"
+
+
+def test_every_answer_is_optional_and_the_report_covers_what_is_known(client, firms, desk):
+    visit = _visit(firms[0])
+    nothing = client.post("/api/play-reports", json={"checkinId": visit.id, "paymentMethod": "cash"}, headers=desk)
+    assert nothing.status_code == 400 and "at least one detail" in nothing.get_json()["error"]
+    # Only height and weight: a BMI, recorded but not judged without age and boy/girl.
+    r = client.post("/api/play-reports", json={"checkinId": visit.id, "heightCm": 116, "weightKg": 21,
+                                               "paymentMethod": "upi"}, headers=desk)
+    assert r.status_code == 201, r.get_json()
+    data = r.get_json()
+    assert [f["key"] for f in data["findings"]] == ["weight"] and data["findings"][0]["verdict"] == "info"
+    assert data["score"] == {"good": 0, "total": 0} and data["bmiStatus"] is None
+    assert client.get(data["pdfUrl"], headers=desk).status_code == 200
+    # Only habits: each one judged, no weight check.
+    habits = client.post("/api/play-reports", json={"checkinId": visit.id, "exerciseMinutes": 90, "sleepHours": 7,
+                                                    "paymentMethod": "card"}, headers=desk).get_json()
+    assert {f["key"]: f["verdict"] for f in habits["findings"]} == {"activity": "good", "sleep": "act"}
+    assert habits["score"] == {"good": 1, "total": 2}
+
+
+def test_the_report_fee_is_collected_and_counted_as_play_takings(client, firms, desk):
+    from app.fm_models import Payment
+    from app.services import ledger
+
+    visit = _visit(firms[0])
+    form = client.get(f"/api/play-reports/form?checkinId={visit.id}", headers=desk).get_json()
+    assert form["fee"] == 99
+    no_method = {k: v for k, v in GOOD.items() if k != "paymentMethod"}
+    refused = client.post("/api/play-reports", json={"checkinId": visit.id, **no_method}, headers=desk)
+    assert refused.status_code == 400 and "99" in refused.get_json()["error"]
+    data = client.post("/api/play-reports", json={"checkinId": visit.id, **GOOD}, headers=desk).get_json()
+    assert data["fee"] == 99 and data["feeMethod"] == "cash"
+    payment = Payment.query.filter_by(source_type="play_report", source_id=data["id"]).one()
+    assert float(payment.amount) == 99 and payment.method == "cash" and payment.firm_id == firms[0].id
+    start, end = ledger.ist_bounds(datetime.utcnow().date() - timedelta(days=1), datetime.utcnow().date() + timedelta(days=1))
+    rows = [r for r in ledger.entries(firms[0].id, start, end) if r.get("reference") == data["reportNumber"]]
+    assert rows and rows[0]["module"] == "play" and "Play & nutrition report" in rows[0]["description"]
+
+
+def test_a_free_report_needs_no_payment(client, firms, desk):
+    from app.fm_models import FmSettings, Payment
+    from app.services.fm_common import get_settings
+
+    get_settings(firms[0].id)
+    FmSettings.query.filter_by(firm_id=firms[0].id).update({FmSettings.play_report_fee: 0})
+    db.session.commit()
+    visit = _visit(firms[0])
+    no_method = {k: v for k, v in GOOD.items() if k != "paymentMethod"}
+    data = client.post("/api/play-reports", json={"checkinId": visit.id, **no_method}, headers=desk).get_json()
+    assert data["fee"] is None and Payment.query.filter_by(source_type="play_report").count() == 0

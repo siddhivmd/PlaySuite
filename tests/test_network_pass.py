@@ -164,3 +164,22 @@ def test_an_expired_network_pass_is_refused_and_a_refund_goes_to_the_seller(clie
     db.session.commit()
     refund = Payment.query.filter_by(kind="refund").one()
     assert refund.firm_id == fkm.id
+
+
+def test_the_check_in_search_says_when_a_customer_has_no_network_pass(client, fkm, staff):  # noqa: F811
+    sell(client, staff, fkm)  # an ordinary pass
+    ticket = GateTicket.query.one()
+    data = client.get(f"/api/network-passes?q={ticket.ticket_number}", headers=staff).get_json()
+    assert data["passes"] == [] and "did not buy a network pass" in data["message"]
+    assert ticket.ticket_type_name in data["message"] and fkm.name in data["message"]
+    by_phone = client.get(f"/api/network-passes?q={ticket.phone}", headers=staff).get_json()
+    assert by_phone["passes"] == [] and "Rahul Sharma" in by_phone["message"]
+    assert "did not buy a network pass" in by_phone["message"]
+    nobody = client.get("/api/network-passes?q=9000000001", headers=staff).get_json()
+    assert "No customer was found" in nobody["message"]
+    unknown = client.get("/api/network-passes?q=TKT-NOPE-1", headers=staff).get_json()
+    assert "No ticket was found" in unknown["message"]
+    # A family that did buy one gets the passes and no message.
+    sell(client, staff, fkm, phone="9811100022", kids=("Kabir",), network=True)
+    found = client.get("/api/network-passes?q=9811100022", headers=staff).get_json()
+    assert len(found["passes"]) == 1 and found["message"] is None

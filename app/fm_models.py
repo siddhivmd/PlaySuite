@@ -54,6 +54,8 @@ class FmSettings(db.Model):
     # What a pass costs extra, per child, to be sold as a network pass: usable
     # at any Funkey Monkey centre for 30 days (ticketing.quote, gate).
     network_pass_fee = db.Column(db.Integer, nullable=False, default=100)
+    # What the kid's play & nutrition report costs (0: free).
+    play_report_fee = db.Column(db.Integer, nullable=False, default=99)
     # Re-entry: out and back in, while play time is left, at most this often.
     reentry_allowed = db.Column(db.Boolean, nullable=False, default=True)
     max_reentries = db.Column(db.Integer, nullable=False, default=2)
@@ -111,6 +113,7 @@ class FmSettings(db.Model):
             "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
             "networkPassFee": self.network_pass_fee if self.network_pass_fee is not None else 100,
+            "playReportFee": self.play_report_fee if self.play_report_fee is not None else 99,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
             "playCapacity": self.play_capacity,
@@ -1204,21 +1207,24 @@ class PlayReport(db.Model):
     child_name = db.Column(db.String(200), nullable=False)
     parent_name = db.Column(db.String(200), nullable=False, default="")
     phone = db.Column(db.String(30), nullable=False, default="")
-    sex = db.Column(db.String(6), nullable=False)               # boy | girl
-    age_months = db.Column(db.Integer, nullable=False)
-    height_cm = db.Column(db.Numeric(5, 1), nullable=False)
-    weight_kg = db.Column(db.Numeric(5, 1), nullable=False)
+    sex = db.Column(db.String(6), nullable=True)               # boy | girl
+    age_months = db.Column(db.Integer, nullable=True)
+    height_cm = db.Column(db.Numeric(5, 1), nullable=True)
+    weight_kg = db.Column(db.Numeric(5, 1), nullable=True)
     play_minutes = db.Column(db.Integer, nullable=True)         # today's visit
-    exercise_minutes = db.Column(db.Integer, nullable=False)    # active play a day
-    screen_minutes = db.Column(db.Integer, nullable=False)      # screen time a day
-    fruit_veg_servings = db.Column(db.Integer, nullable=False)  # a day
-    water_glasses = db.Column(db.Integer, nullable=False)       # a day
-    milk_cups = db.Column(db.Integer, nullable=False)           # a day
-    junk_per_week = db.Column(db.Integer, nullable=False)       # sugary drinks / junk food, times a week
-    sleep_hours = db.Column(db.Numeric(3, 1), nullable=False)   # a night
-    bmi = db.Column(db.Numeric(5, 2), nullable=False)
+    exercise_minutes = db.Column(db.Integer, nullable=True)    # active play a day
+    screen_minutes = db.Column(db.Integer, nullable=True)      # screen time a day
+    fruit_veg_servings = db.Column(db.Integer, nullable=True)  # a day
+    water_glasses = db.Column(db.Integer, nullable=True)       # a day
+    milk_cups = db.Column(db.Integer, nullable=True)           # a day
+    junk_per_week = db.Column(db.Integer, nullable=True)       # sugary drinks / junk food, times a week
+    sleep_hours = db.Column(db.Numeric(3, 1), nullable=True)   # a night
+    bmi = db.Column(db.Numeric(5, 2), nullable=True)
     bmi_z = db.Column(db.Numeric(5, 2), nullable=True)
-    bmi_status = db.Column(db.String(30), nullable=False)
+    bmi_status = db.Column(db.String(30), nullable=True)
+    # The report fee (Waivers & Rules > play report fee), if one was taken.
+    fee_amount = db.Column(db.Numeric(10, 2), nullable=True)
+    fee_method = db.Column(db.String(10), nullable=True)
     sent_status = db.Column(db.String(12), nullable=True)       # simulated | queued | sent | failed
     sent_at = db.Column(db.DateTime, nullable=True)
     whatsapp_message_id = db.Column(db.String(64), nullable=True)

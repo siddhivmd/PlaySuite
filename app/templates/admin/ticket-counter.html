@@ -668,8 +668,14 @@ async function findNetworkPasses() {
   $('npList').innerHTML = '<div class="fm-empty">Searching…</div>';
   const { ok, data } = await apiSend(`/api/network-passes?q=${encodeURIComponent(q)}`, 'GET');
   if (!ok) { $('npList').innerHTML = ''; $('npError').textContent = (data && data.error) || 'Could not search. Please try again.'; return; }
-  if (!data.length) { $('npList').innerHTML = '<div class="fm-empty">No network passes were found for this number.</div>'; return; }
-  $('npList').innerHTML = data.map((t) => {
+  const passes = Array.isArray(data) ? data : (data.passes || []);
+  if (!passes.length) {
+    // Why there is nothing to check in: an ordinary ticket, or no network pass bought.
+    $('npList').innerHTML = `<div role="status" style="border:1px solid #fde68a;background:#fffbeb;color:#92400e;border-radius:10px;padding:10px 12px">
+      <i class="bi bi-info-circle"></i> ${escapeHtml(data.message || 'No network passes were found for this number.')}</div>`;
+    return;
+  }
+  $('npList').innerHTML = passes.map((t) => {
     const status = t.usable ? `<span class="fm-tag fm-tag-green">Ready to use</span>`
       : `<span class="fm-tag fm-tag-muted">${escapeHtml(NP_STATE[t.state] || t.state)}${t.state === 'used_elsewhere' ? ' ' + escapeHtml(t.usedAt) : ''}</span>`;
     return `<div style="border:1px solid var(--adm-border);border-radius:10px;padding:10px 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
