@@ -48,7 +48,8 @@ def test_firm_picker_is_admin_only_and_skips_its_own_gate(client):
     body = client.get("/admin/select-firm").get_data(as_text=True)
     assert "window.__PAGE_ROLES = ['super_admin']" in body
     assert "window.__PAGE_SKIP_FIRM_GATE = true" in body
-    assert "/api/firms" in body
+    # The All Branches home: every branch's numbers, outside any one branch.
+    assert "/api/branches/summary" in body
     # It must not pull in the sidebar shell — there is nothing to scope yet.
     assert "adm-sidebar" not in body
 
