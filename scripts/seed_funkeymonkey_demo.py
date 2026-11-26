@@ -556,47 +556,6 @@ class Demo:
             sold += len(kids)
         print(f"  {sold} network passes sold ({pass_name} + network fee), ready to use at any centre")
 
-    def play_reports(self):
-        """Play & nutrition reports filled in at check-out for a few kids, one
-        of them twice (a month apart) so the growth comparison shows."""
-        from app.fm_models import PlayReport
-        from app.models import CheckinSession
-
-        visits = (CheckinSession.query.filter_by(firm_id=self.firm.id, status="checked_out")
-                  .order_by(CheckinSession.check_out_time.desc()).all())
-        seen, picked = set(), []
-        for v in visits:
-            if v.child_id not in seen:
-                seen.add(v.child_id)
-                picked.append(v)
-            if len(picked) == 5:
-                break
-        answers = [
-            # sex, age y, cm, kg, active, screen, fruit&veg, water, milk, junk, sleep
-            ("boy", 7, 122, 23, 70, 90, 5, 7, 2, 1, 10),
-            ("girl", 5, 108, 17.5, 150, 45, 3, 5, 2, 3, 11),
-            ("boy", 9, 133, 36, 30, 200, 2, 4, 1, 6, 8),
-            ("girl", 6, 115, 19, 60, 120, 4, 6, 3, 2, 9.5),
-            ("boy", 4, 102, 16, 190, 30, 5, 5, 2, 1, 11),
-        ]
-        made = 0
-        for visit, (sex, age, cm, kg, active, screen, fv, water, milk, junk, sleep) in zip(picked, answers):
-            body = {"checkinId": visit.id, "sex": sex, "ageYears": age, "ageMonths": 0, "heightCm": cm,
-                    "weightKg": kg, "exerciseMinutes": active, "screenMinutes": screen, "fruitVegServings": fv,
-                    "waterGlasses": water, "milkCups": milk, "junkPerWeek": junk, "sleepHours": sleep,
-                    "paymentMethod": "upi"}
-            report = self.call("POST", "/api/play-reports", "staff", body)
-            made += 1
-            if made == 1:
-                # The same child a month earlier: 1.5 cm shorter, 0.6 kg lighter.
-                earlier = self.call("POST", "/api/play-reports", "staff",
-                                    dict(body, heightCm=cm - 1.5, weightKg=kg - 0.6, exerciseMinutes=45))
-                row = db.session.get(PlayReport, earlier["id"])
-                row.created_at = db.session.get(PlayReport, report["id"]).created_at - timedelta(days=31)
-                db.session.commit()
-                made += 1
-        print(f"  {made} play & nutrition reports (sent on WhatsApp, simulated)")
-
     def birthday_events(self):
         """Birthday Party bookings on Events & Birthdays, each sending its
         invitation card with the child's name to the contact's WhatsApp
@@ -701,7 +660,6 @@ def main():
     demo.today_floor()
     demo.parties()
     demo.birthday_events()
-    demo.play_reports()
     demo.children_birthdays()
     demo.network_passes()
     demo.hour_packages()

@@ -2064,60 +2064,11 @@ def section_25():
     ]
 
 
-def section_26():
-    return [
-        h1("26.  Play & nutrition report at check-out"),
-        *rule(),
-        p("An optional report for the parent at check-out: how the child is growing and how "
-          "their daily habits compare with published guidance, with simple tips, sent to the "
-          "parent’s WhatsApp as a one-page PDF.", S_LEAD),
-
-        h2("Making a report"),
-        *steps([
-            "Check the child out on the Live Floor as usual.",
-            "On <b>Checkout Complete</b> press <b>Play &amp; Nutrition Report</b> (or press "
-            "<b>Done</b> to skip it).",
-            "Ask the parent the questions they can answer. <b>Every question is optional</b>: "
-            "boy or girl, age, height, weight, daily active play, screen time, sleep, fruit and "
-            "vegetables, water, milk, and sugary drinks or junk food. What is on file (name, "
-            "age, boy or girl, today’s play time, and a returning child’s last answers) is "
-            "already filled in. At least one answer is needed.",
-            "Collect the report fee and choose how it was paid (cash, UPI or card).",
-            "Press <b>Collect &amp; send to parent</b>. The result shows how many habits are on "
-            "track, each with a tip. <b>View / print PDF</b> opens the report at the counter.",
-        ]),
-
-        h2("What is checked, and against what"),
-        *table(
-            ["Answer", "Compared with"],
-            [["Height, weight, age, boy or girl", "WHO growth standards (BMI-for-age, from 2 years)"],
-             ["Daily active play", "WHO: 180 min (ages 1–4), 60 min (5–17)"],
-             ["Screen time", "WHO (under 5) and the Indian Academy of Pediatrics (older)"],
-             ["Sleep", "WHO (ages 1–4) and the recommended range for older children"],
-             ["Milk", "ICMR-NIN: about 2 cups (500 ml) a day"],
-             ["Fruit &amp; vegetables, water, junk food", "Widely given guidance (5 a day, plenty of water, treats occasional)"]],
-            [2.4, 4.0],
-        ),
-        p("Only what was answered is checked. Height and weight without the age or boy/girl "
-          "show the BMI as <b>Recorded</b>, without the healthy-range check. A second report "
-          "for the same child shows how much they have grown since the last."),
-        callout("important",
-                "The report is general guidance for a healthy, active child, not a medical "
-                "assessment, and says so on every page. For any concern about growth, weight or "
-                "diet, the parent is advised to see their paediatrician."),
-        callout("note",
-                "The fee is set per branch in <b>Waivers &amp; Rules › Play &amp; nutrition report "
-                "fee</b> (default Rs. 99; 0 makes it free). It is counted in the branch’s play "
-                "takings. Reports reach WhatsApp once an approved template named "
-                "<b>play_report</b> (a document header and the child’s name) is set up."),
-    ]
-
-
 def quick_card():
     """Deliberately sized to one printed page -- it is meant to be pinned up at
     the counter, so nothing here may spill onto a second sheet."""
     return [
-        h1("27.  Quick reference — print this page"),
+        h1("26.  Quick reference — print this page"),
         *rule(space_after=6),
 
         h2("The loops"),
@@ -2166,7 +2117,7 @@ SECTIONS = (
     section_7, section_8, section_9, section_10, section_11, section_12,
     section_13, section_14, section_15, section_16, section_17, section_18,
     section_19, section_20, section_21, section_22, section_23, section_24,
-    section_25, section_26, quick_card,
+    section_25, quick_card,
 )
 
 

@@ -54,7 +54,8 @@ class FmSettings(db.Model):
     # What a pass costs extra, per child, to be sold as a network pass: usable
     # at any Funkey Monkey centre for 30 days (ticketing.quote, gate).
     network_pass_fee = db.Column(db.Integer, nullable=False, default=100)
-    # What the kid's play & nutrition report costs (0: free).
+    # No longer used: the play & nutrition report at check-out was removed;
+    # the column stays so existing databases keep working.
     play_report_fee = db.Column(db.Integer, nullable=False, default=99)
     # Re-entry: out and back in, while play time is left, at most this often.
     reentry_allowed = db.Column(db.Boolean, nullable=False, default=True)
@@ -113,7 +114,6 @@ class FmSettings(db.Model):
             "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
             "networkPassFee": self.network_pass_fee if self.network_pass_fee is not None else 100,
-            "playReportFee": self.play_report_fee if self.play_report_fee is not None else 99,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
             "playCapacity": self.play_capacity,
@@ -1190,11 +1190,9 @@ class PartyRequest(db.Model):
 
 
 class PlayReport(db.Model):
-    """A kid's play & nutrition report, filled in (optionally) at check-out
-    and sent to the parent's WhatsApp as a PDF (services.play_reports).
-
-    The answers are kept as given, with the BMI and its WHO z-score worked out
-    at the time, so a later visit's report can show how the child has grown."""
+    """Retired: the kid's play & nutrition report at check-out was removed.
+    Kept as a model so existing databases and historical ledger rows continue
+    to resolve without breaking."""
     __tablename__ = "play_reports"
     __table_args__ = (db.Index("ix_play_reports_child", "child_id", "created_at"),)
 
