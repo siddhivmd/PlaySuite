@@ -8,7 +8,7 @@ from flask import Blueprint, Response, g, jsonify, request
 from ..extensions import db
 from ..models import BirthdayNotice, Event, Firm
 from ..security import firm_required, role_required
-from ..services import background, birthdays, notifications, whatsapp_budget
+from ..services import background, birthdays, invitations, notifications, whatsapp_budget
 from ..services.defaults import get_or_create_system_config
 from ..services.payments import ERROR as PAYMENT_METHOD_ERROR, PAYMENT_METHODS, SplitAmountError, read_upi_amount, split_upi
 from ..services.receipts import build_event_receipt_pdf
@@ -90,10 +90,55 @@ def _read_event(data, event=None):
             event.upi_amount = split_upi(event.payment_method, read_upi_amount(data), float(event.amount or 0))
         except SplitAmountError as exc:
             return None, str(exc)
-    for label, value in (("Title", event.title), ("Contact name", event.contact_name), ("Notes", event.notes)):
+    # The birthday child, for the invitation card (services.invitations).
+    if "childName" in data:
+        child = (data.get("childName") or "").strip() if isinstance(data.get("childName"), (str, type(None))) else None
+        if child is None or len(child) > 120:
+            return None, "Please enter the birthday child's name in up to 120 characters."
+        event.child_name = child or None
+    if "childAge" in data:
+        age = data.get("childAge")
+        if age in (None, ""):
+            event.child_age = None
+        elif isinstance(age, bool) or not str(age).strip().isdigit() or not 1 <= int(str(age).strip()) <= 18:
+            return None, "Please enter the child's new age as a whole number from 1 to 18, or leave it blank."
+        else:
+            event.child_age = int(str(age).strip())
+    if "startTime" in data:
+        start = (data.get("startTime") or "").strip() if isinstance(data.get("startTime"), (str, type(None))) else None
+        if start:
+            try:
+                start = datetime.strptime(start, "%H:%M").strftime("%H:%M")
+            except ValueError:
+                start = None
+            if start is None:
+                return None, "Please choose a valid party start time."
+        elif start is None:
+            return None, "Please choose a valid party start time."
+        event.start_time = start or None
+    if "inviteDesign" in data:
+        try:
+            invitations.choose_design(event, data.get("inviteDesign"))
+        except invitations.DesignError as exc:
+            return None, str(exc)
+    for label, value in (("Title", event.title), ("Contact name", event.contact_name), ("Notes", event.notes),
+                         ("Child's name", event.child_name)):
         if has_markup_chars(value):
             return None, markup_chars_error(label)
     return event, None
+
+
+def _out(event):
+    data = event.to_dict()
+    if event.category == "birthday_party":
+        data["invitation"] = invitations.summary("event", event)
+    return data
+
+
+# What the invitation card shows: a change to any of it sends a new one.
+def _card_state(event):
+    return (event.category, event.title, event.event_date, event.start_time, event.child_name, event.child_age,
+            event.contact_name, event.contact_phone, event.invite_design)
 
 
 @events_bp.route("", methods=["GET"])
@@ -105,7 +150,7 @@ def list_events():
     if category:
         query = query.filter_by(category=category)
     rows = query.order_by(Event.event_date.desc(), Event.id.desc()).all()
-    return jsonify([r.to_dict() for r in rows])
+    return jsonify([_out(r) for r in rows])
 
 
 @events_bp.route("", methods=["POST"])
@@ -117,6 +162,10 @@ def create_event():
         return jsonify({"error": error}), 400
     event.receipt_number = _next_receipt_number(db.session.get(Firm, g.firm_id))
     db.session.add(event)
+    db.session.flush()
+    # A birthday party: the invitation card with the child's name, to the
+    # contact number on WhatsApp, for the family to forward to their guests.
+    invitations.queue_for_event(event, "booked")
     db.session.commit()
     # The receipt to the contact number on WhatsApp, where this zone sends
     # receipts automatically -- in the background, after the booking has
@@ -124,7 +173,7 @@ def create_event():
     if get_or_create_system_config(g.firm_id).whatsapp_receipts and (event.contact_phone or "").strip():
         event.receipt_queued = True
         background.run_soon(_send_receipt_job, event.id)
-    return jsonify(event.to_dict()), 201
+    return jsonify(_out(event)), 201
 
 
 def send_receipt_on_whatsapp(event):
@@ -176,7 +225,30 @@ def send_receipt(event_id):
         db.session.rollback()
         return jsonify({"error": error}), 409
     db.session.commit()
-    return jsonify(event.to_dict())
+    return jsonify(_out(event))
+
+
+@events_bp.route("/<int:event_id>/send-invitation", methods=["POST"])
+@role_required("super_admin", "manager", "staff")
+@firm_required
+def send_invitation(event_id):
+    """Sends the birthday invitation card to the contact number (again)."""
+    event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
+    if not event:
+        return jsonify({"error": "This booking could not be found. Please refresh the page and try again."}), 404
+    if event.category != "birthday_party":
+        return jsonify({"error": "Invitation cards are for Birthday Party bookings."}), 400
+    if not (event.child_name or event.title or "").strip():
+        return jsonify({"error": "Please add the birthday child's name to the booking first."}), 400
+    if not (event.contact_phone or "").strip():
+        return jsonify({"error": "Please add the contact number to send the invitation on WhatsApp."}), 400
+    try:
+        invitations.choose_design(event, (request.get_json(silent=True) or {}).get("design"))
+    except invitations.DesignError as exc:
+        return jsonify({"error": str(exc)}), 400
+    invitations.queue_for_event(event, "sent by staff")
+    db.session.commit()
+    return jsonify(_out(event))
 
 
 def _next_receipt_number(firm):
@@ -210,12 +282,16 @@ def update_event(event_id):
     event = Event.query.filter_by(id=event_id, firm_id=g.firm_id).first()
     if not event:
         return jsonify({"error": "This booking could not be found. Please refresh the page and try again."}), 404
-    event, error = _read_event(request.get_json(silent=True) or {}, event)
+    data = request.get_json(silent=True) or {}
+    before = _card_state(event)
+    event, error = _read_event(data, event)
     if error:
         db.session.rollback()
         return jsonify({"error": error}), 400
+    if _card_state(event) != before and event.category == "birthday_party":
+        invitations.queue_for_event(event, "details changed")
     db.session.commit()
-    return jsonify(event.to_dict())
+    return jsonify(_out(event))
 
 
 @events_bp.route("/<int:event_id>", methods=["DELETE"])

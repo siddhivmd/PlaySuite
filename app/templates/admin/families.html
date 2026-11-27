@@ -7,40 +7,113 @@
     <div class="adm-topbar-title">Families <span class="fm-page-sub">· one account per mobile number</span></div>
   </header>
   <div class="adm-content">
-    <div class="fm-toolbar">
-      <div class="fm-grow">
-        <label class="adm-form-label" for="famSearch">Search by name, mobile number, child's name, ticket or booking number</label>
-        <input type="search" class="adm-form-control" id="famSearch" placeholder="e.g. 98765 43210, Aarav, TKT-FKM-…, FM-K7P3Q" autocomplete="off">
+    <div class="fa-toolbar">
+      <div class="fa-search">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <label class="adm-visually-hidden" for="famSearch">Search by name, mobile number, child's name, ticket or booking number</label>
+        <input type="search" class="adm-form-control" id="famSearch" placeholder="Search by parent, mobile, child, ticket (TKT-…) or booking number" autocomplete="off">
+      </div>
+      <div class="adm-choice-group fa-filter" id="famFilter">
+        <button type="button" class="adm-choice-btn active" data-filter="all">All</button>
+        <button type="button" class="adm-choice-btn" data-filter="tab">Open café tab</button>
       </div>
     </div>
-    <div class="adm-table-wrap">
-      <table class="adm-table adm-table-simple">
-        <thead><tr><th>Parent</th><th>Mobile</th><th>Children</th><th class="fm-num">Spent here</th><th class="fm-num">Open tab</th><th></th></tr></thead>
-        <tbody id="famBody"><tr><td colspan="6" class="adm-table-empty">Loading…</td></tr></tbody>
-      </table>
-    </div>
+    <div class="fa-stats" id="famStats"></div>
+    <div class="fa-grid" id="famBody"><div class="fa-empty">Loading…</div></div>
   </div>
 </main>
 {% endblock %}
 {% block scripts_extra %}
+<style>
+  .fa-filter { display: inline-flex; gap: 6px; flex: 0 0 auto; }
+  .fa-filter .adm-choice-btn { flex: 0 0 auto; min-height: 0; padding: 8px 16px; font-size: .9rem; border-radius: 10px; white-space: nowrap; }
+  .fa-toolbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+  .fa-search { position: relative; flex: 1 1 320px; max-width: 560px; }
+  .fa-search i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--adm-text-secondary, #94a3b8); }
+  .fa-search input { padding-left: 40px; height: 46px; border-radius: 12px; }
+  .fa-stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .fa-stat { background: #fff; border: 1px solid var(--adm-border); border-radius: 12px; padding: 10px 16px; min-width: 150px; }
+  .fa-stat strong { display: block; font-size: 1.35rem; }
+  .fa-stat span { font-size: .8rem; color: var(--adm-text-secondary, #64748b); }
+  .fa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+  .fa-card { display: flex; flex-direction: column; gap: 10px; background: #fff; border: 1px solid var(--adm-border); border-radius: 14px;
+             padding: 14px 16px; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
+  .fa-card:hover, .fa-card:focus-visible { border-color: var(--adm-accent); box-shadow: 0 4px 16px rgba(15, 23, 42, .08); outline: none; }
+  .fa-head { display: flex; gap: 12px; align-items: center; }
+  .fa-avatar { flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+               font-weight: 800; color: #fff; font-size: .95rem; }
+  .fa-name { font-weight: 700; font-size: 1.02rem; line-height: 1.2; }
+  .fa-phone { font-size: .85rem; color: var(--adm-text-secondary, #64748b); }
+  .fa-kids { display: flex; gap: 6px; flex-wrap: wrap; min-height: 26px; }
+  .fa-kid { font-size: .8rem; background: var(--adm-accent-soft, #e6f4f1); color: var(--adm-accent); border-radius: 999px; padding: 3px 10px; font-weight: 600; }
+  .fa-kid small { font-weight: 500; opacity: .8; }
+  .fa-nokids { font-size: .8rem; color: var(--adm-text-secondary, #94a3b8); }
+  .fa-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px dashed var(--adm-border); padding-top: 8px; }
+  .fa-spent small { display: block; font-size: .72rem; color: var(--adm-text-secondary, #64748b); text-transform: uppercase; letter-spacing: .4px; }
+  .fa-spent strong { font-size: 1.05rem; }
+  .fa-tab { font-size: .78rem; font-weight: 700; background: #fef3c7; color: #92400e; border-radius: 999px; padding: 3px 10px; }
+  .fa-open { font-size: .85rem; font-weight: 600; color: var(--adm-accent); }
+  .fa-empty { grid-column: 1 / -1; text-align: center; padding: 48px 16px; color: var(--adm-text-secondary, #64748b);
+              border: 1px dashed var(--adm-border); border-radius: 14px; background: #fff; }
+</style>
 <script>
 const searchEl = document.getElementById('famSearch');
+const AVATAR_COLORS = ['#0E7C66', '#2563EB', '#D97706', '#DB2777', '#7C3AED', '#0891B2', '#65A30D', '#DC2626'];
 let timer = null;
+let families = [];
+let filter = 'all';
+
+function initials(name) {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+function render() {
+  const q = searchEl.value.trim();
+  const rows = filter === 'tab' ? families.filter((f) => f.openTab > 0) : families;
+  const tabs = families.filter((f) => f.openTab > 0);
+  const kids = families.reduce((n, f) => n + f.kids.length, 0);
+  document.getElementById('famStats').innerHTML = `
+    <div class="fa-stat"><strong>${families.length}</strong><span>${q ? 'families found' : 'recent families'}</span></div>
+    <div class="fa-stat"><strong>${kids}</strong><span>children</span></div>
+    <div class="fa-stat"><strong>${tabs.length}</strong><span>with an open café tab${tabs.length ? ` · ${fmMoney(tabs.reduce((n, f) => n + f.openTab, 0))}` : ''}</span></div>`;
+  document.getElementById('famBody').innerHTML = rows.length ? rows.map((f) => {
+    const name = formatParentName(f.name, f.phone, 'Parent');
+    const color = AVATAR_COLORS[f.id % AVATAR_COLORS.length];
+    const kidsHtml = (f.kidsDetail || f.kids.map((k) => ({ name: k }))).map((k) =>
+      `<span class="fa-kid">${escapeHtml(k.name)}${k.age != null ? ` <small>${escapeHtml(k.age)}y</small>` : ''}</span>`).join('');
+    return `<a class="fa-card" href="/admin/families/${f.id}" aria-label="Open ${escapeHtml(name)}'s family profile">
+      <div class="fa-head">
+        <div class="fa-avatar" style="background:${color}">${escapeHtml(initials(name))}</div>
+        <div style="min-width:0"><div class="fa-name">${escapeHtml(name)}</div><div class="fa-phone"><i class="bi bi-telephone"></i> ${escapeHtml(f.phone)}</div></div>
+      </div>
+      <div class="fa-kids">${kidsHtml || '<span class="fa-nokids">No children on file</span>'}</div>
+      <div class="fa-foot">
+        <div class="fa-spent"><small>Spent here</small><strong>${fmMoney(f.spent)}</strong></div>
+        ${f.openTab ? `<span class="fa-tab"><i class="bi bi-cup-hot"></i> Tab ${fmMoney(f.openTab)}</span>` : ''}
+        <span class="fa-open">Open <i class="bi bi-chevron-right"></i></span>
+      </div>
+    </a>`;
+  }).join('') : `<div class="fa-empty"><i class="bi bi-people" style="font-size:2rem;display:block;margin-bottom:6px"></i>${
+    filter === 'tab' ? 'No family has an open café tab.' : q ? 'No family matches this search.' : 'No families have been added yet.'}</div>`;
+}
+
 async function loadFamilies() {
   const q = searchEl.value.trim();
   try {
-    const rows = await fmGet('/api/fm/families' + (q ? `?q=${encodeURIComponent(q)}` : ''));
-    document.getElementById('famBody').innerHTML = rows.length ? rows.map((f) => `<tr>
-      <td class="adm-fw-600"><a href="/admin/families/${f.id}">${escapeHtml(formatParentName(f.name, f.phone, 'Parent'))}</a></td>
-      <td class="adm-nowrap">${escapeHtml(f.phone)}</td>
-      <td>${f.kids.length ? f.kids.map(escapeHtml).join(', ') : '<span class="fm-page-sub">—</span>'}</td>
-      <td class="fm-num">${fmMoney(f.spent)}</td>
-      <td class="fm-num">${f.openTab ? `<span class="fm-tag fm-tag-yellow">${fmMoney(f.openTab)}</span>` : '—'}</td>
-      <td><a class="adm-btn adm-btn-secondary adm-btn-sm" href="/admin/families/${f.id}">Open</a></td></tr>`).join('')
-      : `<tr><td colspan="6" class="adm-table-empty">${q ? 'No family matches this search.' : 'No families have been added yet.'}</td></tr>`;
+    families = await fmGet('/api/fm/families' + (q ? `?q=${encodeURIComponent(q)}` : ''));
+    render();
   } catch (e) { showToast(e.message); }
 }
 searchEl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadFamilies, 250); });
+document.getElementById('famFilter').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-filter]');
+  if (!b) return;
+  filter = b.dataset.filter;
+  document.querySelectorAll('#famFilter [data-filter]').forEach((x) => x.classList.toggle('active', x === b));
+  render();
+});
 document.addEventListener('admin-session-ready', loadFamilies);
 </script>
 {% endblock %}

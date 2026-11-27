@@ -515,6 +515,80 @@ class Demo:
             made += 1
         print(f"  {made} party bookings")
 
+    def children_birthdays(self):
+        """Dates of birth for the demo children (from their ages), so Events &
+        Birthdays has birthdays to show: two today, several in the next two
+        weeks, a few later this month and the rest spread over the year."""
+        from app.models import Child
+
+        kids = Child.query.order_by(Child.id).all()
+        rng = random.Random(7)
+        today = self.today
+        offsets = [0, 0, 2, 4, 6, 9, 12, 14, 18, 22, 26]
+        for i, kid in enumerate(kids):
+            age = kid.age or rng.randint(3, 10)
+            if i < len(offsets):
+                day = today + timedelta(days=offsets[i])
+            else:
+                day = today + timedelta(days=rng.randint(30, 360))
+            # The birthday falls on ``day``, when the child turns ``age``.
+            year = day.year - age
+            try:
+                kid.dob = day.replace(year=year)
+            except ValueError:  # 29 February
+                kid.dob = day.replace(year=year, day=28)
+        db.session.commit()
+        print(f"  {len(kids)} children with dates of birth")
+
+    def network_passes(self):
+        """Passes sold as network passes (the network fee on top): usable at
+        any centre for 30 days, not used yet. Let a child in with "Network
+        pass check-in" on the Ticket Counter, or the parent's mobile at the
+        gate."""
+        pass_name = next(iter(self.passes))
+        sold = 0
+        for idx, kids in ((5, [("Ira", 6)]), (13, [("Reyansh", 8), ("Kiara", 5)])):
+            parent, phone, email, _ = FAMILIES[idx]
+            self.call("POST", "/api/tickets/orders", "staff", {
+                "phone": phone, "parentName": parent, "email": email, "network": True,
+                "ticketTypeId": self.passes[pass_name]["id"], "paymentMethod": "upi",
+                "kids": [{"name": n, "age": a} for n, a in kids]})
+            sold += len(kids)
+        print(f"  {sold} network passes sold ({pass_name} + network fee), ready to use at any centre")
+
+    def birthday_events(self):
+        """Birthday Party bookings on Events & Birthdays, each sending its
+        invitation card with the child's name to the contact's WhatsApp
+        (simulated in the demo: see the card from the booking's "Card")."""
+        plan = [
+            # child, age, days ahead, start, family idx, amount, method, card design
+            ("Riya", 5, 3, "16:00", 4, 12000, "upi", "balloons"),
+            ("Arjun", 8, 7, "11:30", 6, 15000, "cash", "jungle"),
+            ("Zara", 3, 10, "17:00", 8, 9500, "upi", "space"),
+            ("Dhruv", 10, 14, "15:00", 11, 18000, "cash", "jungle"),
+        ]
+        made = 0
+        for child, age, ahead, start, idx, amount, method, design in plan:
+            fam = FAMILIES[idx]
+            self.call("POST", "/api/events", "manager", {
+                "category": "birthday_party", "title": child, "childAge": age, "startTime": start,
+                "date": (self.today + timedelta(days=ahead)).isoformat(), "contactName": fam[0],
+                "contactPhone": fam[1], "amount": amount, "paymentMethod": method,
+                "notes": "Cake from home; balloon arch at the entrance", "inviteDesign": design,
+            })
+            made += 1
+        # The party bookings' cards in all three designs, chosen by theme.
+        from app.fm_models import PartyBooking
+
+        by_theme = {"Jungle Safari": "jungle", "Space Explorer": "space", "Superhero": "space"}
+        for booking in PartyBooking.query.filter(PartyBooking.invite_token.isnot(None)).all():
+            booking.invite_design = by_theme.get(booking.theme_name, "balloons")
+        db.session.commit()
+        from app.fm_models import NotificationLog
+
+        cards = NotificationLog.query.filter_by(event="party_invitation").count()
+        print(f"  {made} Events & Birthdays birthday bookings · {cards} invitation cards sent (simulated)")
+
     def hour_packages(self):
         """Hour-package plans for the Hour Packages screen (test plan RG-05),
         made through the API like everything else."""
@@ -585,6 +659,9 @@ def main():
     demo.history()
     demo.today_floor()
     demo.parties()
+    demo.birthday_events()
+    demo.children_birthdays()
+    demo.network_passes()
     demo.hour_packages()
     demo.redate_numbers()
     demo.enquiries()

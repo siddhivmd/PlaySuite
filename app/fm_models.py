@@ -51,6 +51,12 @@ class FmSettings(db.Model):
     waiver_before_sale = db.Column(db.Boolean, nullable=False, default=False)
     # A ticket not used by then can no longer enter (same-day validity).
     ticket_validity_hours = db.Column(db.Integer, nullable=False, default=12)
+    # What a pass costs extra, per child, to be sold as a network pass: usable
+    # at any Funkey Monkey centre for 30 days (ticketing.quote, gate).
+    network_pass_fee = db.Column(db.Integer, nullable=False, default=100)
+    # No longer used: the play & nutrition report at check-out was removed;
+    # the column stays so existing databases keep working.
+    play_report_fee = db.Column(db.Integer, nullable=False, default=99)
     # Re-entry: out and back in, while play time is left, at most this often.
     reentry_allowed = db.Column(db.Boolean, nullable=False, default=True)
     max_reentries = db.Column(db.Integer, nullable=False, default=2)
@@ -107,6 +113,7 @@ class FmSettings(db.Model):
             "waiverValidityDays": self.waiver_validity_days,
             "waiverBeforeSale": bool(self.waiver_before_sale),
             "ticketValidityHours": self.ticket_validity_hours,
+            "networkPassFee": self.network_pass_fee if self.network_pass_fee is not None else 100,
             "reentryAllowed": self.reentry_allowed,
             "maxReentries": self.max_reentries,
             "playCapacity": self.play_capacity,
@@ -289,6 +296,12 @@ class GateTicket(db.Model):
     inside = db.Column(db.Boolean, nullable=False, default=False)
     last_entered_at = db.Column(db.DateTime, nullable=True)
     void_reason = db.Column(db.String(200), nullable=True)
+    # A network pass: usable at any centre. firm_id is the centre it is used
+    # at (moved there on first use); sold_firm_id the one that sold it and
+    # keeps the money; redeemed_at when it was first used.
+    network = db.Column(db.Boolean, nullable=False, default=False)
+    sold_firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=True)
+    redeemed_at = db.Column(db.DateTime, nullable=True)
     waiver_signature_id = db.Column(db.Integer, db.ForeignKey("waiver_signatures.id"), nullable=True)
     created_by_name = db.Column(db.String(120), nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
@@ -306,6 +319,8 @@ class GateTicket(db.Model):
             "reentryCount": self.reentry_count, "inside": self.inside,
             "lastEnteredAt": to_iso_utc(self.last_entered_at), "voidReason": self.void_reason,
             "waiverSignatureId": self.waiver_signature_id,
+            "network": bool(self.network), "soldFirmId": self.sold_firm_id,
+            "redeemedAt": to_iso_utc(self.redeemed_at),
             "createdByName": self.created_by_name, "createdAt": to_iso_utc(self.created_at),
         }
 
@@ -659,6 +674,11 @@ class PartyBooking(db.Model):
     # Something staff must act on, e.g. money received for a slot that was
     # lost meanwhile (a refund is owed). Shown prominently in the admin.
     attention = db.Column(db.String(300), nullable=True)
+    # The invitation card's own public link (services.invitations) -- never
+    # public_token, which opens the family's booking and payment page.
+    invite_token = db.Column(db.String(40), nullable=True, index=True)
+    invite_sent_at = db.Column(db.DateTime, nullable=True)
+    invite_design = db.Column(db.String(12), nullable=True)  # invitations.DESIGNS
     created_by_name = db.Column(db.String(120), nullable=True)
     # Where an online hold came from, so one connection can't hold every slot
     # (party_booking.hold_limit_problem). NULL for counter bookings.
@@ -1167,3 +1187,44 @@ class PartyRequest(db.Model):
                          "notes": self.notes, "bookingId": self.booking_id, "handledByName": self.handled_by_name,
                          "handledAt": to_iso_utc(self.handled_at)})
         return data
+
+
+class PlayReport(db.Model):
+    """Retired: the kid's play & nutrition report at check-out was removed.
+    Kept as a model so existing databases and historical ledger rows continue
+    to resolve without breaking."""
+    __tablename__ = "play_reports"
+    __table_args__ = (db.Index("ix_play_reports_child", "child_id", "created_at"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    firm_id = db.Column(db.Integer, db.ForeignKey("firms.id"), nullable=False, index=True)
+    report_number = db.Column(db.String(40), nullable=False, unique=True)
+    checkin_id = db.Column(db.Integer, db.ForeignKey("checkin_sessions.id"), nullable=True, index=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=True, index=True)
+    child_id = db.Column(db.Integer, db.ForeignKey("children.id"), nullable=True)
+    child_name = db.Column(db.String(200), nullable=False)
+    parent_name = db.Column(db.String(200), nullable=False, default="")
+    phone = db.Column(db.String(30), nullable=False, default="")
+    sex = db.Column(db.String(6), nullable=True)               # boy | girl
+    age_months = db.Column(db.Integer, nullable=True)
+    height_cm = db.Column(db.Numeric(5, 1), nullable=True)
+    weight_kg = db.Column(db.Numeric(5, 1), nullable=True)
+    play_minutes = db.Column(db.Integer, nullable=True)         # today's visit
+    exercise_minutes = db.Column(db.Integer, nullable=True)    # active play a day
+    screen_minutes = db.Column(db.Integer, nullable=True)      # screen time a day
+    fruit_veg_servings = db.Column(db.Integer, nullable=True)  # a day
+    water_glasses = db.Column(db.Integer, nullable=True)       # a day
+    milk_cups = db.Column(db.Integer, nullable=True)           # a day
+    junk_per_week = db.Column(db.Integer, nullable=True)       # sugary drinks / junk food, times a week
+    sleep_hours = db.Column(db.Numeric(3, 1), nullable=True)   # a night
+    bmi = db.Column(db.Numeric(5, 2), nullable=True)
+    bmi_z = db.Column(db.Numeric(5, 2), nullable=True)
+    bmi_status = db.Column(db.String(30), nullable=True)
+    # The report fee (Waivers & Rules > play report fee), if one was taken.
+    fee_amount = db.Column(db.Numeric(10, 2), nullable=True)
+    fee_method = db.Column(db.String(10), nullable=True)
+    sent_status = db.Column(db.String(12), nullable=True)       # simulated | queued | sent | failed
+    sent_at = db.Column(db.DateTime, nullable=True)
+    whatsapp_message_id = db.Column(db.String(64), nullable=True)
+    created_by_name = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)

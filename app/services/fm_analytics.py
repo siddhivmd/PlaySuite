@@ -425,7 +425,14 @@ def search_families(firm_id, q, limit=30):
         # Net spend from the family's ledger -- refunds come off -- the same
         # figure as "Lifetime spend" on the family's profile.
         spent = ledger.totals(ledger.entries(firm_id, customer_id=c.id))["net"]
-        out.append({**c.to_dict(), "kids": [k.name for k in kids], "spent": _f(spent),
+        today = _ist_today()
+        details = []
+        for k in kids:
+            age = k.age
+            if k.dob:
+                age = today.year - k.dob.year - ((today.month, today.day) < (k.dob.month, k.dob.day))
+            details.append({"name": k.name, "age": age})
+        out.append({**c.to_dict(), "kids": [k.name for k in kids], "kidsDetail": details, "spent": _f(spent),
                     "openTab": round(sum(_f(o.total) for o in PosOrder.query.filter_by(
                         firm_id=firm_id, customer_id=c.id, status="tab")), 2)})
     return out

@@ -25,7 +25,7 @@ from flask import g
 
 from ..extensions import db
 from ..fm_models import GateTicket, TicketOrder, TicketType
-from ..models import CheckinSession, Child
+from ..models import CheckinSession, Child, Firm
 from . import fm_common as fm
 from . import pricing
 from .notify import notify
@@ -38,6 +38,11 @@ HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
 # ── Ticket types ─────────────────────────────────────────────────────────
+
+# A network pass (any pass sold with the network fee) is bought to be used
+# later, at any centre: valid for 30 days.
+NETWORK_DAYS = 30
+
 
 def ticket_types(firm_id, include_inactive=False):
     query = TicketType.query.filter_by(firm_id=firm_id)
@@ -252,9 +257,13 @@ def quote(firm_id, ticket_type, kids_count, data, admin, moment=None):
         unit, note = override[0], f"{price['label']} · {override[1]}"
     subtotal = round(unit * kids_count, 2)
     discount, reason = _discount(subtotal, data, admin, firm_id)
-    total = round(subtotal - discount, 2)
+    network = data.get("network") is True
+    network_fee = float(fm.get_settings(firm_id).network_pass_fee or 0) if network else 0.0
+    network_amount = round(network_fee * kids_count, 2)
+    total = round(subtotal - discount + network_amount, 2)
     gst = fm.gst_breakdown([(total, ticket_type.gst_rate)])
     return {"subtotal": subtotal, "discount": discount, "discountReason": reason, "total": total,
+            "network": network, "networkFee": network_fee, "networkAmount": network_amount,
             "tax": gst["tax"], "gst": gst, "unitPrice": unit, "systemUnitPrice": price["unitPrice"],
             "basePrice": price["basePrice"], "dayType": price["dayType"], "happyHour": price["happyHour"],
             "priceLabel": price["label"], "priceNote": note[:200], "overridden": bool(override)}
@@ -295,6 +304,9 @@ def sell(firm, admin, data):
     if len(kids) < ticket_type.min_kids:
         raise fm.FmError(f"{ticket_type.name} needs at least {ticket_type.min_kids} children. "
                          "Please add more children or choose another pass.")
+    # Sold as a network pass (the network fee is on the bill): used later, at
+    # any centre, so nothing starts at the sale.
+    network = data.get("network") is True
     phone = (data.get("phone") or "").strip()
     parent_name = (data.get("parentName") or "").strip()
     email = (data.get("email") or "").strip()
@@ -306,7 +318,13 @@ def sell(firm, admin, data):
     known_ids = [int(k["childId"]) for k in kids if isinstance(k, dict) and str(k.get("childId") or "").isdigit()]
     members = _members.member_kids(known_ids, ticket_type, today)
     paying = len(kids) - len(members)
+    if network and members:
+        raise fm.FmError("Members play free at this centre, so their children cannot be sold a network pass. "
+                         "Please sell the network pass without them.", 409)
     priced = quote(firm.id, ticket_type, max(paying, 0), data, admin)
+    if network:
+        fee_note = f"Network pass +{fm.rupees(priced['networkFee'])} × {paying}"
+        priced["priceNote"] = (f"{priced['priceNote']} · {fee_note}" if priced.get("priceNote") else fee_note)[:200]
     if members:
         names = ", ".join(f"{m.child_name} ({m.plan_name})" for m in members.values())
         priced["priceNote"] = (f"Members free: {names}" + (f" · {priced['priceNote']}" if paying else ""))[:200]
@@ -327,7 +345,7 @@ def sell(firm, admin, data):
     # Branch setting (Waivers & Rules > Counter rules): no sale until the family has a
     # valid waiver. Off by default -- many counters sell first and let the
     # parent sign on their phone while the bands are printed.
-    if settings.waiver_before_sale and settings.waiver_required:
+    if settings.waiver_before_sale and settings.waiver_required and not network:
         from . import waivers
         if waivers.active_version(firm.id) is not None and \
                 waivers.valid_signature(firm.id, phone=phone) is None:
@@ -372,7 +390,7 @@ def sell(firm, admin, data):
 
         # No gate: play starts now, so every child must already be on a
         # signed waiver (the gate used to check this at entry).
-        if settings.play_starts_at_sale and settings.waiver_required:
+        if settings.play_starts_at_sale and settings.waiver_required and not network:
             from . import waivers
             if waivers.active_version(firm.id) is not None:
                 missing = [c.name for c in children
@@ -394,7 +412,8 @@ def sell(firm, admin, data):
         db.session.add(order)
         db.session.flush()
         tickets = []
-        valid_until = now + timedelta(hours=settings.ticket_validity_hours or 12)
+        valid_until = (now + timedelta(days=NETWORK_DAYS) if network
+                       else now + timedelta(hours=settings.ticket_validity_hours or 12))
         payers = [c for c in children if c.id not in members]
         payer_shares = dict(zip([c.id for c in payers], _shares(priced["total"], len(payers)) if payers else []))
         for child in children:
@@ -402,6 +421,22 @@ def sell(firm, admin, data):
             membership = members.get(child.id)
             if membership is not None:
                 _members.use(membership, firm.id, today, order.id)
+            if network:
+                # No play session yet: it opens at the centre where the pass
+                # is first used (gate.redeem_network).
+                ticket = GateTicket(
+                    firm_id=firm.id, sold_firm_id=firm.id, network=True,
+                    ticket_number=fm.next_number(GateTicket, GateTicket.ticket_number, "TKT", firm),
+                    token=fm.new_token(), order_id=order.id, checkin_id=None,
+                    ticket_type_id=ticket_type.id, ticket_type_name=ticket_type.name, customer_id=customer.id,
+                    child_id=child.id, child_name=child.name, parent_name=customer.name or "",
+                    phone=customer.phone, minutes=play_minutes, price=share, status="not_entered",
+                    valid_until=valid_until, created_by_name=fm.actor_name(), created_at=now,
+                )
+                db.session.add(ticket)
+                db.session.flush()
+                tickets.append(ticket)
+                continue
             checkin = CheckinSession(
                 firm_id=firm.id, customer_id=customer.id, child_id=child.id, child_name=child.name,
                 parent_name=customer.name or "", phone=customer.phone,
@@ -439,6 +474,13 @@ def sell(firm, admin, data):
         db.session.rollback()
         raise
     order, tickets, customer = created["order"], created["tickets"], created["customer"]
+    if network:
+        until = (tickets[0].valid_until + fm.IST_OFFSET).strftime("%d %b %Y")
+        notify("network_pass_confirmation", firm_id=firm.id, phone=customer.phone, email=customer.email or None,
+               related_type="ticket_order", related_id=order.id, commit=True,
+               name=customer.name or "there", tickets=", ".join(t.ticket_number for t in tickets),
+               amount=fm.rupees(order.total), until=until, pass_name=f"{ticket_type.name} network pass")
+        return order, tickets
     if settings.play_starts_at_sale:
         # Play time starts at the sale: each child is entered straight away
         # (the gate's own entry, so the Live Floor and reports work as before).
@@ -466,6 +508,10 @@ def order_payload(order):
 def ticket_payload(ticket):
     ticket_type = db.session.get(TicketType, ticket.ticket_type_id) if ticket.ticket_type_id else None
     data = ticket.to_dict()
+    if ticket.network:
+        sold = db.session.get(Firm, ticket.sold_firm_id) if ticket.sold_firm_id else None
+        used = db.session.get(Firm, ticket.firm_id) if ticket.redeemed_at else None
+        data.update({"soldAt": sold.name if sold else None, "usedAt": used.name if used else None})
     data.update({
         "qrPayload": QR_PREFIX + ticket.token,   # internal code the gate accepts; not shown
         "color": ticket_type.color if ticket_type else "#0E7C66",

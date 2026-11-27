@@ -26,7 +26,7 @@ from ..models import Firm
 from ..security import firm_required, role_required
 from ..services import fm_common as fm
 from ..services import party_booking as pb
-from ..services import pos, ratelimit
+from ..services import invitations, pos, ratelimit
 from ..services.validation import has_markup_chars
 
 party_bp = Blueprint("party", __name__)
@@ -214,6 +214,7 @@ def _detail(booking):
     # Café orders put on the party's bill and not paid yet (collected when
     # the party is marked completed).
     data["cafeTab"] = pos.tab_summary(pos.party_tab(booking))
+    data["invitation"] = invitations.summary("party", booking)
     return data
 
 
@@ -370,6 +371,30 @@ def staff_payment_link(booking_id):
     except fm.FmError as exc:
         return _err(exc)
     return jsonify({"url": f"/party/booking/{booking.public_token}"})
+
+
+@party_bp.route("/api/party/bookings/<int:booking_id>/send-invitation", methods=["POST"])
+@role_required(*PARTY_DESK)
+@firm_required
+def staff_send_invitation(booking_id):
+    """Sends the birthday invitation card to the family's WhatsApp (again)."""
+    try:
+        booking = _booking(booking_id)
+    except fm.FmError as exc:
+        return _err(exc)
+    if booking.status not in ("pending", "partially_paid", "confirmed"):
+        return jsonify({"error": "This booking is no longer upcoming, so there is no invitation to send."}), 409
+    if not (booking.birthday_child or "").strip():
+        return jsonify({"error": "Please add the birthday child's name to the booking first."}), 400
+    if not (booking.phone or "").strip():
+        return jsonify({"error": "Please add the family's mobile number to the booking first."}), 400
+    try:
+        invitations.choose_design(booking, (request.get_json(silent=True) or {}).get("design"))
+    except invitations.DesignError as exc:
+        return jsonify({"error": str(exc)}), 400
+    invitations.queue_for_party(booking, "sent by staff")
+    db.session.commit()
+    return jsonify(_detail(booking))
 
 
 @party_bp.route("/api/party/bookings/<int:booking_id>/reschedule", methods=["POST"])

@@ -835,6 +835,10 @@ def _notify_paid(booking, amount, first_payment):
     event = "party_confirmed" if first_payment else "party_payment_receipt"
     notify(event, firm_id=booking.firm_id, phone=booking.phone, email=booking.email or None,
            related_type=SOURCE, related_id=booking.id, **params)
+    if first_payment and booking.status in ("partially_paid", "confirmed"):
+        # The party is real now: the family's invitation card to forward.
+        from . import invitations
+        invitations.queue_for_party(booking, "confirmed")
 
 
 def capture_online(order, payment_id):
@@ -1027,6 +1031,10 @@ def reschedule(booking, data, override=True):
     fm.audit("party.reschedule", "party_booking", booking.id, firm_id=firm_id, before=before,
              after={"date": day.isoformat(), "room": room.name, "slot": slot.start_time,
                     "total": fm.money(booking.total)})
+    if booking.invite_sent_at is not None:
+        # The card the family already forwarded shows the old date: a new one.
+        from . import invitations
+        invitations.queue_for_party(booking, "rescheduled")
     try:
         db.session.commit()
     except IntegrityError:
@@ -1076,12 +1084,18 @@ def modify(booking, data):
         booking.category = category_of(package)
         booking.room_id, booking.room_name = move["room"].id, move["room"].name
         booking.slot_lock = move["lock"]
+    card_before = (booking.birthday_child, booking.parent_name, booking.room_name)
     for key, attr, label, limit in (("parentName", "parent_name", "the parent's name", 200),
                                     ("childName", "birthday_child", "the child's name", 120),
                                     ("notes", "notes", "the notes", 1000),
                                     ("email", "email", "the email address", 255)):
         if key in data:
             setattr(booking, attr, _clean(data, key, label, limit, required=key in ("parentName", "childName")))
+    if booking.invite_sent_at is not None and (booking.birthday_child, booking.parent_name,
+                                               booking.room_name) != card_before:
+        # What the invitation card shows has changed: send the new one.
+        from . import invitations
+        invitations.queue_for_party(booking, "details changed")
     _restatus(booking)
     _flag_overpaid(booking)
     fm.audit("party.modify", "party_booking", booking.id, firm_id=firm_id, before=before,

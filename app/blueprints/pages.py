@@ -320,11 +320,14 @@ def admin_settings():
 
 @pages_bp.route("/admin/select-firm")
 def admin_select_firm():
-    """Where a Super Admin picks which branch they're working in — the first
-    thing they see after signing in, and where "Switch Branch" returns them.
+    """The Super Admin's home, All Branches: every branch's numbers, opening a
+    branch to work in it, and moving party bookings, stock and staff between
+    branches (blueprints/branch_moves.py). The first thing they see after
+    signing in, and where the sidebar's "All Branches" returns them.
 
-    Deliberately its own shell rather than the usual admin layout: until a zone
-    is chosen there is nothing for the sidebar's links to be scoped to."""
+    Deliberately its own shell rather than the usual admin layout: it sits
+    outside any one branch, so there is nothing for the sidebar's links to be
+    scoped to."""
     return render_template("admin/select-firm.html")
 
 

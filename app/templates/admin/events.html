@@ -14,15 +14,32 @@
   <div class="adm-content">
     <div class="adm-tabs adm-choice-group" id="eventTabs"></div>
 
-    <!-- Birthday Party: kids' upcoming birthdays (who to invite), then the
-         parties booked. -->
-    <section id="tabBirthday">
+    <!-- Birthday Party has three views, one at a time; the other tabs show
+         their bookings only. -->
+    <div class="ev-subnav" id="evSubnav" role="tablist" aria-label="Birthday party views">
+      <button type="button" class="is-on" data-view="bookings" role="tab"><i class="bi bi-balloon-heart"></i> Party bookings <span class="ev-count" id="evCountBookings"></span></button>
+      <button type="button" data-view="birthdays" role="tab"><i class="bi bi-cake2"></i> Children's birthdays <span class="ev-count" id="evCountBirthdays"></span></button>
+      <button type="button" data-view="wishes" role="tab" class="adm-role-gate" data-roles="super_admin manager"><i class="bi bi-whatsapp"></i> Wishes sent</button>
+    </div>
+
+    <section id="evBookingsView">
+      <div class="ev-toolbar">
+        <div class="ev-search"><i class="bi bi-search"></i><label class="adm-visually-hidden" for="evSearch">Search bookings</label><input type="search" class="adm-form-control" id="evSearch" placeholder="Search by name, contact or receipt"></div>
+        <div class="adm-choice-group ev-when" id="evWhen">
+          <button type="button" class="adm-choice-btn active" data-when="upcoming">Upcoming</button>
+          <button type="button" class="adm-choice-btn" data-when="past">Past</button>
+          <button type="button" class="adm-choice-btn" data-when="all">All</button>
+        </div>
+      </div>
+      <div class="ev-list" id="bookingsBody"></div>
+    </section>
+
+    <section id="tabBirthday" hidden>
       <div class="adm-bday-stats">
         <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statToday">0</div><div class="adm-bday-stat-label">Birthdays today</div></div>
         <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statNext15">0</div><div class="adm-bday-stat-label">In the next 15 days</div></div>
         <div class="adm-bday-stat"><div class="adm-bday-stat-value" id="statMonth">0</div><div class="adm-bday-stat-label">This month</div></div>
       </div>
-
       <div class="adm-card">
         <div class="adm-bday-head">
           <div class="adm-card-title" style="margin:0;"><i class="bi bi-cake2"></i> Children's Birthdays</div>
@@ -43,20 +60,10 @@
           </table>
         </div>
       </div>
-
-      <div class="adm-card-title adm-mt">Birthday Party Bookings</div>
     </section>
 
-    <!-- The bookings of whichever tab is open. -->
-    <div class="adm-table-wrap">
-      <table class="adm-table adm-table-simple" id="bookingsTable">
-        <thead><tr><th>Date</th><th>Booking</th><th>Contact</th><th>Amount</th><th>Paid Via</th><th>Receipt No.</th><th class="adm-col-action">Action</th></tr></thead>
-        <tbody id="bookingsBody"></tbody>
-      </table>
-    </div>
-
-    <section id="tabNotices" class="adm-role-gate" data-roles="super_admin manager">
-      <div class="adm-card-title adm-mt">Birthday Wishes Sent on WhatsApp</div>
+    <section id="tabNotices" hidden>
+      <div class="adm-card-title">Birthday Wishes Sent on WhatsApp</div>
       <div class="adm-table-wrap">
         <table class="adm-table adm-table-simple" id="noticesTable">
           <thead><tr><th>Sent</th><th>Child</th><th>Birthday</th><th>Mobile</th></tr></thead>
@@ -78,9 +85,21 @@
         <div><label class="adm-form-label" for="bDate">Date</label><input type="date" class="adm-form-control" id="bDate"></div>
         <div><label class="adm-form-label" for="bAmount">Amount (₹)</label><input type="number" class="adm-form-control" id="bAmount" min="0" step="1" inputmode="decimal"></div>
       </div>
+      <div class="adm-form-pair" id="bBirthdayRow">
+        <div><label class="adm-form-label" for="bChildAge">Child's new age <span class="adm-text-secondary">(on the invitation)</span></label><input type="number" class="adm-form-control" id="bChildAge" min="1" max="18" step="1" inputmode="numeric"></div>
+        <div><label class="adm-form-label" for="bStartTime">Party starts at</label><input type="time" class="adm-form-control" id="bStartTime"></div>
+      </div>
+      <div id="bDesignRow">
+        <label class="adm-form-label">Invitation card design <span class="adm-text-secondary">(sent to the contact number on WhatsApp)</span></label>
+        <div class="ev-designs" id="bDesigns" role="radiogroup" aria-label="Invitation card design">
+          <button type="button" class="ev-design" data-design="balloons" role="radio"><img src="/invite/designs/balloons.png" alt="" loading="lazy"><span>Balloon Party</span></button>
+          <button type="button" class="ev-design" data-design="jungle" role="radio"><img src="/invite/designs/jungle.png" alt="" loading="lazy"><span>Jungle Safari</span></button>
+          <button type="button" class="ev-design" data-design="space" role="radio"><img src="/invite/designs/space.png" alt="" loading="lazy"><span>Starry Night</span></button>
+        </div>
+      </div>
       <div class="adm-form-pair">
         <div><label class="adm-form-label" for="bContactName">Contact name</label><input type="text" class="adm-form-control" id="bContactName" maxlength="120"></div>
-        <div><label class="adm-form-label" for="bContactPhone">Contact number <span class="adm-text-secondary">(receipt on WhatsApp)</span></label><input type="tel" class="adm-form-control" id="bContactPhone" maxlength="10" inputmode="numeric"></div>
+        <div><label class="adm-form-label" for="bContactPhone">Contact number <span class="adm-text-secondary">(receipt on WhatsApp; invitation card for a birthday)</span></label><input type="tel" class="adm-form-control" id="bContactPhone" maxlength="10" inputmode="numeric"></div>
       </div>
       <div><label class="adm-form-label">Paid via</label><div class="adm-choice-group" id="bMethod"></div></div>
       <div><label class="adm-form-label" for="bNotes">Notes <span class="adm-text-secondary">(optional)</span></label><textarea class="adm-form-control" id="bNotes" rows="2" maxlength="1000"></textarea></div>
@@ -95,6 +114,65 @@
 </div>
 {% endblock %}
 {% block scripts_extra %}
+<style>
+  .ev-when { display: inline-flex; gap: 6px; flex: 0 0 auto; }
+  .ev-when .adm-choice-btn { flex: 0 0 auto; min-height: 0; padding: 8px 16px; font-size: .9rem; border-radius: 10px; white-space: nowrap; }
+  .ev-designs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .ev-design { border: 2px solid var(--adm-border); border-radius: 10px; background: #fff; padding: 4px; text-align: center;
+               font-size: .8rem; font-weight: 600; cursor: pointer; }
+  .ev-design img { width: 100%; height: auto; border-radius: 6px; display: block; margin-bottom: 4px; }
+  .ev-subnav { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 16px; border-bottom: 1px solid var(--adm-border); }
+  .ev-subnav button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--adm-text-secondary, #64748b);
+                      border-bottom: 3px solid transparent; margin-bottom: -1px; display: inline-flex; gap: 6px; align-items: center; }
+  .ev-subnav button.is-on { color: var(--adm-accent); border-bottom-color: var(--adm-accent); }
+  .ev-count { font-size: .75rem; background: var(--adm-accent-soft, #e6f4f1); color: var(--adm-accent); border-radius: 999px; padding: 1px 8px; }
+  .ev-count:empty { display: none; }
+  .ev-toolbar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 12px; }
+  .ev-search { position: relative; flex: 1 1 260px; max-width: 420px; }
+  .ev-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--adm-text-secondary, #94a3b8); }
+  .ev-search input { padding-left: 36px; }
+  .ev-list { display: grid; gap: 10px; }
+  .ev-card { display: grid; grid-template-columns: 84px 1fr auto; gap: 16px; align-items: stretch; background: #fff;
+             border: 1px solid var(--adm-border); border-radius: 14px; padding: 14px 16px; }
+  .ev-card.is-today { border-color: var(--adm-accent); box-shadow: 0 0 0 2px var(--adm-accent-soft, #e6f4f1); }
+  .ev-date { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 12px;
+             background: var(--adm-accent-soft, #e6f4f1); color: var(--adm-accent); padding: 8px 4px; line-height: 1.1; }
+  .ev-wd { font-size: .75rem; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; }
+  .ev-day { font-size: 1.9rem; font-weight: 800; }
+  .ev-mon { font-size: .75rem; font-weight: 600; }
+  .ev-today { margin-top: 4px; font-size: .7rem; font-weight: 700; background: var(--adm-accent); color: #fff; border-radius: 999px; padding: 1px 8px; }
+  .ev-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+  .ev-title { font-size: 1.1rem; font-weight: 700; }
+  .ev-age { font-size: .8rem; font-weight: 600; color: #b45309; background: #fef3c7; border-radius: 999px; padding: 2px 8px; margin-left: 4px; }
+  .ev-facts { display: flex; gap: 16px; flex-wrap: wrap; font-size: .9rem; }
+  .ev-facts i { color: var(--adm-text-secondary, #94a3b8); margin-right: 2px; }
+  .ev-notes { font-size: .85rem; color: var(--adm-text-secondary, #64748b); font-style: italic; }
+  .ev-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ev-chip { font-size: .75rem; border-radius: 999px; padding: 2px 10px; background: #f1f5f9; color: #475569; }
+  .ev-chip-ok { background: #dcfce7; color: #15803d; }
+  .ev-chip-warn { background: #fef3c7; color: #92400e; }
+  .ev-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .ev-amount { font-size: 1.25rem; font-weight: 800; }
+  .ev-paid { font-size: .8rem; color: var(--adm-text-secondary, #64748b); margin-top: -8px; }
+  .ev-actions { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .ev-act { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 58px; padding: 6px 6px 4px;
+            border: 1px solid var(--adm-border); border-radius: 10px; background: #fff; color: inherit; font-size: .7rem;
+            text-decoration: none; cursor: pointer; }
+  .ev-act i { font-size: 1.05rem; }
+  .ev-act:hover { border-color: var(--adm-accent); color: var(--adm-accent); }
+  .ev-act[data-danger]:hover { border-color: #dc2626; color: #dc2626; }
+  .ev-act:disabled { opacity: .5; }
+  .ev-empty { text-align: center; padding: 40px 16px; color: var(--adm-text-secondary, #64748b); border: 1px dashed var(--adm-border); border-radius: 14px; }
+  .ev-empty i { font-size: 2rem; display: block; margin-bottom: 6px; }
+  @media (max-width: 760px) {
+    .ev-card { grid-template-columns: 64px 1fr; }
+    .ev-side { grid-column: 1 / -1; flex-direction: row; align-items: center; flex-wrap: wrap; }
+    .ev-paid { margin-top: 0; }
+    .ev-day { font-size: 1.5rem; }
+  }
+  #bookingForm .is-missing { border-color: #dc2626 !important; box-shadow: 0 0 0 3px rgba(220, 38, 38, .15) !important; }
+  .ev-design.is-on { border-color: var(--adm-accent); box-shadow: 0 0 0 2px var(--adm-accent-soft); }
+</style>
 <script>
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TABS = {
@@ -127,15 +205,44 @@ function formatDay(iso) {
   return `${String(d).padStart(2, '0')} ${MONTHS[m - 1].slice(0, 3)} ${y}`;
 }
 
+let evView = 'bookings';
+let evWhen = 'upcoming';
 renderChoiceButtons(document.getElementById('eventTabs'),
   Object.entries(TABS).map(([value, t]) => ({ value, label: `<i class="bi ${t.icon}"></i> ${t.label}` })),
   activeTab, (tab) => {
     activeTab = tab;
-    document.getElementById('tabBirthday').hidden = tab !== 'birthday_party';
-    document.getElementById('tabNotices').hidden = tab !== 'birthday_party';
+    if (tab !== 'birthday_party') evView = 'bookings';
+    applyView();
     document.getElementById('addBookingLabel').textContent = TABS[tab].add;
     loadBookings();
   });
+
+// Birthday Party: Party bookings | Children's birthdays | Wishes sent (evView).
+function applyView() {
+  const birthday = activeTab === 'birthday_party';
+  document.getElementById('evSubnav').hidden = !birthday;
+  document.getElementById('evBookingsView').hidden = evView !== 'bookings';
+  document.getElementById('tabBirthday').hidden = !birthday || evView !== 'birthdays';
+  document.getElementById('tabNotices').hidden = !birthday || evView !== 'wishes';
+  document.querySelectorAll('#evSubnav [data-view]').forEach((b) => {
+    b.classList.toggle('is-on', b.dataset.view === evView);
+    b.setAttribute('aria-selected', String(b.dataset.view === evView));
+  });
+}
+document.getElementById('evSubnav').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-view]');
+  if (!b) return;
+  evView = b.dataset.view;
+  applyView();
+});
+document.getElementById('evWhen').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-when]');
+  if (!b) return;
+  evWhen = b.dataset.when;
+  document.querySelectorAll('#evWhen [data-when]').forEach((x) => x.classList.toggle('active', x === b));
+  renderBookings();
+});
+document.getElementById('evSearch').addEventListener('input', () => renderBookings());
 
 // ── Kids' birthdays ──────────────────────────────────────────────────────
 // Fetched once; the month tiles, the counts and the list are all drawn from it.
@@ -145,6 +252,8 @@ async function loadBirthdays() {
   document.getElementById('statToday').textContent = allBirthdays.filter((r) => r.daysToGo === 0).length;
   document.getElementById('statNext15').textContent = allBirthdays.filter((r) => r.daysToGo != null && r.daysToGo <= 15).length;
   document.getElementById('statMonth').textContent = allBirthdays.filter((r) => Number(r.dob.slice(5, 7)) === thisMonth).length;
+  const soon = allBirthdays.filter((r) => r.daysToGo != null && r.daysToGo <= 15).length;
+  document.getElementById('evCountBirthdays').textContent = soon ? `${soon} soon` : '';
   renderMonthGrid();
   renderBirthdays();
 }
@@ -224,22 +333,79 @@ async function loadNotices() {
 // ── Bookings ─────────────────────────────────────────────────────────────
 async function loadBookings() {
   bookings = (await apiGet(`/api/events?category=${activeTab}`)) || [];
+  renderBookings();
+}
+
+function todayIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function fmt12(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+const DESIGN_NAMES = { balloons: 'Balloon Party', jungle: 'Jungle Safari', space: 'Starry Night' };
+
+function bookingCard(b, i, canDelete) {
+  const [y, m, d] = b.date.split('-').map(Number);
+  const day = new Date(y, m - 1, d);
+  const isToday = b.date === todayIso();
+  const birthday = b.category === 'birthday_party';
+  const facts = [];
+  if (b.startTime) facts.push(`<span><i class="bi bi-clock"></i> ${escapeHtml(fmt12(b.startTime))}</span>`);
+  if (b.contactName || b.contactPhone) {
+    facts.push(`<span><i class="bi bi-person"></i> ${escapeHtml(b.contactName || '')}${b.contactPhone ? ` <span class="adm-text-secondary">${escapeHtml(b.contactPhone)}</span>` : ''}</span>`);
+  }
+  const chips = [];
+  if (b.receiptNumber) chips.push(`<span class="ev-chip"><i class="bi bi-receipt"></i> ${escapeHtml(b.receiptNumber)}${b.receiptSent ? ' · sent' : ''}</span>`);
+  if (birthday) {
+    chips.push(b.inviteSentAt
+      ? `<span class="ev-chip ev-chip-ok"><i class="bi bi-envelope-check"></i> Invitation sent · ${escapeHtml(DESIGN_NAMES[b.inviteDesign] || 'card')}</span>`
+      : `<span class="ev-chip ev-chip-warn"><i class="bi bi-envelope"></i> ${b.contactPhone ? 'Invitation not sent' : 'No number for the invitation'}</span>`);
+  }
+  const act = (attr, icon, label, extra = '') => `<button type="button" class="ev-act" ${attr} title="${label}" aria-label="${label}" ${extra}><i class="bi ${icon}"></i><span>${label}</span></button>`;
+  return `<article class="ev-card${isToday ? ' is-today' : ''}">
+    <div class="ev-date"><span class="ev-wd">${day.toLocaleDateString('en-IN', { weekday: 'short' })}</span><span class="ev-day">${d}</span><span class="ev-mon">${MONTHS[m - 1].slice(0, 3)} ${y}</span>${isToday ? '<span class="ev-today">Today</span>' : ''}</div>
+    <div class="ev-main">
+      <div class="ev-title">${escapeHtml(b.title)}${birthday && b.childAge ? ` <span class="ev-age">turns ${escapeHtml(b.childAge)}</span>` : ''}</div>
+      ${facts.length ? `<div class="ev-facts">${facts.join('')}</div>` : ''}
+      ${b.notes ? `<div class="ev-notes">${escapeHtml(b.notes)}</div>` : ''}
+      ${chips.length ? `<div class="ev-chips">${chips.join('')}</div>` : ''}
+    </div>
+    <div class="ev-side">
+      <div class="ev-amount">${formatRupees(b.amount)}</div>
+      <div class="ev-paid">${escapeHtml(paymentText(b))}</div>
+      <div class="ev-actions">
+        ${act(`data-receipt="${i}"`, 'bi-file-earmark-pdf', 'Receipt')}
+        ${b.contactPhone ? act(`data-whatsapp="${i}"`, 'bi-whatsapp', b.receiptSent ? 'Receipt sent ✓' : 'Send receipt') : ''}
+        ${b.invitation && b.invitation.available ? `<a class="ev-act" href="${escapeHtml(b.invitation.pageUrl)}" target="_blank" rel="noopener" title="Open the invitation card"><i class="bi bi-envelope-paper-heart"></i><span>Card</span></a>` : ''}
+        ${birthday && b.contactPhone ? act(`data-invite="${i}"`, 'bi-send', b.inviteSentAt ? 'Resend card' : 'Send card') : ''}
+        ${act(`data-edit="${i}"`, 'bi-pencil-square', 'Edit')}
+        ${canDelete ? act(`data-delete="${i}"`, 'bi-trash3', 'Delete', 'data-danger') : ''}
+      </div>
+    </div>
+  </article>`;
+}
+
+function renderBookings() {
   const canDelete = ['super_admin', 'manager'].includes(getAdminRole());
-  document.getElementById('bookingsBody').innerHTML = bookings.length
-    ? bookings.map((b, i) => `<tr>
-        <td class="adm-nowrap">${escapeHtml(formatDay(b.date))}</td>
-        <td class="adm-fw-600">${escapeHtml(b.title)}${b.notes ? `<div class="adm-text-secondary">${escapeHtml(b.notes)}</div>` : ''}</td>
-        <td>${escapeHtml(b.contactName || '—')}${b.contactPhone ? `<div class="adm-text-secondary">${escapeHtml(b.contactPhone)}</div>` : ''}</td>
-        <td>${formatRupees(b.amount)}</td>
-        <td>${escapeHtml(paymentText(b))}</td>
-        <td class="adm-doc-number">${escapeHtml(b.receiptNumber || '—')}</td>
-        <td class="adm-action-stack">
-          <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-receipt="${i}"><i class="bi bi-file-earmark-pdf"></i> Receipt</button>
-          ${b.contactPhone ? `<button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-whatsapp="${i}"><i class="bi bi-whatsapp"></i> ${b.receiptSent ? 'Sent ✓' : 'WhatsApp'}</button>` : ''}
-          <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-edit="${i}"><i class="bi bi-pencil-square"></i> Edit</button>
-          ${canDelete ? `<button type="button" class="adm-btn adm-btn-solid-danger adm-btn-sm" data-delete="${i}"><i class="bi bi-trash3"></i> Delete</button>` : ''}
-        </td></tr>`).join('')
-    : `<tr><td colspan="7" class="adm-table-empty">${TABS[activeTab].empty}</td></tr>`;
+  const today = todayIso();
+  const q = (document.getElementById('evSearch').value || '').trim().toLowerCase();
+  const indexed = bookings.map((b, i) => [b, i]).filter(([b]) => !q || [b.title, b.contactName, b.contactPhone, b.receiptNumber, b.notes]
+    .some((v) => (v || '').toLowerCase().includes(q)));
+  const upcoming = indexed.filter(([b]) => b.date >= today).sort(([a], [b]) => (a.date + (a.startTime || '')).localeCompare(b.date + (b.startTime || '')));
+  const past = indexed.filter(([b]) => b.date < today).sort(([a], [b]) => b.date.localeCompare(a.date));
+  document.getElementById('evCountBookings').textContent = upcoming.length ? `${upcoming.length} upcoming` : '';
+  const list = evWhen === 'upcoming' ? upcoming : evWhen === 'past' ? past : [...upcoming, ...past];
+  const empty = q ? 'No bookings match your search.'
+    : evWhen === 'upcoming' ? `No upcoming bookings. ${past.length ? 'Past bookings are under “Past”.' : TABS[activeTab].empty}`
+      : evWhen === 'past' ? 'No past bookings yet.' : TABS[activeTab].empty;
+  document.getElementById('bookingsBody').innerHTML = list.length
+    ? list.map(([b, i]) => bookingCard(b, i, canDelete)).join('')
+    : `<div class="ev-empty"><i class="bi bi-balloon"></i><div>${escapeHtml(empty)}</div></div>`;
 }
 
 function openBookingReceipt(booking, opened) {
@@ -248,7 +414,37 @@ function openBookingReceipt(booking, opened) {
   fetchAndOpenReceipt(`/api/events/${booking.id}/receipt.pdf`, w);
 }
 
+// The invitation card design chosen in the booking form.
+let chosenDesign = 'balloons';
+function pickDesign(key) {
+  chosenDesign = key;
+  document.querySelectorAll('#bDesigns [data-design]').forEach((b) => {
+    const on = b.dataset.design === key;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+}
+document.getElementById('bDesigns').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-design]');
+  if (b) pickDesign(b.dataset.design);
+});
+
+function fmtWhen(iso) {
+  try { return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return ''; }
+}
+
 document.getElementById('bookingsBody').addEventListener('click', async (e) => {
+  const invite = e.target.closest('[data-invite]');
+  if (invite) {
+    const b = bookings[Number(invite.dataset.invite)];
+    if (b.inviteSentAt && !confirm(`${b.title}'s invitation card has already been sent. Send it again?`)) return;
+    invite.disabled = true;
+    const { ok, data } = await apiSend(`/api/events/${b.id}/send-invitation`, 'POST', {});
+    showToast(ok ? `${b.title}'s invitation card has been sent on WhatsApp to ${b.contactPhone}.` : (data.error || 'The invitation could not be sent. Please try again.'));
+    loadBookings();
+    return;
+  }
   const whatsapp = e.target.closest('[data-whatsapp]');
   if (whatsapp) {
     const b = bookings[Number(whatsapp.dataset.whatsapp)];
@@ -283,6 +479,11 @@ function openBooking(booking) {
   document.getElementById('bContactPhone').value = booking ? booking.contactPhone : '';
   document.getElementById('bAmount').value = booking ? booking.amount : '';
   document.getElementById('bNotes').value = booking ? booking.notes : '';
+  document.getElementById('bChildAge').value = booking && booking.childAge ? booking.childAge : '';
+  document.getElementById('bStartTime').value = booking ? (booking.startTime || '') : '';
+  document.getElementById('bBirthdayRow').hidden = activeTab !== 'birthday_party';
+  document.getElementById('bDesignRow').hidden = activeTab !== 'birthday_party';
+  pickDesign(booking && booking.inviteDesign ? booking.inviteDesign : 'balloons');
   document.getElementById('bookingError').textContent = '';
   bookingPicker = mountPaymentPicker(document.getElementById('bMethod'), booking ? booking.amount : 0);
   if (booking && booking.paymentMethod) {
@@ -305,8 +506,35 @@ document.getElementById('btnBookingCancel').addEventListener('click', () => {
 });
 enableEnterToNext(document.getElementById('bookingForm'));
 
-document.getElementById('btnBookingSave').addEventListener('click', async () => {
-  const error = (message) => { document.getElementById('bookingError').textContent = message; };
+// Every field that needs filling in, named on screen and outlined in red, so a
+// refused save never looks like a dead button.
+function markMissing(ids) {
+  document.querySelectorAll('#bookingForm .is-missing').forEach((el) => el.classList.remove('is-missing'));
+  ids.forEach((id) => { const el = document.getElementById(id); if (el) el.classList.add('is-missing'); });
+}
+['bTitle', 'bDate', 'bAmount', 'bContactPhone', 'bChildAge'].forEach((id) =>
+  document.getElementById(id).addEventListener('input', (e) => e.target.classList.remove('is-missing')));
+
+document.getElementById('btnBookingSave').addEventListener('click', () => {
+  saveBooking().catch((err) => {
+    const message = 'The booking could not be saved: ' + ((err && err.message) || 'please try again.');
+    document.getElementById('bookingError').textContent = message;
+    showToast(message);
+    document.getElementById('btnBookingSave').disabled = false;
+  });
+});
+
+async function saveBooking() {
+  const error = (message, ids) => {
+    const el = document.getElementById('bookingError');
+    el.textContent = message;
+    markMissing(ids || []);
+    const first = ids && ids.length ? document.getElementById(ids[0]) : el;
+    first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (first.focus) first.focus({ preventScroll: true });
+    showToast(message);
+  };
+  markMissing([]);
   const rawAmount = document.getElementById('bAmount').value.trim();
   const body = {
     category: activeTab,
@@ -318,12 +546,34 @@ document.getElementById('btnBookingSave').addEventListener('click', async () => 
     notes: document.getElementById('bNotes').value.trim(),
     ...bookingPicker.payload(),
   };
-  if (!body.title) return error(TABS[activeTab].titleError);
-  if (!body.date) return error('Please choose the date.');
-  if (rawAmount === '' || !Number.isFinite(body.amount) || body.amount < 0) return error('Please enter the amount collected.');
-  if (body.contactPhone && mobileNumberValidationError(body.contactPhone)) return error(mobileNumberValidationError(body.contactPhone));
+  // Everything missing, at once.
+  const missing = [];
+  if (!body.title) missing.push(['bTitle', activeTab === 'birthday_party' ? "Child's name (Party for)" : TABS[activeTab].titleLabel]);
+  if (!body.date) missing.push(['bDate', 'Date']);
+  if (rawAmount === '') missing.push(['bAmount', 'Amount']);
+  if (missing.length) {
+    return error(`Please fill in: ${missing.map(([, label]) => label).join(', ')}.`, missing.map(([id]) => id));
+  }
+  if (!Number.isFinite(body.amount) || body.amount < 0) return error('Please enter the amount as a number, 0 or more.', ['bAmount']);
+  if (activeTab === 'birthday_party') {
+    const age = document.getElementById('bChildAge').value.trim();
+    if (age && !(/^\d+$/.test(age) && Number(age) >= 1 && Number(age) <= 18)) {
+      return error("Please enter the child's new age as a whole number from 1 to 18, or leave it blank.", ['bChildAge']);
+    }
+    body.childAge = age ? Number(age) : null;
+    body.startTime = document.getElementById('bStartTime').value;
+    body.inviteDesign = chosenDesign;
+  }
+  if (body.contactPhone && mobileNumberValidationError(body.contactPhone)) {
+    return error(mobileNumberValidationError(body.contactPhone), ['bContactPhone']);
+  }
   const splitError = bookingPicker.error();
   if (splitError) return error(splitError);
+  // No number, no invitation card: say so, but let the booking be saved.
+  if (activeTab === 'birthday_party' && !body.contactPhone && !editingBooking
+      && !confirm('There is no contact number, so the invitation card cannot be sent on WhatsApp. Save the booking anyway?')) {
+    return error('Please add the contact number to send the invitation card.', ['bContactPhone']);
+  }
 
   const btn = document.getElementById('btnBookingSave');
   if (btn.disabled) return;
@@ -348,9 +598,11 @@ document.getElementById('btnBookingSave').addEventListener('click', async () => 
   // A new booking hands over its receipt straight away.
   if (receiptWindow) openBookingReceipt(result.data, receiptWindow);
   if (result.data.receiptQueued) showToast(`The receipt is being sent on WhatsApp to ${result.data.contactPhone}.`);
-});
+  else if (!editingBooking && result.data.inviteSentAt) showToast(`${result.data.title}'s invitation card has been sent on WhatsApp to ${result.data.contactPhone}.`);
+}
 
 document.addEventListener('admin-session-ready', () => {
+  applyView();
   loadBirthdays();
   loadBookings();
   loadNotices();

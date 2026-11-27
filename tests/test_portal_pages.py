@@ -48,7 +48,8 @@ def test_firm_picker_is_admin_only_and_skips_its_own_gate(client):
     body = client.get("/admin/select-firm").get_data(as_text=True)
     assert "window.__PAGE_ROLES = ['super_admin']" in body
     assert "window.__PAGE_SKIP_FIRM_GATE = true" in body
-    assert "/api/firms" in body
+    # The All Branches home: every branch's numbers, outside any one branch.
+    assert "/api/branches/summary" in body
     # It must not pull in the sidebar shell — there is nothing to scope yet.
     assert "adm-sidebar" not in body
 
@@ -156,3 +157,16 @@ def test_manual_is_not_linked_from_any_public_page(client, path):
 def test_the_erase_demo_data_endpoint_is_gone(client):
     """Every zone is live, so nothing may erase a zone's visits and bills."""
     assert client.post("/api/system-config/erase-demo-data", json={}).status_code in (404, 405)
+
+
+def test_the_play_and_nutrition_report_at_checkout_is_gone(client):
+    """The optional play & nutrition report at checkout was removed."""
+    playing = client.get("/admin/playing").get_data(as_text=True)
+    assert "btnCheckoutDoneHealth" not in playing
+    assert "healthOverlay" not in playing
+    assert "/api/play-reports" not in playing
+    setup = client.get("/admin/ticketing-setup").get_data(as_text=True)
+    assert "rReportFee" not in setup
+    assert "playReportFee" not in setup
+    assert client.get("/api/play-reports/form?checkinId=1").status_code == 404
+    assert client.post("/api/play-reports", json={}).status_code == 404

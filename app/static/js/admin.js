@@ -2127,22 +2127,21 @@ function applyEnquiryBadges(data) {
         const n = Number(value);
         return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
     };
-    const show = (id, n, label) => {
-        const el = document.getElementById(id);
-        if (!el) return false;
-        el.textContent = n > 99 ? '99+' : String(n);
-        el.setAttribute('aria-label', `${n} ${label}`);
-        el.hidden = n === 0;
-        return n > 0;
-    };
-    // New enquiries are the Admin's queue: a Branch Manager is only ever
-    // handed assigned ones.
-    const newShown = show('admEnquiriesNewBadge', getAdminRole() === 'super_admin' ? count(badge.new) : 0, 'new');
-    show('admEnquiriesReplyBadge', count(badge.replyNotSent), 'reply not sent');
-    // Next to the New badge it keeps a small gap; on its own it goes to the
-    // right-hand edge like every other sidebar badge.
-    const reply = document.getElementById('admEnquiriesReplyBadge');
-    if (reply) reply.style.marginLeft = newShown ? '4px' : 'auto';
+    // One number: everything waiting on someone. New enquiries are the
+    // Admin's queue (a Branch Manager is only handed assigned ones); the
+    // breakdown is in the tooltip.
+    const fresh = getAdminRole() === 'super_admin' ? count(badge.new) : 0;
+    const waiting = count(badge.replyNotSent);
+    const total = fresh + waiting;
+    const el = document.getElementById('admEnquiriesBadge');
+    if (!el) return;
+    const parts = [];
+    if (fresh) parts.push(`${fresh} new`);
+    if (waiting) parts.push(`${waiting} reply not sent`);
+    el.textContent = total > 99 ? '99+' : String(total);
+    el.title = parts.join(' · ') || 'Enquiries needing attention';
+    el.setAttribute('aria-label', `${total} enquiries need attention${parts.length ? ': ' + parts.join(', ') : ''}`);
+    el.hidden = total === 0;
 }
 
 async function refreshEnquiryBadge() {
