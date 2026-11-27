@@ -1,4 +1,4 @@
-"""Funkey Monkey gate ticketing: sales, gate entry by code or mobile, waivers, roles.
+"""PlaySuite gate ticketing: sales, gate entry by code or mobile, waivers, roles.
 No wristbands and no ticket QR/barcode images (no scanner hardware)."""
 import base64
 import struct

@@ -36,7 +36,7 @@ def test_admin_journey_through_the_app(client, firms):
     assert listed.status_code == 200
     offered = [f for f in listed.get_json() if f["active"]]
     assert [f["name"] for f in offered] == [
-        "Funkey Monkey", "Second Test Branch", "Third Test Branch"
+        "PlaySuite", "Second Test Branch", "Third Test Branch"
     ]
 
     # The app persists the choice locally; from here every call carries the header.
@@ -96,7 +96,7 @@ def test_staff_journey_through_the_app(client, firms):
 
     me = client.get("/api/auth/me", headers=app_headers(token)).get_json()
     assert me["firmId"] == firm_a.id
-    assert me["firmName"] == "Funkey Monkey"
+    assert me["firmName"] == "PlaySuite"
 
     # No header at all: their zone comes from their own account row.
     bare = app_headers(token)

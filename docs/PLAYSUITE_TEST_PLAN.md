@@ -1,4 +1,4 @@
-# Funkey Monkey — Test Plan
+# PlaySuite — Test Plan
 
 Version 1.0 · 12 November 2026 · Build for the client demo on 16 November 2026
 
@@ -92,12 +92,12 @@ Useful values: band codes and ticket numbers appear on the **Play Sessions** pag
 
 | ID | Role | Steps | Expected | Result |
 |---|---|---|---|---|
-| SM-01 | — | Open `/` | Funkey Monkey landing page, 5 passes and 3 party packages listed, no errors | |
-| SM-02 | — | Open `/party/book`, `/waiver`, `/privacy` | Each page loads with Funkey Monkey branding | |
+| SM-01 | — | Open `/` | PlaySuite landing page, 5 passes and 3 party packages listed, no errors | |
+| SM-02 | — | Open `/party/book`, `/waiver`, `/privacy` | Each page loads with PlaySuite branding | |
 | SM-03 | each role | Sign in with each of the 8 accounts | Lands on the home page in 1.2; sidebar shows only that role's links | |
 | SM-04 | Super Admin | Click every sidebar link | Every page loads; no blank page, no "Something went wrong" | |
-| SM-05 | — | Open `/about`, `/birthday`, `/does-not-exist` | `/about` → home; `/birthday` → party portal; unknown → Funkey Monkey 404 page | |
-| SM-06 | — | Check every public page, receipt and PDF for old branding or another business's name, address or phone | Only Funkey Monkey details appear anywhere | |
+| SM-05 | — | Open `/about`, `/birthday`, `/does-not-exist` | `/about` → home; `/birthday` → party portal; unknown → PlaySuite 404 page | |
+| SM-06 | — | Check every public page, receipt and PDF for old branding or another business's name, address or phone | Only PlaySuite details appear anywhere | |
 
 ---
 
@@ -293,7 +293,7 @@ wait 3 seconds before a deliberate repeat scan.
 | POS-07 | P0 | Café | Pay by **UPI**, by **Card** | Success | |
 | POS-08 | P0 | Café | **Split**: part cash + part UPI | Allowed only when parts add up to the total | |
 | POS-09 | P1 | Café | Bill discount 10 % with reason | Applied; over the staff limit refused; manager can exceed | |
-| POS-10 | P0 | Café | Receipt | 80 mm layout: Funkey Monkey, GSTIN, items, CGST/SGST table, payment, footer; **Print** works | |
+| POS-10 | P0 | Café | Receipt | 80 mm layout: PlaySuite, GSTIN, items, CGST/SGST table, payment, footer; **Print** works | |
 | POS-11 | P1 | Café | Sell more than the stock of Rainbow Cupcake (low stock) | Refused with "only N left" | |
 | POS-12 | P1 | Café | Type a product barcode (from Products & Stock) in the search box + Enter (or scan) | Product added to cart | |
 | POS-13 | P1 | Café | **Today's sales** drawer → reprint a receipt | Receipt opens | |
@@ -473,8 +473,8 @@ These screens existed before and must still work. Use Super Admin / Manager / Re
 | RG-08 | P1 | **Daily Play Summary**, **Monthly Play Report**, **Frequent Visitors** | Load | |
 | RG-09 | P1 | **Kiosk Tablets** and `/kiosk` self check-in → **Kiosk Requests** approve | Works | |
 | RG-10 | P1 | **Settings** (Super Admin): prices, WhatsApp switches | Save | |
-| RG-11 | P1 | Receipts (visit, package, event PDFs) | Funkey Monkey logo and name; no old branding | |
-| RG-12 | P1 | **User Manual** link | Opens the Funkey Monkey PDF | |
+| RG-11 | P1 | Receipts (visit, package, event PDFs) | PlaySuite logo and name; no old branding | |
+| RG-12 | P1 | **User Manual** link | Opens the PlaySuite PDF | |
 
 ---
 

@@ -14,7 +14,7 @@ def _admin(client):
 
 def test_admin_opens_a_ready_branch(client, fkm):  # noqa: F811
     boss = _admin(client)
-    r = client.post("/api/firms", json={"name": "Funkey Monkey Kharadi", "code": "khr", "phone": "9876500000",
+    r = client.post("/api/firms", json={"name": "PlaySuite Kharadi", "code": "khr", "phone": "9876500000",
                                         "address": "Kharadi, Pune"}, headers=boss)
     assert r.status_code == 201, r.get_json()
     firm = db.session.get(Firm, r.get_json()["id"])

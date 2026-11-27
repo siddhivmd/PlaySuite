@@ -141,7 +141,7 @@ def test_a_stranger_cannot_sign_for_a_family_on_file(client, staff, fkm):  # noq
     response = post_waiver(client, parentName="Some Stranger", children=["Zed"], emergencyName="Other Person",
                            medicalNotes="none", channel="counter")
     assert response.status_code == 403
-    assert "sign at the Funkey Monkey counter" in response.get_json()["error"]
+    assert "sign at the PlaySuite counter" in response.get_json()["error"]
     assert [c.name for c in Child.query.filter_by(parent_id=family.id)] == ["Aarav"]
     assert family.name == "Rahul Sharma"
     assert WaiverSignature.query.count() == 0

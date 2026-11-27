@@ -1344,13 +1344,13 @@ def ics(booking, firm):
         return str(text or "").replace("\\", "\\\\").replace(",", "\\,").replace(";", "\\;").replace("\n", "\\n")
 
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Funkey Monkey//Party Booking//EN", "BEGIN:VEVENT",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PlaySuite//Party Booking//EN", "BEGIN:VEVENT",
         f"UID:{booking.public_token}@funkeymonkey",
         f"DTSTAMP:{datetime.utcnow().strftime('%Y%m%dT%H%M%SZ')}",
         f"DTSTART:{stamp(booking.party_date, booking.start_time)}",
         f"DTEND:{stamp(booking.party_date, booking.end_time)}",
-        f"SUMMARY:{esc(booking.birthday_child)}'s birthday party at Funkey Monkey",
-        f"LOCATION:{esc((firm.name if firm else 'Funkey Monkey') + ' — ' + booking.room_name)}",
+        f"SUMMARY:{esc(booking.birthday_child)}'s birthday party at PlaySuite",
+        f"LOCATION:{esc((firm.name if firm else 'PlaySuite') + ' — ' + booking.room_name)}",
         f"DESCRIPTION:{esc('Booking ' + booking.booking_number + ' · ' + booking.package_name + ' package')}",
         "END:VEVENT", "END:VCALENDAR",
     ]

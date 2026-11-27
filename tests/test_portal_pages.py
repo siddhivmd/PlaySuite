@@ -55,7 +55,7 @@ def test_firm_picker_is_admin_only_and_skips_its_own_gate(client):
 
 
 def test_every_shell_page_carries_the_firm_strip_and_no_switcher(client):
-    """The sidebar names the branch on every page. Funkey Monkey runs a single
+    """The sidebar names the branch on every page. PlaySuite runs a single
     branch, so there is no "Switch Branch" button to offer."""
     body = client.get("/admin/playing").get_data(as_text=True)
     assert 'id="admFirmBlock"' in body

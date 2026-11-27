@@ -1,10 +1,10 @@
 {% extends "public/base.html" %}
-{% block title %}Secure checkout | Funkey Monkey{% endblock %}
+{% block title %}Secure checkout | PlaySuite{% endblock %}
 {% block test_banner %}<div class="fm-test-banner">TEST MODE · SIMULATED PAYMENT GATEWAY · NO REAL MONEY IS CHARGED</div>{% endblock %}
 {% block header %}
 <header class="fm-header">
   <div class="fm-container fm-header-inner">
-    <span class="fm-brand"><img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt=""><span class="fm-brand-name">Funkey <span>Monkey</span></span></span>
+    <span class="fm-brand"><img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt=""><span class="fm-brand-name">Play<span>Suite</span></span></span>
     <span class="fm-badge fm-badge-brand" style="margin-left:auto">🔒 Secure checkout</span>
   </div>
 </header>
@@ -29,7 +29,7 @@
     <div class="fm-empty" id="coLoading"><span class="fm-spinner fm-spinner-dark"></span><p>Loading payment…</p></div>
 
     <div id="coForm" class="fm-hidden">
-      <div class="fm-muted fm-small">Paying Funkey Monkey</div>
+      <div class="fm-muted fm-small">Paying PlaySuite</div>
       <div class="co-amount" id="coAmount"></div>
       <div id="coDesc" style="font-weight:600"></div>
       <div class="co-meta" id="coRef"></div>

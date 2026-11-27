@@ -1,4 +1,4 @@
-# Funkey Monkey — Play Zone Management System
+# PlaySuite — Play Zone Management System
 
 One Flask application that runs an indoor play arena end to end:
 
@@ -27,7 +27,7 @@ $env:DEMO='1'; flask --app wsgi run           # PowerShell · macOS/Linux: DEMO=
 ```
 
 Demo logins, the three rehearsed demo journeys and talking points are in
-[docs/FUNKEY_MONKEY_DEMO.md](docs/FUNKEY_MONKEY_DEMO.md).
+[docs/PLAYSUITE_DEMO.md](docs/PLAYSUITE_DEMO.md).
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Demo logins, the three rehearsed demo journeys and talking points are in
 app/
 ├── __init__.py          create_app(): config, schema top-up, branch + catalogue seeding, blueprints
 ├── models.py            original tables (families, kids, play sessions, packages, events…)
-├── fm_models.py         Funkey Monkey tables (tickets, waivers, parties, POS, payments, audit…)
+├── fm_models.py         PlaySuite tables (tickets, waivers, parties, POS, payments, audit…)
 ├── security.py          DB-backed JWT auth, role_required, branch scoping
 ├── blueprints/          one blueprint per area; fm_gate / fm_party / fm_pos / fm_core / fm_payments are new
 ├── services/            business logic
@@ -53,7 +53,7 @@ app/
 * **Stack:** Python 3.12, Flask 3, SQLAlchemy, MySQL (SQLite for dev/tests), vanilla JS, Bootstrap Icons, Chart.js — all vendored, no CDN, no build step.
 * **Money rule:** prices are GST-inclusive. Revenue is read only from `payments` (+ the original console's own bills); orders on a tab are owed, not revenue, until settled. See `app/services/ledger.py`.
 * **Schema changes:** new tables are created by `db.create_all()` on startup; existing tables only ever get additive, nullable columns (`app/__init__.py::_ensure_schema`). Nothing is dropped or rewritten.
-* **API reference:** [docs/FUNKEY_MONKEY_API.md](docs/FUNKEY_MONKEY_API.md).
+* **API reference:** [docs/PLAYSUITE_API.md](docs/PLAYSUITE_API.md).
 
 ## Lead sources & simulation
 

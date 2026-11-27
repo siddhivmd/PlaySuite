@@ -22,7 +22,7 @@ def _checkin(client, token, firm_id, customer, child, duration=30):
 
 def test_seeds_the_three_named_fun_zones(firms):
     assert [(f.code, f.name) for f in firms] == [
-        ("FKM", "Funkey Monkey"),
+        ("FKM", "PlaySuite"),
         ("FM2", "Second Test Branch"),
         ("FM3", "Third Test Branch"),
     ]
@@ -270,7 +270,7 @@ def test_a_kid_inside_one_zone_cannot_check_into_another(client, firms):
         headers=headers(token, firm_b.id),
     )
     assert response.status_code == 409
-    assert "Funkey Monkey" in response.get_json()["error"]
+    assert "PlaySuite" in response.get_json()["error"]
 
 
 def test_pricing_is_per_zone(client, firms):
@@ -323,7 +323,7 @@ def test_account_creation_assigns_a_zone_and_scopes_the_list(client, firms):
     staff_token = login(client, "s1@fkm.in")
     me = client.get("/api/auth/me", headers=headers(staff_token)).get_json()
     assert me["firmId"] == firm_a.id
-    assert me["firmName"] == "Funkey Monkey"
+    assert me["firmName"] == "PlaySuite"
 
 
 def test_customers_are_shared_but_the_directory_is_per_zone(client, firms):
@@ -379,7 +379,7 @@ def test_firms_endpoint_shows_the_picker_only_to_the_admin(client, firms):
     admin_view = client.get("/api/firms", headers=headers(login(client, "admin@fkm.in"))).get_json()
     assert len(admin_view) == 3
     assert [f["name"] for f in admin_view] == [
-        "Funkey Monkey",
+        "PlaySuite",
         "Second Test Branch",
         "Third Test Branch",
     ]
@@ -413,7 +413,7 @@ def test_choosing_a_zone_sticks_without_any_header(client, firms):
     )
     assert chosen.status_code == 200
     assert chosen.get_json()["activeFirmId"] == firm_a.id
-    assert chosen.get_json()["activeFirmName"] == "Funkey Monkey"
+    assert chosen.get_json()["activeFirmName"] == "PlaySuite"
 
     # No X-Firm-Id from here on -- the session remembers.
     assert client.get("/api/auth/me", headers=headers(token)).get_json()["activeFirmId"] == firm_a.id
@@ -468,7 +468,7 @@ def test_staff_report_their_own_zone_as_active_and_cannot_change_it(client, firm
 
     me = client.get("/api/auth/me", headers=headers(token)).get_json()
     assert me["activeFirmId"] == firm_a.id
-    assert me["activeFirmName"] == "Funkey Monkey"
+    assert me["activeFirmName"] == "PlaySuite"
 
     # The endpoint is super-admin only.
     assert client.post(

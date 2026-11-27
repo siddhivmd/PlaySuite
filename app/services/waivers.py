@@ -645,7 +645,7 @@ def sign(firm, data, ip_address=None, user_agent=None, request=None):
         channel = "self"
     if not token and request is None and Customer.query.filter_by(phone=phone).first() is not None:
         raise FmError("This mobile number is already registered with us. To keep your family's details safe, "
-                      "please sign at the Funkey Monkey counter, or ask reception to send you a waiver link.",
+                      "please sign at the PlaySuite counter, or ask reception to send you a waiver link.",
                       403, field="phone")
 
     customer = find_or_create_customer(phone, parent_name, email)

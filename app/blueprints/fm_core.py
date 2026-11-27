@@ -1,4 +1,4 @@
-"""Funkey Monkey — core: business-rule settings, and (below) the central
+"""PlaySuite — core: business-rule settings, and (below) the central
 overview, families, ledger, reports, team, messages and audit endpoints."""
 import json
 import math

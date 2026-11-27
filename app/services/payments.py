@@ -11,7 +11,7 @@ agree on where a split bill's money went.
 """
 
 PAYMENT_METHODS = ("cash", "upi", "split")
-# Methods recorded only by the Funkey Monkey modules; counted as neither cash nor UPI.
+# Methods recorded only by the PlaySuite modules; counted as neither cash nor UPI.
 NON_CASH_METHODS = ("card", "online")
 SPLIT = "split"
 ERROR = "Please choose a payment method: Cash, UPI or Cash + UPI."
@@ -106,7 +106,7 @@ def cash_upi(checkin, amount=None):
     gift_method = getattr(checkin, "extra_gift_payment_method", None) or checkin.payment_method
     upi += _upi_of(gift_method, gift, getattr(checkin, "extra_gift_upi_amount", None))
     upi += _upi_of(checkin.payment_method, paid - extension - gift, getattr(checkin, "upi_amount", None))
-    # Card / online money (gate tickets sold at the Funkey Monkey counter) is
+    # Card / online money (gate tickets sold at the PlaySuite counter) is
     # neither cash nor UPI: it is left out of both, never counted as cash.
     other = 0.0
     for method, part in ((extension_method, extension), (gift_method, gift),

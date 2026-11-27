@@ -19,7 +19,7 @@ downstream knows a lead was simulated, except by its id: every simulated id
 starts with "sim-" (Google's sample leads with "sample-"), which is how
 ``clear`` finds them -- and only them.
 
-Content is Funkey Monkey's: birthday parties (date, children, the child's
+Content is PlaySuite's: birthday parties (date, children, the child's
 age, a theme), weekend play passes and play-session prices, Indian names and
 +91 mobiles, and the branches from this installation's own Firms.
 """
@@ -106,7 +106,7 @@ CHATS = (
 
 def _branches():
     names = [name for (name,) in db.session.query(Firm.name).filter(Firm.active.is_(True)).order_by(Firm.id)]
-    return names or ["Funkey Monkey"]
+    return names or ["PlaySuite"]
 
 
 def _mobile():

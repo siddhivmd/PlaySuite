@@ -1,4 +1,4 @@
-# Funkey Monkey — Demo Guide
+# PlaySuite — Demo Guide
 
 The complete client demo, step by step: what to open, where to click, what to type and what to say.
 Follow it from start to end and the demo tells one story — one family's visit from the gate to the
@@ -71,7 +71,7 @@ times will differ slightly — that's expected.
 
 Total ≈ 35 minutes. If time is short, do parts 1–4 and finish on the Overview.
 
-**The one-line pitch:** *"Funkey Monkey runs the whole venue from one system — tickets at the gate,
+**The one-line pitch:** *"PlaySuite runs the whole venue from one system — tickets at the gate,
 birthday parties online, food and toys at the counter — and every rupee lands on one family account
 and one ledger."*
 
@@ -283,7 +283,7 @@ party desk sees it instantly.
 ![Test-mode checkout](demo-guide/39-party-checkout.jpg) ![Confirmation](demo-guide/40-party-confirmed.jpg)
 
 > **Say:** "This works exactly like the real payment gateway — Razorpay — but in test mode. Going live
-> only needs Funkey Monkey's own Razorpay account. The parent gets a confirmation on WhatsApp and email
+> only needs PlaySuite's own Razorpay account. The parent gets a confirmation on WhatsApp and email
 > (in the demo these are logged on the **Messages** page)."
 
 ### Step 15 · The party desk sees it
@@ -483,7 +483,7 @@ Log in as each role to show that the menu changes — e.g. **gate@** sees only t
 
 | Question | Answer |
 |---|---|
-| Is the payment real? | Not in the demo. It's a test-mode gateway that works the same way as Razorpay. Going live needs Funkey Monkey's Razorpay account (business KYC) and a short integration step. |
+| Is the payment real? | Not in the demo. It's a test-mode gateway that works the same way as Razorpay. Going live needs PlaySuite's Razorpay account (business KYC) and a short integration step. |
 | Do WhatsApp / email messages go out? | Every message is created and logged (Messages page). WhatsApp needs Meta-approved templates and a WhatsApp Business number; email works as soon as mail details are entered. |
 | Which scanners and printers? | Any USB or Bluetooth barcode scanner works immediately. Wristbands: Zebra ZD510-HC / HC100 or Honeywell PC42 with 25 mm media via the print dialog; silent one-click printing is the next step. The gate can also use a webcam or tablet camera. |
 | Card machine? | Card is recorded as a payment method. Linking the card terminal itself is not included. |

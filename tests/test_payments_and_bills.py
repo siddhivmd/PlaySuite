@@ -18,12 +18,12 @@ def test_upi_qr_needs_the_branch_upi_id(client, staff, manager, fkm):
     assert client.get("/api/payments/upi-qr?amount=500", headers=staff).get_json()["configured"] is False
     bad = client.patch("/api/fm/settings", json={"upiVpa": "not a upi id"}, headers=manager)
     assert bad.status_code == 400
-    ok = client.patch("/api/fm/settings", json={"upiVpa": "funkeymonkey@hdfcbank", "upiPayeeName": "Funkey Monkey"},
+    ok = client.patch("/api/fm/settings", json={"upiVpa": "funkeymonkey@hdfcbank", "upiPayeeName": "PlaySuite"},
                       headers=manager)
     assert ok.status_code == 200, ok.get_json()
     qr = client.get("/api/payments/upi-qr?amount=499.5&note=Play tickets", headers=staff).get_json()
     assert qr["configured"] and qr["svg"].startswith("<?xml") or "<svg" in qr["svg"]
-    assert qr["payload"] == "upi://pay?pa=funkeymonkey@hdfcbank&pn=Funkey%20Monkey&am=499.50&cu=INR&tn=Play%20tickets"
+    assert qr["payload"] == "upi://pay?pa=funkeymonkey@hdfcbank&pn=PlaySuite&am=499.50&cu=INR&tn=Play%20tickets"
     assert client.get("/api/payments/upi-qr?amount=0", headers=staff).status_code == 400
 
 

@@ -1,7 +1,7 @@
-"""Funkey Monkey — unified café & retail POS and inventory.
+"""PlaySuite — unified café & retail POS and inventory.
 
 Pages:  /admin/pos (till), /admin/products (catalogue & stock).
-API:    /api/pos/* — see docs/FUNKEY_MONKEY_API.md (POS section).
+API:    /api/pos/* — see docs/PLAYSUITE_API.md (POS section).
 
 Revenue rule: only ``payments`` rows with source_type="pos_order" are money
 received. A "tab" order is owed, not revenue, until it is settled.

@@ -35,7 +35,7 @@ def _paid(client, setup, manager, day=None, **extra):  # noqa: F811
 
 def test_the_card_is_a_portrait_png_with_the_childs_details():
     png = invitations.render_card({"child": "Aarav", "age": 6, "date": _day(5), "start": "16:00", "end": "18:00",
-                                   "venue": "Funkey Monkey · Jungle Hall", "address": "Viman Nagar, Pune",
+                                   "venue": "PlaySuite · Jungle Hall", "address": "Viman Nagar, Pune",
                                    "host": "Rahul", "phone": "9876543210", "cancelled": False})
     image = Image.open(io.BytesIO(png))
     assert image.format == "PNG" and image.size == invitations.CARD_SIZE
@@ -184,7 +184,7 @@ def test_moving_a_party_to_another_branch_sends_a_new_card(client, firms, setup)
 
 def test_there_are_three_designs_each_drawn_differently():
     assert [d["key"] for d in invitations.designs()] == ["balloons", "jungle", "space"]
-    details = {"child": "Aarav", "age": 6, "date": _day(5), "start": "16:00", "end": None, "venue": "Funkey Monkey",
+    details = {"child": "Aarav", "age": 6, "date": _day(5), "start": "16:00", "end": None, "venue": "PlaySuite",
                "address": "", "host": "Rahul", "phone": "9876543210", "cancelled": False}
     cards = {key: invitations.render_card(details, key) for key in invitations.DESIGNS}
     assert len(set(cards.values())) == 3

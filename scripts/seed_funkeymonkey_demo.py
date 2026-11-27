@@ -1,4 +1,4 @@
-"""Builds the Funkey Monkey client-demo database.
+"""Builds the PlaySuite client-demo database.
 
     python scripts/seed_funkeymonkey_demo.py            # (re)builds demo/funkeymonkey_demo.db
 
@@ -145,8 +145,8 @@ class Demo:
         from app.models import AdminUser, GiftOption, SystemConfig
 
         firm = self.firm
-        firm.name = "Funkey Monkey"
-        firm.address = "Funkey Monkey Play Arena, Demo Branch"
+        firm.name = "PlaySuite"
+        firm.address = "PlaySuite Play Arena, Demo Branch"
         firm.phone = "9000012345"
         firm.gstin = "27AAAAA0000A1Z5"
         config = SystemConfig.query.filter_by(firm_id=firm.id).first()
@@ -650,7 +650,7 @@ class Demo:
 
 
 def main():
-    print(f"Building the Funkey Monkey demo database at {DEMO_DB_PATH}")
+    print(f"Building the PlaySuite demo database at {DEMO_DB_PATH}")
     demo = Demo()
     demo.setup_branch()
     demo.passes = demo.ticket_types()

@@ -171,7 +171,7 @@ def upgraded_app(tmp_path):
 def test_firms_table_is_created_and_seeded(upgraded_app):
     assert "firms" in set(inspect(db.engine).get_table_names())
     assert [(f.id, f.code, f.name) for f in Firm.query.order_by(Firm.id)] == [
-        (1, "FKM", "Funkey Monkey"),
+        (1, "FKM", "PlaySuite"),
         (2, "FM2", "Second Test Branch"),
         (3, "FM3", "Third Test Branch"),
     ]

@@ -1,4 +1,4 @@
-"""Builds docs/FUNKEY_MONKEY_TEST_PLAN.pdf from docs/FUNKEY_MONKEY_TEST_PLAN.md.
+"""Builds docs/PLAYSUITE_TEST_PLAN.pdf from docs/PLAYSUITE_TEST_PLAN.md.
 
     python scripts/build_test_plan_pdf.py
 
@@ -25,8 +25,8 @@ from reportlab.platypus import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "docs" / "FUNKEY_MONKEY_TEST_PLAN.md"
-OUT = ROOT / "docs" / "FUNKEY_MONKEY_TEST_PLAN.pdf"
+SRC = ROOT / "docs" / "PLAYSUITE_TEST_PLAN.md"
+OUT = ROOT / "docs" / "PLAYSUITE_TEST_PLAN.pdf"
 LOGO = ROOT / "app" / "static" / "images" / "fm-logo.png"
 
 BRAND = colors.HexColor("#0E7C66")
@@ -298,7 +298,7 @@ def _page(canvas, doc):
     canvas.rect(0, h - 6, w, 6, stroke=0, fill=1)
     canvas.setFont(BODY, 8)
     canvas.setFillColor(MUTED)
-    canvas.drawString(15 * mm, 8 * mm, "Funkey Monkey · Test Plan · https://funkeymonkey.idyllictechnology.com")
+    canvas.drawString(15 * mm, 8 * mm, "PlaySuite · Test Plan · https://funkeymonkey.idyllictechnology.com")
     canvas.drawRightString(w - 15 * mm, 8 * mm, f"Page {doc.page}")
     canvas.restoreState()
 
@@ -312,8 +312,8 @@ def main():
     page_w, _ = landscape(A4)
     width = page_w - 30 * mm
     doc = SimpleDocTemplate(str(OUT), pagesize=landscape(A4), leftMargin=15 * mm, rightMargin=15 * mm,
-                            topMargin=14 * mm, bottomMargin=16 * mm, title="Funkey Monkey — Test Plan",
-                            author="Funkey Monkey", subject="Test plan for the Funkey Monkey demo build")
+                            topMargin=14 * mm, bottomMargin=16 * mm, title="PlaySuite — Test Plan",
+                            author="PlaySuite", subject="Test plan for the PlaySuite demo build")
     story = []
     if LOGO.exists():
         img = Image(str(LOGO), width=62 * mm, height=62 * mm * 300 / 812)

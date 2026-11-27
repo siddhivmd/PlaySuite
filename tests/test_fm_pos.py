@@ -284,7 +284,7 @@ def test_receipt_and_summary(client, staff, firm):
     order = sell(client, staff, [{"productId": pizza.id, "quantity": 1}, {"productId": toy.id, "quantity": 1}]).get_json()
     assert order["channel"] == "mixed"
     html = client.get(f"/api/pos/orders/{order['id']}/receipt.html", headers=staff).get_data(as_text=True)
-    assert order["orderNumber"] in html and "TAX INVOICE" in html and "Funkey Monkey" in html
+    assert order["orderNumber"] in html and "TAX INVOICE" in html and "PlaySuite" in html
     summary = client.get("/api/pos/summary", headers=staff).get_json()
     assert summary["cafeSales"] == 249.0 and summary["retailSales"] == 699.0
     assert summary["collected"] == 948.0

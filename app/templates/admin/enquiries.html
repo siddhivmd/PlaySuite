@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% block title %}Birthday Enquiries | Funkey Monkey{% endblock %}
+{% block title %}Birthday Enquiries | PlaySuite{% endblock %}
 {% block description %}Birthday party enquiries from WhatsApp, Facebook, Instagram, Google Ads and party agencies: who is handling each one, the conversation, notes and follow-up.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-enquiries.css') }}?v=20261124q">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
@@ -1379,7 +1379,7 @@ function enqInboundLabel(m) {
 function enqSenderLabel(m) {
   if (m.sentByName) return m.sentByName;
   const label = typeof m.senderLabel === 'string' ? m.senderLabel.trim() : '';
-  return label && label.toLowerCase() !== 'api' ? label : 'Funkey Monkey';
+  return label && label.toLowerCase() !== 'api' ? label : 'PlaySuite';
 }
 function enqMsgStatus(m) {
   if (m.status === 'failed') return '<span class="enq-msg-failed"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Not delivered</span>';

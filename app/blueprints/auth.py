@@ -25,7 +25,7 @@ from ..security import (
 # through the API (see app._seed_super_admin).
 ASSIGNABLE_ROLES = (
     "manager", "staff", "kiosk",
-    # Funkey Monkey operational roles (services.fm_common).
+    # PlaySuite operational roles (services.fm_common).
     "cafe_staff", "retail_staff",
 )
 # A Branch Manager staffs their own branch: reception and the operational

@@ -1,4 +1,4 @@
-"""Builds the Funkey Monkey Staff & Admin User Manual (PDF).
+"""Builds the PlaySuite Staff & Admin User Manual (PDF).
 
 The manual is a static file served at ``/manual`` and linked only from the
 portal sidebar, once signed in -- not from any public page. It is generated rather than
@@ -7,7 +7,7 @@ change is made once, here, and the PDF is rebuilt:
 
     python scripts/build_user_manual.py
 
-Output: app/static/docs/funkey-monkey-user-manual.pdf
+Output: app/static/docs/playsuite-user-manual.pdf
 
 Only reportlab's built-in Helvetica is used, so this runs anywhere the app runs
 with no font files to ship. Helvetica has no rupee glyph, so amounts are written
@@ -40,7 +40,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 ROOT = Path(__file__).resolve().parent.parent
 LOGO = ROOT / "app" / "static" / "images" / "logo.png"
 OUT_DIR = ROOT / "app" / "static" / "docs"
-OUT_FILE = OUT_DIR / "funkey-monkey-user-manual.pdf"
+OUT_FILE = OUT_DIR / "playsuite-user-manual.pdf"
 
 SITE = "https://funkeymonkey.idyllictechnology.com"
 HOST = SITE.replace("https://", "")
@@ -284,7 +284,7 @@ def draw_cover(canvas, doc):
     canvas.rect(0, 0, width, 10 * mm, stroke=0, fill=1)
     canvas.setFillColor(colors.white)
     canvas.setFont("Helvetica-Bold", 8.5)
-    canvas.drawCentredString(width / 2, 3.6 * mm, "FUNKEY MONKEY  ·  STAFF & ADMIN USER MANUAL")
+    canvas.drawCentredString(width / 2, 3.6 * mm, "PLAYSUITE  ·  STAFF & ADMIN USER MANUAL")
     canvas.restoreState()
 
 
@@ -297,7 +297,7 @@ def draw_page(canvas, doc):
     canvas.line(MARGIN_X, top, width - MARGIN_X, top)
     canvas.setFillColor(MUTED)
     canvas.setFont("Helvetica", 7.5)
-    canvas.drawString(MARGIN_X, top + 3, "Funkey Monkey  ·  Staff & Admin User Manual")
+    canvas.drawString(MARGIN_X, top + 3, "PlaySuite  ·  Staff & Admin User Manual")
     canvas.drawRightString(width - MARGIN_X, top + 3, f"Version {MANUAL_VERSION}")
 
     bottom = 11 * mm
@@ -360,7 +360,7 @@ def cover():
         Paragraph("Staff &amp; Admin<br/>User Manual", S_TITLE),
         Spacer(1, 6 * mm),
         Paragraph(
-            "How to run Funkey Monkey, step by step — "
+            "How to run PlaySuite, step by step — "
             "selling play passes, the gate, birthday parties, the café and "
             "shop till, the play-zone counter, and the day’s reports.",
             S_SUBTITLE,
@@ -387,7 +387,7 @@ def cover():
         Spacer(1, 14 * mm),
         Paragraph(
             f"Version {MANUAL_VERSION} · {date.today().strftime('%d %B %Y')}<br/>"
-            "Funkey Monkey",
+            "PlaySuite",
             S_COVER_META,
         ),
         PageBreak(),
@@ -415,7 +415,7 @@ def section_1():
     return [
         h1("1.  What this system is"),
         *rule(),
-        p("Funkey Monkey runs the whole venue on one system: play passes at the ticket "
+        p("PlaySuite runs the whole venue on one system: play passes at the ticket "
           "counter and the gate, birthday parties booked online or at the desk, the café "
           "and the shop, and the original play-zone counter. Every sale lands on one "
           "family account and one ledger, so the day adds itself up.", S_LEAD),
@@ -456,7 +456,7 @@ def section_1():
               "Parents, on their own phone. No login."],
              ["Kiosk tablet", f"<b>{HOST}/kiosk</b> on the tablet at the entrance",
               "Parents registering themselves; reception approves them."],
-             ["Android app", "The <b>Funkey Monkey</b> app on a phone or tablet",
+             ["Android app", "The <b>PlaySuite</b> app on a phone or tablet",
               "The play-zone counter: Quick Check-in, the Live Floor and receipts."]],
             [1.1, 2.9, 2.4],
         ),
@@ -466,7 +466,7 @@ def section_1():
                 "everyone else within a few seconds."),
 
         h2("Branches and their codes"),
-        p("Every branch (centre) has a short code, for example <b>FKM</b> for Funkey Monkey. "
+        p("Every branch (centre) has a short code, for example <b>FKM</b> for PlaySuite. "
           "The code is part of every document number, so a ticket or receipt always says "
           "where it came from:"),
         *table(
@@ -505,7 +505,7 @@ def section_1():
              ["Cancel &amp; Refund",
               "Ending a play-zone session early and giving money back. Manager or Super "
               "Admin only. A cancelled session gets a <b>refund slip</b> instead of a receipt."],
-             ["Branch", "Funkey Monkey (FKM). Older screens also call it a “firm” or “zone”."]],
+             ["Branch", "PlaySuite (FKM). Older screens also call it a “firm” or “zone”."]],
             [1.3, 4.7],
         ),
     ]
@@ -1438,7 +1438,7 @@ def section_14():
 
         h2("What is on a play-zone receipt"),
         *bullets([
-            "The Funkey Monkey name and logo.",
+            "The PlaySuite name and logo.",
             "The receipt number, the date and the time.",
             "The kid’s name, the parent’s name and mobile number.",
             "The real play time, the base amount, the extension fee and any extras, and the total.",
@@ -1978,7 +1978,7 @@ def section_24():
         h1("24.  Network passes — buy at one centre, play at any"),
         *rule(),
         p("Any pass can be sold as a <b>network pass</b>: for a small extra fee it can be used "
-          "at any Funkey Monkey centre within 30 days, instead of only here, today.", S_LEAD),
+          "at any PlaySuite centre within 30 days, instead of only here, today.", S_LEAD),
 
         h2("Selling a network pass"),
         *steps([
@@ -1986,7 +1986,7 @@ def section_24():
             "Tick <b>Sell as a network pass</b>. The network fee (per child) is added to the "
             "bill as its own line.",
             "Take the payment and issue the tickets. Each says <b>Network pass · use at any "
-            "Funkey Monkey centre</b> with the last date. The parent gets the same on WhatsApp.",
+            "PlaySuite centre</b> with the last date. The parent gets the same on WhatsApp.",
         ]),
         p("Play does <b>not</b> start at the sale. If the child plays here today, press "
           "<b>Check in here now</b> on the ticket."),
@@ -2105,7 +2105,7 @@ def quick_card():
              ["Change my password", "Key icon at the bottom of the menu"]],
             [2.6, 3.4],
         ),
-        p(f"Funkey Monkey · Staff &amp; Admin User Manual · Version {MANUAL_VERSION} "
+        p(f"PlaySuite · Staff &amp; Admin User Manual · Version {MANUAL_VERSION} "
           f"· {SITE}/manual",
           ParagraphStyle("fkmEnd", parent=S_BODY, fontSize=8.5, textColor=MUTED,
                          alignment=TA_CENTER)),
@@ -2151,9 +2151,9 @@ def main():
         pagesize=A4,
         leftMargin=MARGIN_X, rightMargin=MARGIN_X,
         topMargin=MARGIN_TOP, bottomMargin=MARGIN_BOTTOM,
-        title="Funkey Monkey - Staff & Admin User Manual",
-        author="Funkey Monkey",
-        subject="How to use Funkey Monkey: gate ticketing, parties, café and retail POS, "
+        title="PlaySuite - Staff & Admin User Manual",
+        author="PlaySuite",
+        subject="How to use PlaySuite: gate ticketing, parties, café and retail POS, "
                 "the play-zone counter and reports",
     )
     # multiBuild so the contents page can print real page numbers: the first

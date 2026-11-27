@@ -1,4 +1,4 @@
-"""Customer notifications for the Funkey Monkey modules.
+"""Customer notifications for the PlaySuite modules.
 
 One call, ``notify(event, ...)``, regardless of channel. Each channel picks a
 provider from configuration:
@@ -37,64 +37,64 @@ TEMPLATES = {
         "we will gladly find another date.",
     ),
     "membership_confirmation": (
-        "Your Funkey Monkey membership",
+        "Your PlaySuite membership",
         "Hello {name}, {child}'s {plan} membership is active until {until}. Just give your mobile number "
         "at the counter on each visit. We look forward to seeing you.",
     ),
     "membership_expiring": (
-        "Your Funkey Monkey membership ends soon",
+        "Your PlaySuite membership ends soon",
         "Hello {name}, {child}'s {plan} membership ends on {until}. Renew it at the counter on your next "
         "visit to keep playing free.",
     ),
     "ticket_confirmation": (
-        "Your Funkey Monkey play tickets",
+        "Your PlaySuite play tickets",
         "Hello {name}, your play tickets are ready: {tickets}. Play time has started. "
         "We have received your payment of {amount}. We hope you enjoy your visit.",
     ),
     "waiver_signed": (
-        "Funkey Monkey safety waiver received",
-        "Hello {name}, thank you for signing the Funkey Monkey safety waiver (version {version}) "
+        "PlaySuite safety waiver received",
+        "Hello {name}, thank you for signing the PlaySuite safety waiver (version {version}) "
         "for {children}. It is valid until {expires}.",
     ),
     "network_pass_confirmation": (
-        "Your Funkey Monkey network pass",
-        "Hello {name}, your {pass_name} is ready: {tickets}. It can be used at any Funkey Monkey centre until "
+        "Your PlaySuite network pass",
+        "Hello {name}, your {pass_name} is ready: {tickets}. It can be used at any PlaySuite centre until "
         "{until}. Show the ticket or give your mobile number at the entrance. We have received your payment of "
         "{amount}.",
     ),
     "party_confirmed": (
-        "Your Funkey Monkey party booking is confirmed",
+        "Your PlaySuite party booking is confirmed",
         # {balance_line}: "Paid …, balance … payable at the venue." or, once
         # nothing is owed, "paid in full" (party_booking._notify_paid).
         "Hello {name}, {child}'s party is booked for {date} at {time} in the {room}. "
         "Your booking number is {number}. {balance_line}",
     ),
     "party_payment_receipt": (
-        "Payment received — Funkey Monkey",
+        "Payment received — PlaySuite",
         "Hello {name}, thank you for your payment. We have received {amount} for booking {number}. "
         "{balance_line}",
     ),
     "party_reminder": (
-        "Party reminder — Funkey Monkey",
+        "Party reminder — PlaySuite",
         "Hello {name}, this is a reminder that {child}'s party is on {date} at {time}. "
         "We look forward to seeing you.",
     ),
     "party_cancelled": (
-        "Your Funkey Monkey booking has been cancelled",
+        "Your PlaySuite booking has been cancelled",
         "Hello {name}, your booking {number} for {date} has been cancelled. {refund_line}",
     ),
     "refund_processed": (
-        "Refund processed — Funkey Monkey",
+        "Refund processed — PlaySuite",
         # {method} is "cash", "UPI", "original payment method" or a split such
         # as "UPI (₹200) and cash (₹300)", so it follows a label, not "your".
         "Hello {name}, a refund of {amount} for {number} has been processed. Refund method: {method}.",
     ),
     "pos_receipt": (
-        "Your Funkey Monkey receipt",
+        "Your PlaySuite receipt",
         "Hello {name}, thank you for your purchase ({number}). The total amount is {amount}.",
     ),
     "tab_reminder": (
-        "Café bill reminder — Funkey Monkey",
+        "Café bill reminder — PlaySuite",
         "Hello {name}, this is a friendly reminder that {amount} is still due for café orders "
         "placed since {since} ({orders}). Please pay at the counter on your next visit. Thank you.",
     ),

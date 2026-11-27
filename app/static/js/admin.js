@@ -1,4 +1,4 @@
-// Funkey Monkey admin console — shared helpers used by every admin page.
+// PlaySuite admin console — shared helpers used by every admin page.
 // All business data (customers, kids, check-ins, invoices, pricing) lives in
 // the database behind the Flask API; nothing business-related is cached in
 // localStorage. Each page template has its own small render script; this

@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
-{% block title %}Branches | Funkey Monkey{% endblock %}
-{% block description %}Every Funkey Monkey centre: add a branch, edit its details, see its Centre Manager.{% endblock %}
+{% block title %}Branches | PlaySuite{% endblock %}
+{% block description %}Every PlaySuite centre: add a branch, edit its details, see its Centre Manager.{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin'];</script>{% endblock %}
 {% block adm_main %}
 <main class="adm-main" id="admMain">
@@ -25,7 +25,7 @@
     <div class="fm-modal-head"><span id="brTitle">Add branch</span><button class="fm-modal-close" type="button" onclick="fmCloseModal('brModal')" aria-label="Close">×</button></div>
     <div class="fm-modal-body">
       <div class="adm-form-stack">
-        <div><label class="adm-form-label" for="brName">Branch name</label><input class="adm-form-control" id="brName" maxlength="120" placeholder="e.g. Funkey Monkey Kharadi"></div>
+        <div><label class="adm-form-label" for="brName">Branch name</label><input class="adm-form-control" id="brName" maxlength="120" placeholder="e.g. PlaySuite Kharadi"></div>
         <div><label class="adm-form-label" for="brCode">Short code <span class="adm-text-secondary">(2–6 letters, on every bill number; cannot be changed later)</span></label><input class="adm-form-control" id="brCode" maxlength="6" placeholder="e.g. KHR" style="text-transform:uppercase"></div>
         <div><label class="adm-form-label" for="brAddress">Address</label><input class="adm-form-control" id="brAddress" maxlength="500"></div>
         <div class="adm-form-pair">

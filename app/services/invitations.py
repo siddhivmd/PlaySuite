@@ -64,7 +64,7 @@ def details_for_party(booking):
     from . import party_booking as pb
 
     firm = db.session.get(Firm, booking.firm_id)
-    venue = firm.name if firm else "Funkey Monkey"
+    venue = firm.name if firm else "PlaySuite"
     if not pb.is_shared(booking) and booking.room_name:
         venue = f"{venue} · {booking.room_name}"
     return {
@@ -82,7 +82,7 @@ def details_for_event(event):
         # The Birthday Party form's "Party for (child's name)" is the title.
         "child": (event.child_name or event.title or "").strip(), "age": event.child_age,
         "date": event.event_date, "start": event.start_time, "end": None,
-        "venue": firm.name if firm else "Funkey Monkey", "address": (firm.address or "") if firm else "",
+        "venue": firm.name if firm else "PlaySuite", "address": (firm.address or "") if firm else "",
         "host": (event.contact_name or "").strip(), "phone": (event.contact_phone or "").strip(),
         "cancelled": False,
     }
@@ -310,12 +310,12 @@ DESIGNS = {
     "balloons": {
         "label": "Balloon Party", "top": (91, 43, 214), "bottom": (255, 95, 162), "decor": _decor_balloons,
         "title": (91, 43, 214), "name": (232, 49, 128), "accent": (91, 43, 214), "rule": (230, 222, 250),
-        "shadow": (40, 0, 80, 70), "footer": "Games · Cake · Fun at Funkey Monkey",
+        "shadow": (40, 0, 80, 70), "footer": "Games · Cake · Fun at PlaySuite",
     },
     "jungle": {
         "label": "Jungle Safari", "top": (27, 94, 32), "bottom": (139, 195, 74), "decor": _decor_jungle,
         "title": (27, 110, 40), "name": (230, 110, 0), "accent": (27, 110, 40), "rule": (220, 237, 200),
-        "shadow": (10, 50, 10, 80), "footer": "Swing into the fun at Funkey Monkey!",
+        "shadow": (10, 50, 10, 80), "footer": "Swing into the fun at PlaySuite!",
     },
     "space": {
         "label": "Starry Night", "top": (10, 14, 50), "bottom": (74, 40, 150), "decor": _decor_space,
@@ -374,7 +374,7 @@ def render_card(details, design=DEFAULT_DESIGN):
     start, end = _hhmm(details.get("start")), _hhmm(details.get("end"))
     if start:
         y = _centered(draw, y, f"{start} – {end}" if end else f"From {start}", _font(42, True), accent, width) + 34
-    venue = details.get("venue") or "Funkey Monkey"
+    venue = details.get("venue") or "PlaySuite"
     y = _centered(draw, y, venue, _fit(draw, venue, inner, 40, smallest=28), ink, width) + 14
     address_font = _font(28)
     for line in _wrap(draw, details.get("address"), address_font, inner):
@@ -563,7 +563,7 @@ def summary(kind, obj):
 
 
 SAMPLE = {"child": "Aarav", "age": 6, "date": None, "start": "16:00", "end": "18:00",
-          "venue": "Funkey Monkey · Jungle Hall", "address": "", "host": "Rahul Sharma", "phone": "98765 43210",
+          "venue": "PlaySuite · Jungle Hall", "address": "", "host": "Rahul Sharma", "phone": "98765 43210",
           "cancelled": False}
 
 

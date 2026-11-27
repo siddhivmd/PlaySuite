@@ -1,4 +1,4 @@
-# WhatsApp setup — Kids Funkey Monkey
+# WhatsApp setup — Kids PlaySuite
 
 Meta Cloud API, direct (no reseller). Two things the app sends:
 
@@ -68,7 +68,7 @@ Body, three variables in this order:
 2. reason
 3. refund amount
 
-> Hi, {{1}}'s session at Kids Funkey Monkey has been cancelled. Reason: {{2}}. A refund of Rs. {{3}} has been processed.
+> Hi, {{1}}'s session at Kids PlaySuite has been cancelled. Reason: {{2}}. A refund of Rs. {{3}} has been processed.
 
 ### `visit_receipt`
 - **Header: DOCUMENT** — this is what carries the PDF. A text header will not work.
@@ -77,7 +77,7 @@ Body, three variables in this order:
   2. bill number
   3. amount
 
-> Thank you for visiting Kids Funkey Monkey. Here is the receipt for {{1}}'s visit. Bill no. {{2}}, amount Rs. {{3}}.
+> Thank you for visiting Kids PlaySuite. Here is the receipt for {{1}}'s visit. Bill no. {{2}}, amount Rs. {{3}}.
 
 Approval usually takes minutes to a few hours. **Editing an approved template
 sends it back for re-approval**, so get the wording right first.

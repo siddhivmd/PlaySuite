@@ -1,4 +1,4 @@
-"""Funkey Monkey core: the unified ledger, overview, families, settings, roles.
+"""PlaySuite core: the unified ledger, overview, families, settings, roles.
 
 The ledger's one job is to count every rupee exactly once, whichever module
 took it — these tests build the records directly so they don't depend on the
@@ -243,7 +243,7 @@ def test_public_pages_render(client):
         response = client.get(path)
         assert response.status_code == 200, path
         body = response.get_data(as_text=True)
-        assert "Funkey Monkey" in body
+        assert "PlaySuite" in body
         for banned in ("FunZone", "Sambhajinagar", "Rajdeep", "Deepraj"):
             assert banned not in body, (path, banned)
     assert client.get("/birthday").headers["Location"].endswith("/party/book")

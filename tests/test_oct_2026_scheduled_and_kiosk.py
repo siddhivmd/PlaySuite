@@ -359,7 +359,7 @@ def test_no_wish_when_switched_off_and_a_failed_one_is_retried(client, auth, fir
 def test_the_birthday_contact_number_defaults_to_the_clients(client, auth):
     config = client.get("/api/system-config", headers=auth).get_json()
     assert config["birthdayContact"] == "9000012345"
-    assert config["birthdayWebsite"].startswith("Funkey Monkey Play Arena")
+    assert config["birthdayWebsite"].startswith("PlaySuite Play Arena")
 
     pasted = client.post("/api/system-config", json={"birthdayWebsite": "Play Arena,\nDemo Branch"}, headers=auth)
     assert pasted.get_json()["birthdayWebsite"] == "Play Arena, Demo Branch", "kept on one line"

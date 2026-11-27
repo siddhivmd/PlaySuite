@@ -172,7 +172,7 @@ def _draw_document_header(c, width, margin, y, subtitle, firm=None):
     """
     content_width = width - 2 * margin
 
-    # The logo carries the shared "Funkey Monkey" wordmark — the brand a parent
+    # The logo carries the shared "PlaySuite" wordmark — the brand a parent
     # recognizes. The firm's own complete name goes directly beneath it, set
     # large enough to read as the heading it is: the logo says which business
     # this is, and this line says which entity actually issued the bill and is
@@ -371,7 +371,7 @@ def build_receipt_pdf(checkins, customer, generated_by_name=None, firm=None):
 
     c.setFont("Helvetica-Oblique", 8)
     c.setFillColor(colors.HexColor("#4b5563"))
-    c.drawString(margin, y, f"Thank you for visiting {firm.name if firm else 'Funkey Monkey'}. We hope to see you again soon.")
+    c.drawString(margin, y, f"Thank you for visiting {firm.name if firm else 'PlaySuite'}. We hope to see you again soon.")
 
     c.showPage()
     c.save()
@@ -533,7 +533,7 @@ def build_package_receipt_pdf(purchase, customer, firm=None):
         "Hours are used at check-in for the child named above, at this branch, until the date shown.",
     )
     y -= 12
-    c.drawString(margin, y, f"Thank you for choosing {firm.name if firm else 'Funkey Monkey'}.")
+    c.drawString(margin, y, f"Thank you for choosing {firm.name if firm else 'PlaySuite'}.")
 
     c.showPage()
     c.save()
@@ -627,7 +627,7 @@ def build_event_receipt_pdf(event, firm=None):
     y -= 30
     c.setFont("Helvetica-Oblique", 8)
     c.setFillColor(colors.HexColor("#4b5563"))
-    c.drawString(margin, y, f"Thank you for celebrating with {firm.name if firm else 'Funkey Monkey'}.")
+    c.drawString(margin, y, f"Thank you for celebrating with {firm.name if firm else 'PlaySuite'}.")
 
     c.showPage()
     c.save()

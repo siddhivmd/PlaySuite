@@ -1,4 +1,4 @@
-"""Funkey Monkey modules: gate ticketing, party booking, café & retail POS,
+"""PlaySuite modules: gate ticketing, party booking, café & retail POS,
 and the shared money / audit / notification tables they write to.
 
 Every table here is new, so ``db.create_all()`` creates it on startup and no
@@ -52,7 +52,7 @@ class FmSettings(db.Model):
     # A ticket not used by then can no longer enter (same-day validity).
     ticket_validity_hours = db.Column(db.Integer, nullable=False, default=12)
     # What a pass costs extra, per child, to be sold as a network pass: usable
-    # at any Funkey Monkey centre for 30 days (ticketing.quote, gate).
+    # at any PlaySuite centre for 30 days (ticketing.quote, gate).
     network_pass_fee = db.Column(db.Integer, nullable=False, default=100)
     # No longer used: the play & nutrition report at check-out was removed;
     # the column stays so existing databases keep working.
@@ -103,7 +103,7 @@ class FmSettings(db.Model):
     separate_bills = db.Column(db.Boolean, nullable=False, default=False)
     gstin = db.Column(db.String(20), nullable=False, default="27AAAAA0000A1Z5")
     invoice_footer = db.Column(db.String(300), nullable=False,
-                               default="Thank you for playing at Funkey Monkey!")
+                               default="Thank you for playing at PlaySuite!")
 
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

@@ -1,9 +1,9 @@
-# Funkey Monkey — Audit, Gap Report & Implementation Plan
+# PlaySuite — Audit, Gap Report & Implementation Plan
 
 Client demo: **Monday 16 November 2026**. Written 12 November 2026.
 Status (12 Nov, evening): **implemented.** Decisions taken: simulated payments only, single
 branch, our own waiver text and GST rates, full rebrand with no Kids FunZone details. See
-[FUNKEY_MONKEY_DEMO.md](FUNKEY_MONKEY_DEMO.md) (runbook) and [FUNKEY_MONKEY_API.md](FUNKEY_MONKEY_API.md)
+[PLAYSUITE_DEMO.md](PLAYSUITE_DEMO.md) (runbook) and [PLAYSUITE_API.md](PLAYSUITE_API.md)
 (API + database). The original plan follows unchanged for reference.
 
 ---
@@ -97,7 +97,7 @@ An order on the tab is "owed", and becomes revenue once, when the tab is settled
 - Roles today: `super_admin` (chain-wide, picks a branch), `manager`, `staff`, `kiosk`.
 - Frontend gating: `data-roles` on sidebar links + `window.__PAGE_ROLES` per page; the server
   is the real enforcement.
-- **Multi-branch already exists** ("firms"/fun zones). Funkey Monkey becomes one or more firms.
+- **Multi-branch already exists** ("firms"/fun zones). PlaySuite becomes one or more firms.
 
 ### 2.3 What exists today
 | Area | Exists | Notes |
@@ -234,6 +234,6 @@ Existing columns added: none required. (Optional later: `checkin_sessions.ticket
 1. **Razorpay test keys** — who creates the account? (Key ID + Secret, test mode.)
 2. **Where the demo runs** — on the VPS under a demo subdomain (recommended: public HTTPS, webhooks
    work, client can try on their phone) or on a laptop.
-3. **Branch setup for the demo** — one Funkey Monkey branch, or two to show multi-branch.
+3. **Branch setup for the demo** — one PlaySuite branch, or two to show multi-branch.
 4. **Waiver text** — use our draft, or does the client have one?
 5. **GST** — default 18% on play/party/merch and 5% on café food (prices inclusive or exclusive?).

@@ -1,5 +1,5 @@
 /* ============================================================
-   Funkey Monkey — Birthday party enquiries (the WhatsApp inbox).
+   PlaySuite — Birthday party enquiries (the WhatsApp inbox).
    Loaded only by admin/enquiries.html, and every selector is anchored on
    an enq- class, so nothing here can restyle another screen of the portal.
    Builds on the admin.css tokens and the fm-admin.css components.

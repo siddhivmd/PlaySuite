@@ -1,4 +1,4 @@
-// Funkey Monkey — small helpers shared by the new console screens.
+// PlaySuite — small helpers shared by the new console screens.
 // Loaded after admin.js on every admin page; relies on its apiGet/apiSend,
 // escapeHtml and showToast.
 

@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="{% block description %}Funkey Monkey — indoor play arena, birthday parties and café.{% endblock %}">
+  <meta name="description" content="{% block description %}PlaySuite — indoor play arena, birthday parties and café.{% endblock %}">
   <meta name="theme-color" content="#0e7c66">
-  <title>{% block title %}Funkey Monkey{% endblock %}</title>
+  <title>{% block title %}PlaySuite{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-public.css') }}?v=20261113">
   <!-- Tells the stylesheet the menu button will work; without script the
@@ -18,9 +18,9 @@
   {% block header %}
   <header class="fm-header">
     <div class="fm-container fm-header-inner">
-      <a class="fm-brand" href="{{ url_for('pages.index') }}" aria-label="Funkey Monkey home">
+      <a class="fm-brand" href="{{ url_for('pages.index') }}" aria-label="PlaySuite home">
         <img src="{{ url_for('static', filename='images/fm-mark.svg') }}" alt="">
-        <span class="fm-brand-name">Funkey <span>Monkey</span></span>
+        <span class="fm-brand-name">Play<span>Suite</span></span>
       </a>
       <nav class="fm-nav" aria-label="Main">
         <!-- Phones: Play, Café and Safety waiver sit behind this button rather
@@ -66,7 +66,7 @@
   <footer class="fm-footer">
     <div class="fm-container fm-footer-inner">
       <div>
-        <strong style="color:var(--fm-ink)">Funkey Monkey</strong> · Play Arena, Demo Branch · <a href="tel:+919000012345">+91 90000 12345</a>
+        <strong style="color:var(--fm-ink)">PlaySuite</strong> · Play Arena, Demo Branch · <a href="tel:+919000012345">+91 90000 12345</a>
       </div>
       <div class="fm-footer-links">
         <a href="{{ url_for('pages.party_book') }}">Parties</a>

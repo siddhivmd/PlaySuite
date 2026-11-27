@@ -1,4 +1,4 @@
-# Funkey Monkey — API & database reference
+# PlaySuite — API & database reference
 
 All staff endpoints take `Authorization: Bearer <token>` from `POST /api/auth/login` and are scoped to
 the signed-in branch. Errors are `{"error": "<message for the screen>"}` with a 4xx status. Bodies and

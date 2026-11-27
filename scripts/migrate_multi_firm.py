@@ -6,7 +6,7 @@ Most of this happens automatically. Importing ``create_app`` runs, in order:
    the new ``firms`` table.
 2. ``app._ensure_firms`` — seeds the three zones, attributes every existing
    session/invoice/cancellation/pricing row to the first of them
-   (**Funkey Monkey**), points pre-existing managers and staff at it,
+   (**PlaySuite**), points pre-existing managers and staff at it,
    clears it on super admins (NULL = every zone), and gives each zone a pricing
    row copied from the first zone's prices.
 

@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% block title %}Tickets | Funkey Monkey{% endblock %}
+{% block title %}Tickets | PlaySuite{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">
 <style>@page { size: A4; margin: 10mm; }</style>
@@ -27,7 +27,7 @@ async function load() {
   if (!data) return;
   document.getElementById('tickets').innerHTML = data.tickets.length ? data.tickets.map((t) => `
     <div class="pr-ticket" style="--pass-color:${escapeHtml(t.color)}">
-      <div class="pr-ticket-head"><strong>Funkey Monkey</strong><span>${escapeHtml(t.ticketTypeName)}</span></div>
+      <div class="pr-ticket-head"><strong>PlaySuite</strong><span>${escapeHtml(t.ticketTypeName)}</span></div>
       <div class="pr-ticket-body">
         <div>
           <div class="pr-ticket-kid">${escapeHtml(t.childName)}</div>

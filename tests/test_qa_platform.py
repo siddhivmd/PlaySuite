@@ -335,7 +335,7 @@ def test_any_other_api_failure_is_a_json_500_but_pages_keep_their_own(app, clien
     page = client.get("/test-qa-page-crash")
     assert page.status_code == 500 and not page.is_json
     # Unknown pages are still the branded 404.
-    assert "Funkey Monkey" in client.get("/no-such-page").get_data(as_text=True)
+    assert "PlaySuite" in client.get("/no-such-page").get_data(as_text=True)
 
 
 # ── QA-30: security headers ───────────────────────────────────────────────────

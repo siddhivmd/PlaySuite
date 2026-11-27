@@ -4,7 +4,7 @@ Inventory, Packages, Add Socks, Change Gift, the gift-name and socks-taken
 questions at check-out, staff delete, Manager staff management and the Daily
 Summary's date navigation and Socks & Gifts tile went live on 2026-10-08
 while the portal was already in daily use at all three zones. They are on for
-one zone (Funkey Monkey, see app._ensure_schema) until tested there, and
+one zone (PlaySuite, see app._ensure_schema) until tested there, and
 off everywhere else, where the portal and the app behave as they did before.
 
 Rolling them out to another zone is ``system_config.new_features = 1`` for that

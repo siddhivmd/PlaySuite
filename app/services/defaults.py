@@ -11,12 +11,12 @@ from ..models import Firm, SystemConfig
 # every pre-multi-firm record is attributed to. Codes are immutable once bills
 # have been issued under them (they are printed in every bill and invoice
 # number) — see models.Firm.code.
-# Funkey Monkey runs as a single branch. The multi-branch engine underneath
+# PlaySuite runs as a single branch. The multi-branch engine underneath
 # is kept (every table is still firm-scoped), so a second branch is a config
 # change, not a rewrite. ``SEED_FIRMS`` in the app config overrides this list;
 # the test suite uses that to keep exercising branch isolation.
 SEED_FIRMS = (
-    {"code": "FKM", "name": "Funkey Monkey", "address": "Funkey Monkey Play Arena, Demo Branch",
+    {"code": "FKM", "name": "PlaySuite", "address": "PlaySuite Play Arena, Demo Branch",
      "phone": "9000012345"},
 )
 

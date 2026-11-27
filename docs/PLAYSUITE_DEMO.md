@@ -1,4 +1,4 @@
-# Funkey Monkey — client demo runbook (Monday 16 November 2026)
+# PlaySuite — client demo runbook (Monday 16 November 2026)
 
 ## 1. Before the meeting (10 minutes)
 

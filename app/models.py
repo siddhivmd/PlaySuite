@@ -614,7 +614,7 @@ class SystemConfig(db.Model):
     # Where to visit, {{3}} in the wish: the client's address (given
     # 2026-11-02), one line -- WhatsApp refuses a variable with a line break.
     # Named "website" because it began as one; the API field keeps the name.
-    birthday_website = db.Column(db.String(200), nullable=False, default="Funkey Monkey Play Arena, Demo Branch")
+    birthday_website = db.Column(db.String(200), nullable=False, default="PlaySuite Play Arena, Demo Branch")
     birthday_days_ahead = db.Column(db.Integer, nullable=False, default=15)
 
     def to_dict(self):

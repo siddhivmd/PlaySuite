@@ -143,7 +143,7 @@ class BaseConfig:
     # held entries, tablet requests, birthday wishes. On by default.
     SCHEDULER_ENABLED = os.environ.get("SCHEDULER_ENABLED", "true").lower() != "false"
 
-    # ---- Funkey Monkey modules ----
+    # ---- PlaySuite modules ----
     # Online payments run on the simulated gateway (services.payment_gateway);
     # these sign its callbacks and webhooks. Derived from SECRET_KEY if unset.
     PAYMENT_GATEWAY = os.environ.get("PAYMENT_GATEWAY", "simulated")

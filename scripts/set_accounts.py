@@ -2,8 +2,8 @@
 sign in.
 
     Admin (every branch)          admin@funkeymonkey.in        Monkey@2026
-    Manager, Funkey Monkey    manager@fkmfunkeymonkey.in   Monkey@2026
-    Staff, Funkey Monkey      staff@fkmfunkeymonkey.in     Monkey@2026
+    Manager, PlaySuite    manager@fkmfunkeymonkey.in   Monkey@2026
+    Staff, PlaySuite      staff@fkmfunkeymonkey.in     Monkey@2026
     Manager, Second Test Branch         manager@fm2funkeymonkey.in  Monkey@2026
     Staff, Second Test Branch           staff@fm2funkeymonkey.in    Monkey@2026
     Manager, Third Test Branch     manager@fm3funkeymonkey.in   Monkey@2026

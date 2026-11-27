@@ -1,4 +1,4 @@
-"""Default catalogue for a Funkey Monkey branch.
+"""Default catalogue for a PlaySuite branch.
 
 ``ensure_catalog(firm)`` runs on startup for every branch and fills each part
 of the catalogue only when that part is empty, so a fresh install is ready to
@@ -20,7 +20,7 @@ TICKET_TYPES = [
     ("Group Pass (8+ kids)", 120, 449, 18, 8, "#D9472F", "Schools, clubs and big families — per kid, minimum 8"),
 ]
 
-WAIVER_TITLE = "Funkey Monkey Play Safety Waiver & Parental Consent"
+WAIVER_TITLE = "PlaySuite Play Safety Waiver & Parental Consent"
 WAIVER_BODY = """By signing this form I confirm that I am the parent or legal guardian of the child(ren) named, and I agree to the following on their behalf and my own.
 
 1. Supervision. Children under 4 years must be accompanied by an adult at all times. Older children must stay within the play arena while I remain on the premises.
@@ -29,11 +29,11 @@ WAIVER_BODY = """By signing this form I confirm that I am the parent or legal gu
 
 3. Health. My child(ren) are in good health and fit to take part in active play. I have disclosed any medical condition or allergy staff should know about. I will not bring a child with a fever or infectious illness.
 
-4. Risk of injury. Active play carries an inherent risk of bumps, bruises, sprains and, rarely, more serious injury. Funkey Monkey maintains its equipment and supervises the arena, and I accept the remaining inherent risk of participation.
+4. Risk of injury. Active play carries an inherent risk of bumps, bruises, sprains and, rarely, more serious injury. PlaySuite maintains its equipment and supervises the arena, and I accept the remaining inherent risk of participation.
 
-5. First aid. I authorise Funkey Monkey staff to give first aid and, if I cannot be reached in an emergency, to arrange medical help for my child at my cost.
+5. First aid. I authorise PlaySuite staff to give first aid and, if I cannot be reached in an emergency, to arrange medical help for my child at my cost.
 
-6. Belongings. Funkey Monkey is not responsible for lost or damaged personal belongings.
+6. Belongings. PlaySuite is not responsible for lost or damaged personal belongings.
 
 7. Photos and CCTV. The premises are covered by CCTV for safety. Promotional photography will only include my child with my separate consent.
 
@@ -60,7 +60,7 @@ PACKAGES = [
      "2.5 hours of play access for every kid\nBasic balloon decoration\nReserved party area\nPaper plates, cups & tableware\nInvitation e-card"),
     ("Premium", "Our most-booked birthday experience", 24999, 27999, 15, 25, 899, 180, True,
      "3 hours of play access for every kid\nPremium theme decoration\nKids' food package (pizza, fries, juice)\nDedicated party coordinator\nCake table set-up\nInvitation e-card"),
-    ("Deluxe", "The full Funkey Monkey celebration", 39999, 44999, 20, 35, 1099, 210, False,
+    ("Deluxe", "The full PlaySuite celebration", 39999, 44999, 20, 35, 1099, 210, False,
      "3.5 hours of play access for every kid\nPremium themed decoration & entrance arch\nFood & beverages for kids and adults\nSpecial activities: magic show or games host\nPersonalised birthday banner & return-gift table\nDedicated party coordinator"),
 ]
 
@@ -120,8 +120,8 @@ PRODUCTS = [
     ("Toys", "Glow Ball", "RT-TY-004", 149, 55, 12, "⚽", 3, 6),
     (MERCH_AND_GIFTS, "Birthday Gift Hamper", "RT-GF-001", 599, 280, 12, "🎁", 15, 4),
     (MERCH_AND_GIFTS, "Return Gift Pack", "RT-GF-002", 249, 110, 12, "🛍️", 60, 15),
-    (MERCH_AND_GIFTS, "Funkey Monkey T-shirt", "RT-MR-001", 499, 190, 5, "👕", 30, 6),
-    (MERCH_AND_GIFTS, "Funkey Monkey Cap", "RT-MR-002", 349, 120, 12, "🧢", 20, 5),
+    (MERCH_AND_GIFTS, "PlaySuite T-shirt", "RT-MR-001", 499, 190, 5, "👕", 30, 6),
+    (MERCH_AND_GIFTS, "PlaySuite Cap", "RT-MR-002", 349, 120, 12, "🧢", 20, 5),
     (MERCH_AND_GIFTS, "Sipper Bottle", "RT-MR-003", 299, 110, 18, "🍼", 22, 5),
     (MERCH_AND_GIFTS, "Grip Socks (Kids)", "RT-AC-001", 99, 35, 5, "🧦", 150, 30),
     (MERCH_AND_GIFTS, "Grip Socks (Adult)", "RT-AC-002", 129, 45, 5, "🧦", 80, 20),

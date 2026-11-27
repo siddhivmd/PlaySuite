@@ -1,4 +1,4 @@
-"""Network passes: bought at one Funkey Monkey centre, used at any of them.
+"""Network passes: bought at one PlaySuite centre, used at any of them.
 The selling centre keeps the money; the pass moves to the centre where it is
 first used, and plays there like any ticket; it cannot then be used again
 somewhere else."""
@@ -59,7 +59,7 @@ def test_a_network_pass_sold_here_waits_for_its_first_use(client, fkm, staff):  
     # Nobody is "playing" at the selling centre.
     assert CheckinSession.query.count() == 0
     note = NotificationLog.query.filter_by(event="network_pass_confirmation").one()
-    assert "any Funkey Monkey centre" in note.body
+    assert "any PlaySuite centre" in note.body
 
 
 @pytest.mark.play_at_sale

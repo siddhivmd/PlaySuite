@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% block title %}Meta AI Ads | Funkey Monkey{% endblock %}
+{% block title %}Meta AI Ads | PlaySuite{% endblock %}
 {% block description %}Meta AI Ads: leads from Meta lead forms and WhatsApp, live. Reply, send to a centre and record the outcome.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-leads.css') }}?v=20261119c">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
@@ -224,7 +224,7 @@ function waNumber(p) {
 }
 function firstName(l) { return String(l.name || '').trim().split(/\s+/)[0] || 'there'; }
 function replyText(l) {
-  const from = l.centreName ? `Funkey Monkey ${l.centreName}` : 'Funkey Monkey';
+  const from = l.centreName ? `PlaySuite ${l.centreName}` : 'PlaySuite';
   return `Hello ${firstName(l)}, thank you for your interest in ${from}! We would be happy to help you plan your child's play visit or birthday party. Please let us know a convenient time to talk, or reply here with your questions.`;
 }
 function sourceBadge(l) {
@@ -287,7 +287,7 @@ function renderTiles(s) {
 function sorted() { return [...items.values()].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)); }
 function render() {
   const waiting = [...items.values()].filter((l) => l.status === 'NOT_REPLIED').length;
-  document.title = `${waiting ? `(${waiting}) ` : ''}Meta AI Ads | Funkey Monkey`;
+  document.title = `${waiting ? `(${waiting}) ` : ''}Meta AI Ads | PlaySuite`;
   const rows = sorted();
   $('tableBody').innerHTML = rows.length ? rows.map((l) => `<tr data-id="${Number(l.id)}" class="${l.isNew ? 'is-unseen' : ''}" tabindex="0" role="button" aria-label="Open lead ${escapeHtml(l.name || '')}">
       <td data-label="Source">${sourceBadge(l)}</td>
@@ -342,7 +342,7 @@ function renderPanel() {
   const text = replyText(l);
   $('aCall').href = l.phone ? `tel:+${waNumber(l.phone)}` : '#'; $('aCall').hidden = !l.phone;
   $('aWa').href = `https://wa.me/${waNumber(l.phone)}?text=${encodeURIComponent(text)}`; $('aWa').hidden = !l.phone;
-  $('aMail').href = l.email ? `mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent('Your enquiry with Funkey Monkey')}&body=${encodeURIComponent(`${text}\n\nWarm regards,\nFunkey Monkey`)}` : '#';
+  $('aMail').href = l.email ? `mailto:${encodeURIComponent(l.email)}?subject=${encodeURIComponent('Your enquiry with PlaySuite')}&body=${encodeURIComponent(`${text}\n\nWarm regards,\nPlaySuite`)}` : '#';
   $('aMail').hidden = !l.email;
 
   $('rNow').innerHTML = `${statusTag(l.status)} ${l.outcome ? outcomeTag(l.outcome) : ''}

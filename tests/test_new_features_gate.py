@@ -1,6 +1,6 @@
 """The per-zone trial switch for this week's features (services.features).
 
-Production starts with them on for Funkey Monkey only. Every other zone
+Production starts with them on for PlaySuite only. Every other zone
 must behave as before they shipped: the new endpoints refuse, stock is never
 touched, and Managers can't reach staff accounts. These tests run with the
 switch at its default (off), except where a test turns it on for one zone.

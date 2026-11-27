@@ -1,4 +1,4 @@
-# Funkey Monkey — Deployment Guide
+# PlaySuite — Deployment Guide
 
 Demo & testing deployment, set up 12 November 2026.
 
@@ -21,7 +21,7 @@ Demo & testing deployment, set up 12 November 2026.
 
 The server also hosts other applications (`atsbackend` :8001, `jobsbackend` :8002, docker :5001,
 MySQL, MongoDB, Qdrant). **Do not change their services, ports, nginx files or databases.**
-Funkey Monkey does not use the server's MySQL.
+PlaySuite does not use the server's MySQL.
 
 Request flow: browser → nginx (80/443) → Gunicorn `127.0.0.1:8003` → Flask → SQLite.
 
@@ -48,7 +48,7 @@ sudo -u funkeymonkey env HOME=/tmp venv/bin/python scripts/seed_funkeymonkey_dem
 sudo systemctl start funkeymonkey
 ```
 
-Logins after a reset: see `docs/FUNKEY_MONKEY_DEMO.md` (password `Demo@2026`).
+Logins after a reset: see `docs/PLAYSUITE_DEMO.md` (password `Demo@2026`).
 
 ## 4. HTTPS
 
@@ -63,7 +63,7 @@ sudo certbot --nginx -d funkeymonkey.idyllictechnology.com --redirect
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Certbot only edits the Funkey Monkey site file and renews automatically.
+Certbot only edits the PlaySuite site file and renews automatically.
 
 ## 5. Useful commands
 
@@ -97,7 +97,7 @@ does not interrupt the other sites.
 
 ```ini
 [Unit]
-Description=Funkey Monkey (Flask / Gunicorn) - demo & testing
+Description=PlaySuite (Flask / Gunicorn) - demo & testing
 After=network.target
 
 [Service]
@@ -128,7 +128,7 @@ The app itself sets the browser security headers on every response: `X-Content-T
 `X-Frame-Options: SAMEORIGIN` (plus CSP `frame-ancestors 'self'`), `Referrer-Policy`,
 `Permissions-Policy` (camera allowed for the site itself, for the Gate Scanner) and, over HTTPS,
 `Strict-Transport-Security`. Don't add them again in nginx (duplicates confuse browsers).
-In the Funkey Monkey server block, hide the nginx version:
+In the PlaySuite server block, hide the nginx version:
 
 ```nginx
 server_tokens off;

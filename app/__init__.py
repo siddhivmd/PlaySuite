@@ -1,4 +1,4 @@
-"""Application factory for Funkey Monkey.
+"""Application factory for PlaySuite.
 
 Usage:
     from app import create_app
@@ -16,7 +16,7 @@ from werkzeug.security import generate_password_hash
 from .config import DevelopmentConfig
 from .extensions import db
 from . import models  # noqa: F401  (import so tables register on db.metadata)
-from . import fm_models  # noqa: F401  (Funkey Monkey module tables)
+from . import fm_models  # noqa: F401  (PlaySuite module tables)
 from . import enquiry_models  # noqa: F401  (birthday party enquiries: new tables only)
 from . import lead_models  # noqa: F401  (Leads tables)
 
@@ -239,7 +239,7 @@ def _ensure_schema(app):
         ("system_config", "birthday_messages", "TINYINT(1) NOT NULL DEFAULT 0"),
         ("system_config", "birthday_template", "VARCHAR(60) NOT NULL DEFAULT 'birthday_wish'"),
         ("system_config", "birthday_contact", "VARCHAR(30) NOT NULL DEFAULT '9000012345'"),
-        ("system_config", "birthday_website", "VARCHAR(200) NOT NULL DEFAULT 'Funkey Monkey Play Arena, Demo Branch'"),
+        ("system_config", "birthday_website", "VARCHAR(200) NOT NULL DEFAULT 'PlaySuite Play Arena, Demo Branch'"),
         ("system_config", "birthday_days_ahead", "INT NOT NULL DEFAULT 15"),
         ("events", "payment_method", "VARCHAR(20) NOT NULL DEFAULT 'cash'"),
         ("events", "upi_amount", "DECIMAL(10,2) NULL"),
@@ -450,7 +450,7 @@ def _ensure_firms(app):
     from .models import Firm
     from .services.defaults import get_or_create_firms
 
-    # Attributed to the first seeded firm — Funkey Monkey. Every session,
+    # Attributed to the first seeded firm — PlaySuite. Every session,
     # invoice and cancellation that predates multi-firm was rung up there.
     backfills = [
         "UPDATE checkin_sessions SET firm_id = :firm_id WHERE firm_id IS NULL",
@@ -503,7 +503,7 @@ def _ensure_firms(app):
 
             _ensure_firm_configs(first_firm)
 
-            # Funkey Monkey modules: each branch gets its default catalogue
+            # PlaySuite modules: each branch gets its default catalogue
             # (passes, waiver, party rooms/packages, café & retail products)
             # the first time it starts; later edits are never overwritten.
             from .services.fm_seed import ensure_catalog, ensure_merch_and_gifts, ensure_shared_area

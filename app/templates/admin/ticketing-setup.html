@@ -1,5 +1,5 @@
 {% extends "admin/base.html" %}
-{% block title %}Waivers &amp; Rules | Funkey Monkey{% endblock %}
+{% block title %}Waivers &amp; Rules | PlaySuite{% endblock %}
 {% block description %}Bank holidays, happy hours, waiver versions, signed waivers and counter rules.{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/fm-gate.css') }}?v=20261112a">{% endblock %}
 {% block page_roles %}<script>window.__PAGE_ROLES = ['super_admin', 'manager'];</script>{% endblock %}
@@ -73,7 +73,7 @@
           <div class="adm-card-title adm-mt" style="margin-bottom:0"><i class="bi bi-qr-code"></i> Payments &amp; bills</div>
           <div class="adm-form-pair">
             <div><label class="adm-form-label" for="rUpiVpa">UPI ID for the counter QR (HDFC merchant)</label><input class="adm-form-control" id="rUpiVpa" maxlength="100" placeholder="e.g. funkeymonkey@hdfcbank"></div>
-            <div><label class="adm-form-label" for="rUpiName">Name shown when paying</label><input class="adm-form-control" id="rUpiName" maxlength="100" placeholder="Funkey Monkey"></div>
+            <div><label class="adm-form-label" for="rUpiName">Name shown when paying</label><input class="adm-form-control" id="rUpiName" maxlength="100" placeholder="PlaySuite"></div>
           </div>
           <label class="adm-text-secondary" style="display:flex;gap:10px;align-items:center;font-weight:600;color:var(--adm-text-primary)"><input type="checkbox" id="rSeparateBills" style="width:20px;height:20px"> Separate café and merchandise bills (each its own counter and invoice series)</label>
 

@@ -1,4 +1,4 @@
-"""Funkey Monkey — Fast Gate Ticketing: passes, counter sales, the gate
+"""PlaySuite — Fast Gate Ticketing: passes, counter sales, the gate
 (the parent's mobile number or the ticket number is typed in; no wristbands
 or ticket QR codes), play sessions and digital waivers.
 

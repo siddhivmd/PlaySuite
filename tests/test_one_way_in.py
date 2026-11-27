@@ -29,7 +29,7 @@ def test_no_free_return_gift_question_at_the_gate(client, fkm, staff):  # noqa: 
 def test_socks_and_gifts_sit_in_merchandise_and_gifts(app, fkm):  # noqa: F811
     target = ProductCategory.query.filter_by(firm_id=fkm.id, name=MERCH_AND_GIFTS, kind="retail").one()
     names = {p.name for p in Product.query.filter_by(category_id=target.id)}
-    assert {"Grip Socks (Kids)", "Grip Socks (Adult)", "Return Gift Pack", "Funkey Monkey T-shirt"} <= names
+    assert {"Grip Socks (Kids)", "Grip Socks (Adult)", "Return Gift Pack", "PlaySuite T-shirt"} <= names
     assert not ProductCategory.query.filter_by(firm_id=fkm.id, name="Gifts", active=True).first()
 
 

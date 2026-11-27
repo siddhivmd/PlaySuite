@@ -18,11 +18,11 @@ from flask import Blueprint, Response, current_app, redirect, render_template, s
 
 pages_bp = Blueprint("pages", __name__)
 
-MANUAL_FILENAME = "funkey-monkey-user-manual.pdf"
+MANUAL_FILENAME = "playsuite-user-manual.pdf"
 
 
 # ---------- Public site ----------
-# Funkey Monkey's public pages: a landing page that lists the live play passes
+# PlaySuite's public pages: a landing page that lists the live play passes
 # and party packages, the self-service waiver and the party booking portal.
 # The module pages themselves (waiver, booking portal) are built by their
 # blueprints' templates; these routes only render them.

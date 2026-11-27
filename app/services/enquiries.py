@@ -589,7 +589,7 @@ def branch_words(name):
 
 
 def branch_suggestions(enquiry):
-    """Branches whose distinctive name words ("Nashik" in "Funkey Monkey
+    """Branches whose distinctive name words ("Nashik" in "PlaySuite
     Nashik Road") the customer wrote as a whole word. A hint for the Assign
     dialog only; assigning stays a person's decision."""
     bodies = [body for (body,) in db.session.query(WaMessage.body).filter(

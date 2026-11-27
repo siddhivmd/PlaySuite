@@ -1,4 +1,4 @@
-"""Shared plumbing for the Funkey Monkey modules: roles, GST, document
+"""Shared plumbing for the PlaySuite modules: roles, GST, document
 numbers, tokens, the audit log, payment rows and family lookup.
 
 Kept separate from the original services so the new modules can change
@@ -163,7 +163,7 @@ def actor_name():
 
 
 def default_firm():
-    """The branch public pages (party portal, waiver) work for. Funkey Monkey
+    """The branch public pages (party portal, waiver) work for. PlaySuite
     is one branch, so this is the first active one."""
     return Firm.query.filter_by(active=True).order_by(Firm.id).first()
 

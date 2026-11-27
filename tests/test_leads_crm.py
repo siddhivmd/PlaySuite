@@ -372,7 +372,7 @@ def test_old_statuses_are_converted_when_the_column_is_added(app, client, admin)
 
 def test_the_page_is_named_meta_ai_ads(client):
     html = client.get("/admin/leads").get_data(as_text=True)
-    assert "<title>Meta AI Ads | Funkey Monkey</title>" in html
+    assert "<title>Meta AI Ads | PlaySuite</title>" in html
     link = next(line for line in html.splitlines() if 'href="/admin/leads"' in line)
     assert 'data-roles="super_admin manager"' in link and "Meta AI Ads" in link
 

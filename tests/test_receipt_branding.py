@@ -51,7 +51,7 @@ def _blank_canvas():
 
 def test_wrap_keeps_every_line_inside_the_page():
     c = _blank_canvas()
-    long_name = "Funkey Monkey Adventures Play Arena And Family Entertainment Private Limited"
+    long_name = "PlaySuite Adventures Play Arena And Family Entertainment Private Limited"
     lines = _wrap_to_width(c, long_name, "Helvetica-Bold", 12.5, CONTENT_WIDTH)
 
     assert len(lines) > 1, "a name this long should wrap"
@@ -63,8 +63,8 @@ def test_wrap_keeps_every_line_inside_the_page():
 
 def test_wrap_leaves_a_short_name_on_one_line():
     c = _blank_canvas()
-    assert _wrap_to_width(c, "Funkey Monkey", "Helvetica-Bold", 12.5, CONTENT_WIDTH) == [
-        "Funkey Monkey"
+    assert _wrap_to_width(c, "PlaySuite", "Helvetica-Bold", 12.5, CONTENT_WIDTH) == [
+        "PlaySuite"
     ]
 
 
@@ -104,12 +104,12 @@ def test_receipt_carries_the_firms_complete_name_and_details(client, firms):
     assert response.status_code == 200
 
     text = _text(response.data)
-    assert "Funkey Monkey" in text
+    assert "PlaySuite" in text
     assert "Shop 4, Link Road, Kandivali West, Mumbai 400067" in text
     assert "022-40001234" in text
     assert "27AAAAA0000A1Z5" in text
     # And the closing line greets by firm, not by the shared brand.
-    assert "Thank you for visiting Funkey Monkey" in text
+    assert "Thank you for visiting PlaySuite" in text
 
 
 def test_each_zone_prints_its_own_name(client, firms):
@@ -273,7 +273,7 @@ def test_documents_still_render_without_a_firm(app):
 
     pdf = build_receipt_pdf([_Stub()], None, "Reception", None)
     assert pdf.startswith(b"%PDF")
-    assert "Funkey Monkey" in _text(pdf)
+    assert "PlaySuite" in _text(pdf)
 
     slip = build_refund_slip_pdf(_Stub(), None, None, None)
     assert slip.startswith(b"%PDF")
@@ -287,11 +287,11 @@ def test_firm_name_is_editable_so_a_registered_name_can_be_set(client, firms):
 
     response = client.patch(
         f"/api/firms/{firms[0].id}",
-        json={"name": "Funkey Monkey (India) Pvt. Ltd.", "gstin": "27DDDDD3333D1Z7"},
+        json={"name": "PlaySuite (India) Pvt. Ltd.", "gstin": "27DDDDD3333D1Z7"},
         headers=headers(token),
     )
     assert response.status_code == 200
-    assert response.get_json()["name"] == "Funkey Monkey (India) Pvt. Ltd."
+    assert response.get_json()["name"] == "PlaySuite (India) Pvt. Ltd."
     assert db.session.get(Firm, firms[0].id).code == "FKM", "code must stay frozen"
 
     assert client.patch(

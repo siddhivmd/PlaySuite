@@ -12,7 +12,7 @@ Three things are new:
 | Fresh login token before the old one runs out | `X-Renewed-Token` response header, on **every** authenticated endpoint |
 
 `/api/sync/*` works only for a zone with the new features switched on
-(`system_config.new_features`, today Funkey Monkey only). Everywhere else
+(`system_config.new_features`, today PlaySuite only). Everywhere else
 it answers `403 NOT_ENABLED`, and the app must keep using the ordinary endpoints
 exactly as today. The ordinary endpoints (`/api/checkins/...`, `/api/customers`,
 `/api/children`, ...) are unchanged; the only difference is five extra fields
@@ -607,7 +607,7 @@ to refresh its cache; replace the whole cache with the answer.
 ```json
 {
   "serverTime": "2026-10-09T07:31:15.169162Z",
-  "firm": { "id": 1, "code": "FKM", "name": "Funkey Monkey" },
+  "firm": { "id": 1, "code": "FKM", "name": "PlaySuite" },
   "systemConfig": {
     "plan30Price": 250,
     "plan60Price": 300,
